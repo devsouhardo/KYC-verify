@@ -126,6 +126,7 @@
     <a href="#services">services</a>
     <a href="#architecture">architecture</a>
     <a href="#dataflow">dataflow</a>
+    <a href="#flows">core flows</a>
     <a href="#face">face pipeline</a>
     <a href="#repo">repo layout</a>
     <a href="#data-model">data model</a>
@@ -361,6 +362,43 @@
         </div>
       </li>
     </ol>
+  </section>
+
+  <section id="flows">
+    <h2>The three core flows</h2>
+    <p class="sub">The dataflow above is the applicant's journey; these are the three engines underneath it, each written end to end with its robustness and scaling story. All three are stateless services over GCS objects and Firestore state, so every step is retry-safe and horizontal scaling is just instance count.</p>
+
+    <h3>Flow 1 · Text extraction (OCR)</h3>
+    <ol class="flow">
+      <li><div><h3>Capture</h3><p>Browser auto-capture fires only when the doc fills the frame and passes blur/glare gates; the detected corner quad is kept alongside the frame.</p></div></li>
+      <li><div><h3>Upload</h3><p>Signed PUT to <span class="mono-note">veritas-uploads/&lt;session&gt;/doc-front.jpg</span> with the corner quad as object metadata. Idempotent: a retry overwrites the same path, never duplicates.</p></div></li>
+      <li><div><h3>Rectify</h3><p>One homography warp from the quad (classical corner-detect fallback for direct API uploads). Output cached to evidence so downstream retries skip it.</p></div></li>
+      <li><div><h3>Tier 1: Document OCR</h3><p>Sync call, <span class="mono-note">bn</span>+<span class="mono-note">en</span> hints, 30 s timeout, one retry. MRZ parse + checksums and per-doc-type field extraction. Self-validating: checksums either pass or route onward.</p></div></li>
+      <li><div><h3>Tier 2: Gemini Flash</h3><p>Only on tier 1 gate failure. Constrained JSON schema, temperature 0, "null if unreadable". Output re-validated: checksums, cross-zone comparison against tier 1 raw text.</p></div></li>
+      <li><div><h3>Tier 3: Identity processor</h3><p>Only on tier 2 disagreement or nulls; final arbiter, exactly once per doc.</p></div></li>
+      <li><div><h3>Persist + confirm</h3><p>Fields, confidences, and <span class="mono-note">extraction.path</span> to Firestore; raw responses to evidence; applicant sees a confirm screen before the flow continues. Total failure lands in <span class="mono-note">extraction_failed</span> with a recapture prompt, never a dead end.</p></div></li>
+    </ol>
+    <p class="sub">Robustness: every tier is idempotent against the same GCS object; a crashed instance re-runs the step cleanly. Scaling: the API tier is stateless; the ceilings are Document AI's default ~120 req/min quota (raise ahead of spikes) and Vertex AI's regional Gemini quota (provisioned throughput exists when volume justifies it). Cost: ~$0.003 for 80% of applicants, ~$0.008-0.013 when tier 2 runs, worst case +$0.10 at tier 3.</p>
+
+    <h3>Flow 2 · Face match</h3>
+    <ol class="flow">
+      <li><div><h3>Portrait detect</h3><p>RetinaFace over the rectified doc; Haar cascade fallback. No face after both: recapture once, then review queue, never auto-decline.</p></div></li>
+      <li><div><h3>Align + gate</h3><p>5-point landmark alignment (<code>norm_crop</code>); reject crops under ~112 px or below detector confidence floor with a "move closer" recapture.</p></div></li>
+      <li><div><h3>Embed A, cached</h3><p>ArcFace embedding of the portrait, stored on the session. Selfie retries never redo doc-side work.</p></div></li>
+      <li><div><h3>Embed B</h3><p>Top 3 liveness-passing selfie frames, each landmark-aligned and embedded.</p></div></li>
+      <li><div><h3>Match + band</h3><p>Max cosine similarity vs Embed A against per-level thresholds calibrated for FMR 0.1% on the fixture set: approve / review band / decline. Every outcome is a defined state.</p></div></li>
+    </ol>
+    <p class="sub">Robustness: model pack pinned and swappable by config (<code>FACE_MODEL_PACK</code>); threshold recalibration is mandatory on any pack change; borderline matches accumulate in the review queue where reviewer decisions become labeled data for the next calibration. Scaling: ~48 verifications/min per instance at concurrency 4; instance count is the only knob until the L4 GPU (~10x) is justified by the latency SLO. Cost: ~$0.001 per verification, flat at any volume.</p>
+
+    <h3>Flow 3 · Liveness</h3>
+    <ol class="flow">
+      <li><div><h3>Burst capture</h3><p>Short selfie burst in the browser (individual frames via signed PUT, no video pipeline to maintain).</p></div></li>
+      <li><div><h3>Passive PAD score</h3><p>Per-frame presentation-attack score (print, screen-replay, mask cues); ~100 ms per frame, the cheapest step in the system.</p></div></li>
+      <li><div><h3>Three bands</h3><p>Clear pass: continue. Clear fail: decline with the reason recorded. Borderline: active challenge fallback, a randomized blink / turn-head prompt and a fresh burst, so poor lighting hard-declines no real person and a replayed video cannot predict the challenge.</p></div></li>
+      <li><div><h3>Gate the match</h3><p>Only liveness-passing frames are eligible for Embed B; a spoof that somehow passes PAD must still beat the face match, making the combined false-accept probability multiplicatively small.</p></div></li>
+      <li><div><h3>Evidence</h3><p>Best frame, all PAD scores, and which band fired are stored per session for audit and for PAD threshold recalibration against a fixture attack set (printed photos, screen replays) whenever the model updates.</p></div></li>
+    </ol>
+    <p class="sub">Robustness: the randomized challenge defeats replay of a previously recorded pass; PAD thresholds live in level config like match thresholds. Scaling: shares the face service; PAD adds negligible load next to embedding, so flow 2's instance math covers both.</p>
   </section>
 
   <section id="face">
@@ -731,7 +769,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Document AI · Enterprise OCR</td><td>$1.50 /1k pages; $0.60 /1k past 5M pages</td><td>none</td><td>Primary extraction path</td></tr>
       <tr><td>Document AI · Identity processors</td><td>$0.10 /document</td><td>none</td><td>Tier 3 arbiter; the dominant cost line if overused</td></tr>
       <tr><td>Gemini Flash 3.6 (Vertex AI)</td><td>$1.50 /M input · $7.50 /M output tokens (~$0.005 /doc image + JSON out)</td><td>none</td><td>Tier 2 extraction: multilingual (Bangla), doc-type agnostic</td></tr>
-      <tr><td>Firestore</td><td>~$0.06 /100k reads · ~$0.18 /100k writes · $0.18 /GiB-mo</td><td>50k reads + 20k writes per day + 1 GiB</td><td>A verification is ~100 reads + ~60 writes</td></tr>
+      <tr><td>Firestore (standard, regional)</td><td>$0.03 /100k reads · $0.09 /100k writes · $0.18 /GiB-mo</td><td>50k reads + 20k writes per day + 1 GiB</td><td>A verification is ~100 reads + ~60 writes; multi-region roughly doubles the rates</td></tr>
       <tr><td>Cloud Storage (standard)</td><td>$0.020 /GB-mo · $0.005 /1k class-A ops · egress $0.08-0.12 /GB</td><td>5 GB</td><td>~15 MB per verification before lifecycle delete</td></tr>
       <tr><td>Cloud Tasks</td><td>$0.40 /M operations</td><td>1M ops</td><td>A few ops per verification; effectively free</td></tr>
       <tr><td>Cloud Scheduler</td><td>$0.10 /job-mo</td><td>3 jobs</td><td>We need ~3 jobs; free</td></tr>
