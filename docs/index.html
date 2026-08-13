@@ -886,6 +886,9 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     </table>
     </div>
 
+    <h3>Do we need Kubernetes? No.</h3>
+    <p class="callout">No GKE, no Kubernetes, no Podman, at any stage of this plan. Containers exist only as a packaging format: Cloud Build builds the two images, Artifact Registry stores them, Cloud Run runs them. Cloud Run is Google's managed serverless container platform; it already provides what teams run Kubernetes to get (autoscaling, rolling deploys, traffic splitting, health probes, per-revision rollback) with zero cluster to patch, upgrade, or capacity-plan, and it scales to zero, which a GKE node pool never does. The escape hatch, if it is ever needed, is GKE Autopilot with the exact same images, no rebuild. The only realistic triggers: a sustained dedicated GPU fleet where per-second Cloud Run GPU pricing loses to committed nodes (roughly beyond 1M verifications/mo, and only if the GPU path is on), or exotic networking/stateful serving needs this product does not have. Until a trigger is measured, Kubernetes would add an ops surface and a monthly floor cost while removing scale-to-zero: strictly worse.</p>
+
     <h3>Spikes and cold starts</h3>
     <p class="sub">A burst (a customer batch-onboarding users) scales the API in seconds; the face service adds instances in ~5-10 s each (model load is in the startup probe, so no request ever lands on a cold model). Document AI quota is the only spike ceiling that needs a support ticket rather than a config change, so raise it ahead of announced batches. Failure isolation: if Document AI errors, sessions queue in <code>extraction_failed</code> for retry (runbook); if the face service degrades, sessions hold at <code>face_pending</code>; nothing loses data because every step is idempotent against GCS objects + Firestore state.</p>
   </section>
