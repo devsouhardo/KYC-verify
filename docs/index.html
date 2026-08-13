@@ -567,6 +567,77 @@
       <tr><td>Google (any)</td><td colspan="3">No face verification API exists; Vision detects faces but cannot compare identities</td><td>N/A</td></tr>
     </table>
     </div>
+    <h3>Face model decision path</h3>
+    <div class="diagram">
+    <svg viewBox="0 0 1040 270" role="img" aria-label="Face model options and decision path">
+      <defs>
+        <marker id="ar5" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9aa4b0"/>
+        </marker>
+        <marker id="ar5g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9fe870"/>
+        </marker>
+      </defs>
+      <style>
+        .mb { fill: #0a0c0f; stroke: #2a2f37; }
+        .mg { fill: #0a0c0f; stroke: #4b6b3a; }
+        .mx { fill: #0a0c0f; stroke: #2a2f37; stroke-dasharray: 4 3; }
+        .mt { fill: #fff; font-size: 12px; font-weight: 600; }
+        .ms { fill: #9aa4b0; font-size: 10px; }
+        .me { stroke: #9aa4b0; stroke-width: 1.2; fill: none; marker-end: url(#ar5); }
+        .meg { stroke: #9fe870; stroke-width: 1.4; fill: none; marker-end: url(#ar5g); }
+        .ml { fill: #9aa4b0; font-size: 10px; }
+        .mlg { fill: #9fe870; font-size: 10px; }
+      </style>
+
+      <rect x="16" y="36" width="158" height="58" rx="4" class="mg"/>
+      <text x="30" y="59" class="mt">veritas-face</text>
+      <text x="30" y="76" class="ms">ONNX adapter, model =</text>
+      <text x="30" y="88" class="ms">FACE_MODEL_PACK config</text>
+
+      <rect x="204" y="36" width="158" height="58" rx="4" class="mg"/>
+      <text x="218" y="59" class="mt">buffalo_l today</text>
+      <text x="218" y="76" class="ms">ArcFace R50 · dev + A/B</text>
+      <text x="218" y="88" class="ms">under research terms</text>
+
+      <rect x="392" y="36" width="180" height="58" rx="4" class="mg"/>
+      <text x="406" y="59" class="mt">Fixture-set A/B (ph 3)</text>
+      <text x="406" y="76" class="ms">vs AdaFace · judged on the</text>
+      <text x="406" y="88" class="ms">old-and-grainy slice FRR</text>
+
+      <rect x="602" y="36" width="158" height="58" rx="4" class="mg"/>
+      <text x="616" y="59" class="mt">Winner's weights</text>
+      <text x="616" y="76" class="ms">buffalo_l or AdaFace</text>
+      <text x="616" y="88" class="ms">antelopev2 optional</text>
+
+      <rect x="790" y="36" width="234" height="58" rx="4" class="mg"/>
+      <text x="804" y="59" class="mt">Commercial license → prod</text>
+      <text x="804" y="76" class="ms">InsightFace licensing program</text>
+      <text x="804" y="88" class="ms">signed before phase 5 cutover (gate)</text>
+
+      <rect x="16" y="180" width="230" height="54" rx="4" class="mx"/>
+      <text x="30" y="203" class="mt">Google: ruled out</text>
+      <text x="30" y="220" class="ms">no face-verify API exists at all</text>
+
+      <rect x="276" y="180" width="256" height="54" rx="4" class="mx"/>
+      <text x="290" y="203" class="mt">AWS Rekognition / Azure: ruled out</text>
+      <text x="290" y="220" class="ms">no footprint · PII crosses clouds</text>
+
+      <rect x="562" y="180" width="256" height="54" rx="4" class="mb"/>
+      <text x="576" y="203" class="mt">Vendor SDK (Innovatrics class)</text>
+      <text x="576" y="220" class="ms">same Cloud Run container · license fee</text>
+
+      <path class="meg" d="M174 65 L204 65"/>
+      <path class="meg" d="M362 65 L392 65"/>
+      <path class="meg" d="M572 65 L602 65"/>
+      <path class="meg" d="M760 65 L790 65"/>
+      <path class="me" d="M880 94 L880 150 L710 150 L710 180" opacity="0.7"/>
+      <text x="722" y="146" class="ml">only if licensing falls through</text>
+      <path class="me" d="M690 234 L690 252 L960 252 L960 200 L940 130 L907 94" opacity="0.5"/>
+      <text x="716" y="248" class="ml">then back onto the prod path</text>
+    </svg>
+    </div>
+
     <h3>Hard cases: old and grainy portraits</h3>
     <p class="sub">A BD NID portrait can be 10+ years old, low-res, laminated, near-monochrome. Two distinct degradations, two distinct answers. <b>Grain and low resolution</b> is the regime AdaFace was built for: its quality-adaptive training down-weights unreliable features on degraded faces, which is why the A/B against buffalo_l runs on the fixture set's old-and-grainy slice specifically, measured as false-reject rate on that slice, not the overall average. <b>Age gap</b> raises false rejects roughly with years elapsed; the extraction flow already reads the NID issue date, so the decision engine estimates portrait age and widens the review band for old documents instead of applying one global threshold. Old photo means more human review, never silent auto-decline. Do not run face-restoration models (GFPGAN-class) on portraits before matching: they hallucinate identity features and corrupt the comparison; mild classical upscaling at most. Non-issues for modern embeddings: glasses, beards, head coverings, black-and-white portraits. Genuinely blocked inputs: face masks and extreme pose, both rejected at the selfie quality gate with a specific recapture instruction.</p>
 
