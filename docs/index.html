@@ -422,6 +422,17 @@
     </div>
     <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in Firestore so ops can tune without a deploy.</p>
 
+    <h3>The exact chain, with a failure exit at every step</h3>
+    <ol class="flow">
+      <li><div><h3>Rectify</h3><p>Homography-warp the doc image flat using the corner quad the browser captured (OpenCV corner-detect fallback for direct API uploads). <span class="mono-note">Fail: recapture prompt "hold the card flat inside the frame".</span></p></div></li>
+      <li><div><h3>Portrait detect + align</h3><p>RetinaFace over the rectified doc (Haar fallback), then 5-point landmark alignment (<code>norm_crop</code>) of the portrait. <span class="mono-note">Fail (no face on doc): recapture front side; second failure routes to review, never auto-decline.</span></p></div></li>
+      <li><div><h3>Portrait quality gate</h3><p>Minimum face size ~112 px post-crop, detector confidence floor. <span class="mono-note">Fail: recapture with "move closer".</span></p></div></li>
+      <li><div><h3>Embed A</h3><p>ArcFace embedding of the aligned portrait, cached on the session so selfie retries never re-run doc-side work.</p></div></li>
+      <li><div><h3>Passive liveness on the selfie burst</h3><p>PAD score per frame. <span class="mono-note">Clear pass: continue. Clear fail: decline with reason. Borderline band: fall back to an active challenge (blink / turn head), so marginal lighting does not hard-decline a real person.</span></p></div></li>
+      <li><div><h3>Selfie quality gate + Embed B</h3><p>Pose within ~25°, face size, brightness; then embed the top 3 liveness-passing frames. <span class="mono-note">Fail: recapture with the specific reason (too dark, look straight).</span></p></div></li>
+      <li><div><h3>Match + decide</h3><p>Max cosine similarity of the 3 frames vs Embed A. Three bands per level config: approve at or above the calibrated threshold, review band below it, decline only at clear mismatch. <span class="mono-note">Everything lands somewhere; no silent drop states.</span></p></div></li>
+    </ol>
+
     <h3>Where docaligner went</h3>
     <p class="sub">The current server-side docaligner is absorbed, not dropped. Alignment happens three times, each nearly free: (1) capture time, where the browser auto-capture already computes the document's corner quad and refuses to fire until the card fills the frame; the SPA sends those four corners as metadata with the upload, so the API can homography-warp the image flat with one OpenCV call, no detection model; (2) Document AI's OCR handles residual rotation and skew internally; (3) the portrait crop is anchored to the detected face, not to fixed template coordinates, so it tolerates imperfect rectification. If corners are missing (direct API uploads), a classical contour-based corner detect runs as fallback before the warp.</p>
 
@@ -445,8 +456,7 @@
       <tr><td>InsightFace buffalo_l (current)</td><td>ArcFace R50 · ~99.8% LFW, strong IJB-C; the production default across the industry</td><td>Our Cloud Run container, scale to zero, all data stays in GCP</td><td>~$0.001/verif compute, no license, flat at any volume</td><td><b>Ship with this</b></td></tr>
       <tr><td>InsightFace antelopev2</td><td>ArcFace R100 · measurably better on hard benchmarks</td><td>Same container, ~2x inference compute</td><td>~$0.002/verif</td><td>Drop-in upgrade if borderline-match rate warrants it</td></tr>
       <tr><td>AdaFace (R100, ONNX)</td><td>Best published results on low-quality faces (IJB-C, TinyFace); relevant because ID portraits are small, laminated, low-res</td><td>Same ONNX runtime, same adapter interface</td><td>~$0.002/verif</td><td>A/B on the fixture set at phase 6; likely best for doc-to-selfie</td></tr>
-      <tr><td>AWS Rekognition CompareFaces</td><td>NIST-grade managed model</td><td>Managed API but off-GCP: PII crosses clouds, cross-cloud latency, second vendor</td><td>$1/1k images (~$0.001-0.002/verif), drops to $0.80/1k past 1M</td><td>Contingency only</td></tr>
-      <tr><td>Azure Face verify</td><td>Strong</td><td>Gated behind Limited Access registration, not self-serve</td><td>~$1/1k</td><td>Skip</td></tr>
+      <tr><td>AWS Rekognition / Azure Face</td><td>Strong managed models</td><td>Ruled out: we have no AWS or Azure footprint, PII would cross clouds, and Azure additionally gates face verification behind Limited Access approval</td><td>~$1/1k images</td><td>Not options for this stack</td></tr>
       <tr><td>Google (any)</td><td colspan="3">No face verification API exists; Vision detects faces but cannot compare identities</td><td>N/A</td></tr>
     </table>
     </div>
@@ -564,7 +574,8 @@ veritas-evidence/           # per-customer retention
       <li><div><h3>Enable + create processors</h3><p>Enable <code>documentai.googleapis.com</code>. Create three processors: <span class="mono-note">ocr</span> (Enterprise Document OCR), <span class="mono-note">passport</span> (passport parser), <span class="mono-note">dl</span> (driver-license parser). Store processor IDs in terraform outputs, injected into the API as env vars.</p></div></li>
       <li><div><h3>Endpoint region</h3><p>Document AI serves only <code>us</code> and <code>eu</code> multiregions. Compute can live anywhere; the API calls the chosen multiregion endpoint. Pick <code>eu</code> if EU customers show up, else <code>us</code>. This is the one component that cannot be co-located with the rest of the stack; see <a href="#decisions">open decisions</a>.</p></div></li>
       <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit). Pass language hints (<span class="mono-note">bn</span> + <span class="mono-note">en</span> for BD NID: Bangla visual zone, English MRZ and Latin fields). No batch pipeline needed. Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
-      <li><div><h3>Confidence gate</h3><p>Escalation rule, in order: no MRZ found for an MRZ doc type, MRZ checksum failure, or mean field confidence below <code>ocrConfMin</code> (start 0.85). Escalate the same GCS object to the matching identity processor exactly once, take the union of fields preferring the higher-confidence source, and record <span class="mono-note">extraction.path</span> so the dashboard can chart the fallback rate.</p></div></li>
+      <li><div><h3>Extraction ladder</h3><p>Three tiers, cheapest first, each with a hard gate. <b>Tier 1</b>: Document OCR + deterministic parsers (MRZ + checksums, field regexes), $0.003/applicant; handles MRZ docs, which are self-validating. Gate: no MRZ for an MRZ doc type, checksum failure, or mean field confidence below <code>ocrConfMin</code> (start 0.85). <b>Tier 2</b>: Gemini Flash (currently 3.6) on Vertex AI with a constrained JSON schema, temperature 0, and a "null if unreadable, never guess" rule; ~$0.005/doc; natively multilingual, so it reads the Bangla visual zone of a BD NID as well as any Latin-script license, and it is doc-type agnostic. Gate: any required field null, or cross-zone disagreement with tier 1 output. <b>Tier 3</b>: the matching Document AI identity processor at $0.10/doc as final arbiter, exactly once. Record <span class="mono-note">extraction.path</span> per session so the dashboard charts tier rates; phase 3 shadow data decides whether tier 3 stays or Gemini alone closes the gap.</p></div></li>
+      <li><div><h3>Hallucination guards on tier 2</h3><p>An LLM's failure mode is a plausible wrong value, so tier 2 output is never trusted bare: MRZ checksums re-validate anything MRZ-derived, the cross-zone consistency check compares Gemini's visual-zone fields against tier 1's OCR text, schema-constrained output prevents format drift, and any field the two sources disagree on drops to tier 3 or the review queue instead of auto-approving. Character-exact fidelity is the one place dedicated OCR still beats LLMs, which is why tier 1 stays primary rather than Gemini-first.</p></div></li>
     </ol>
   </section>
 
@@ -694,7 +705,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td><b>Total marginal cost</b></td><td></td><td></td><td><b>~$0.026</b></td></tr>
     </table>
     </div>
-    <p class="sub">Sensitivity: at 0% fallback the AI subtotal is ~$0.004; at 100% it is ~$0.21. Everything else is noise.</p>
+    <p class="sub">Sensitivity: at 0% fallback the AI subtotal is ~$0.004; at 100% it is ~$0.21. Everything else is noise. With the three-tier ladder (Gemini Flash absorbing most of what used to escalate to identity processors), the expected blend is tier 1 ~80%, tier 2 ~18%, tier 3 ~2%, putting the AI subtotal near <b>$0.006-0.010</b>; the tables on this page use the conservative two-tier 20%-fallback numbers as the worst case.</p>
 
     <h3>Per customer</h3>
     <p>A customer has no fixed cost of their own; they are rows in Firestore. Cost per customer = ~$0.026 × their monthly verifications, plus a share of one platform-wide fixed pot (min-instance API + monitoring, ~$30-50/mo total regardless of customer count).</p>
@@ -718,7 +729,8 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Cloud Run (CPU)</td><td>$0.000024 /vCPU-s · $0.0000025 /GiB-s · $0.40 /M requests</td><td>180k vCPU-s + 360k GiB-s + 2M req</td><td>Covers the api service entirely at low volume</td></tr>
       <tr><td>Cloud Run (L4 GPU)</td><td>~$0.80 /GPU-hour, per-second billing, scale to zero</td><td>none</td><td>Only if the journey-latency alert demands it</td></tr>
       <tr><td>Document AI · Enterprise OCR</td><td>$1.50 /1k pages; $0.60 /1k past 5M pages</td><td>none</td><td>Primary extraction path</td></tr>
-      <tr><td>Document AI · Identity processors</td><td>$0.10 /document</td><td>none</td><td>Fallback path; the dominant cost line</td></tr>
+      <tr><td>Document AI · Identity processors</td><td>$0.10 /document</td><td>none</td><td>Tier 3 arbiter; the dominant cost line if overused</td></tr>
+      <tr><td>Gemini Flash 3.6 (Vertex AI)</td><td>$1.50 /M input · $7.50 /M output tokens (~$0.005 /doc image + JSON out)</td><td>none</td><td>Tier 2 extraction: multilingual (Bangla), doc-type agnostic</td></tr>
       <tr><td>Firestore</td><td>~$0.06 /100k reads · ~$0.18 /100k writes · $0.18 /GiB-mo</td><td>50k reads + 20k writes per day + 1 GiB</td><td>A verification is ~100 reads + ~60 writes</td></tr>
       <tr><td>Cloud Storage (standard)</td><td>$0.020 /GB-mo · $0.005 /1k class-A ops · egress $0.08-0.12 /GB</td><td>5 GB</td><td>~15 MB per verification before lifecycle delete</td></tr>
       <tr><td>Cloud Tasks</td><td>$0.40 /M operations</td><td>1M ops</td><td>A few ops per verification; effectively free</td></tr>
@@ -807,7 +819,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Region</td><td>Compute near users (e.g. <code>asia-southeast1</code> for BD-heavy traffic) vs co-located with Document AI (<code>us</code>/<code>eu</code> only)</td><td>Compute in <code>asia-southeast1</code>, Document AI on the <code>eu</code> endpoint; revisit if extract latency hurts</td></tr>
       <tr><td>Database</td><td>Firestore (true scale-to-zero, listeners) vs Cloud SQL Postgres (SQL, but always-on cost) vs keep Supabase</td><td>Firestore; the data is document-shaped and the dashboard gains live updates</td></tr>
       <tr><td>Face GPU</td><td>CPU-only vs serverless L4</td><td>CPU; add GPU only if journey-latency alert proves it</td></tr>
-      <tr><td>Gemini extraction</td><td>Replace Doc OCR + parsers with Gemini Flash structured output</td><td>Not now; revisit if the fallback rate stays high on non-MRZ docs, it may beat the $0.10 processors on both cost and accuracy</td></tr>
+      <tr><td>Gemini tier weighting</td><td>Decided: Gemini Flash is tier 2 of the extraction ladder. Open: whether tier 3 (identity processors) earns its keep, and whether Gemini ever takes tier 1 from Document OCR</td><td>Keep all three tiers through phase 3 shadow parity; drop or promote by measured tier rates and field accuracy, not by guess</td></tr>
     </table>
     </div>
   </section>
