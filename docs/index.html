@@ -422,6 +422,22 @@
     </div>
     <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in Firestore so ops can tune without a deploy.</p>
 
+    <h3>Where docaligner went</h3>
+    <p class="sub">The current server-side docaligner is absorbed, not dropped. Alignment happens three times, each nearly free: (1) capture time, where the browser auto-capture already computes the document's corner quad and refuses to fire until the card fills the frame; the SPA sends those four corners as metadata with the upload, so the API can homography-warp the image flat with one OpenCV call, no detection model; (2) Document AI's OCR handles residual rotation and skew internally; (3) the portrait crop is anchored to the detected face, not to fixed template coordinates, so it tolerates imperfect rectification. If corners are missing (direct API uploads), a classical contour-based corner detect runs as fallback before the warp.</p>
+
+    <h3>Accuracy hardening</h3>
+    <div class="scroll">
+    <table>
+      <tr><th>Measure</th><th>What it does</th><th>Cost</th></tr>
+      <tr><td>Landmark-aligned crops</td><td>Both faces are cropped via 5-point landmark alignment before embedding (InsightFace <code>norm_crop</code>, already standard); alignment errors are the top silent accuracy killer</td><td>Free, already in the stack</td></tr>
+      <tr><td>Multi-frame matching</td><td>Embed the top 3 liveness-passing frames and take the max similarity, instead of betting on one frame; cuts false rejects from blinks and motion blur</td><td>~2 extra embeds, ~$0.0002</td></tr>
+      <tr><td>Selfie quality gates</td><td>Reject before embedding: face under ~112 px, yaw/pitch beyond ~25°, extreme brightness. Bounce to recapture with a specific instruction rather than produce a low-confidence match</td><td>Free (detector already returns size + pose)</td></tr>
+      <tr><td>Threshold calibration</td><td>Build a labeled fixture set of genuine and impostor NID-portrait/selfie pairs; set the match threshold for a target false-match rate (start FMR 0.1%), measure the false-reject rate, per doc type. Re-run whenever the model pack changes</td><td>One-time script + fixture set, phase 3/6</td></tr>
+      <tr><td>Cross-zone consistency</td><td>Compare MRZ fields against the visual-zone OCR of the same doc (name, DOB, doc number). Disagreement is both an extraction error catch and a tamper signal; feeds the decision as a fraud flag</td><td>Free, both texts already extracted</td></tr>
+      <tr><td>Layered false-accept defense</td><td>An impostor must simultaneously beat passive liveness and the face match; at FMR 0.1% and typical PAD error rates the combined false-accept probability is orders of magnitude below either alone</td><td>Architecture, already in place</td></tr>
+    </table>
+    </div>
+
     <h3>Face-match options: accuracy vs serverless fit</h3>
     <div class="scroll">
     <table>
@@ -547,7 +563,7 @@ veritas-evidence/           # per-customer retention
     <ol class="flow">
       <li><div><h3>Enable + create processors</h3><p>Enable <code>documentai.googleapis.com</code>. Create three processors: <span class="mono-note">ocr</span> (Enterprise Document OCR), <span class="mono-note">passport</span> (passport parser), <span class="mono-note">dl</span> (driver-license parser). Store processor IDs in terraform outputs, injected into the API as env vars.</p></div></li>
       <li><div><h3>Endpoint region</h3><p>Document AI serves only <code>us</code> and <code>eu</code> multiregions. Compute can live anywhere; the API calls the chosen multiregion endpoint. Pick <code>eu</code> if EU customers show up, else <code>us</code>. This is the one component that cannot be co-located with the rest of the stack; see <a href="#decisions">open decisions</a>.</p></div></li>
-      <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit). No batch pipeline needed. Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
+      <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit). Pass language hints (<span class="mono-note">bn</span> + <span class="mono-note">en</span> for BD NID: Bangla visual zone, English MRZ and Latin fields). No batch pipeline needed. Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
       <li><div><h3>Confidence gate</h3><p>Escalation rule, in order: no MRZ found for an MRZ doc type, MRZ checksum failure, or mean field confidence below <code>ocrConfMin</code> (start 0.85). Escalate the same GCS object to the matching identity processor exactly once, take the union of fields preferring the higher-confidence source, and record <span class="mono-note">extraction.path</span> so the dashboard can chart the fallback rate.</p></div></li>
     </ol>
   </section>
