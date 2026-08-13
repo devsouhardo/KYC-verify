@@ -621,7 +621,7 @@
           <tr><td>usage/{customerId_yyyymm}</td><td>counters per processor path and per verification, for billing and the fallback-rate metric</td></tr>
         </table>
         </div>
-        <p class="sub">Session status machine: <code>created</code> → <code>doc_captured</code> → <code>extracting</code> → <code>face_pending</code> → <code>deciding</code> → <code>approved | review | declined | expired</code>. Every transition writes an event.</p>
+        <p class="sub">Session status machine below; every transition writes an event.</p>
       </div>
       <div>
         <h3>GCS object layout</h3>
@@ -640,6 +640,48 @@ veritas-evidence/           # per-customer retention
 </code></pre>
         <p class="sub">Uploads are written only via signed PUT from the browser. Evidence is written only by the two services. Dashboard reads via short-TTL signed GET minted per request.</p>
       </div>
+    </div>
+    <div class="diagram">
+    <svg viewBox="0 0 1040 220" role="img" aria-label="Session status state machine">
+      <defs>
+        <marker id="ar4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9aa4b0"/>
+        </marker>
+      </defs>
+      <style>
+        .sb { fill: #0a0c0f; stroke: #2a2f37; }
+        .sg { fill: #0a0c0f; stroke: #4b6b3a; }
+        .sr { fill: #0a0c0f; stroke: #5c2f33; }
+        .sd { fill: #0a0c0f; stroke: #2a2f37; stroke-dasharray: 4 3; }
+        .st { fill: #fff; font-size: 12px; font-weight: 600; }
+        .se { stroke: #9aa4b0; stroke-width: 1.2; fill: none; marker-end: url(#ar4); }
+        .sed { stroke: #6b7480; stroke-width: 1.1; fill: none; marker-end: url(#ar4); stroke-dasharray: 4 3; }
+        .sl { fill: #9aa4b0; font-size: 10px; }
+      </style>
+      <rect x="16" y="80" width="130" height="42" rx="4" class="sb"/><text x="34" y="106" class="st">created</text>
+      <rect x="176" y="80" width="130" height="42" rx="4" class="sb"/><text x="192" y="106" class="st">doc_captured</text>
+      <rect x="336" y="80" width="130" height="42" rx="4" class="sb"/><text x="356" y="106" class="st">extracting</text>
+      <rect x="496" y="80" width="130" height="42" rx="4" class="sb"/><text x="510" y="106" class="st">face_pending</text>
+      <rect x="656" y="80" width="130" height="42" rx="4" class="sb"/><text x="682" y="106" class="st">deciding</text>
+      <rect x="850" y="20" width="160" height="42" rx="4" class="sg"/><text x="898" y="46" class="st">approved</text>
+      <rect x="850" y="88" width="160" height="42" rx="4" class="sb"/><text x="906" y="114" class="st">review</text>
+      <rect x="850" y="156" width="160" height="42" rx="4" class="sr"/><text x="900" y="182" class="st">declined</text>
+      <rect x="176" y="160" width="130" height="42" rx="4" class="sd"/><text x="204" y="186" class="st">expired</text>
+
+      <path class="se" d="M146 101 L176 101"/>
+      <path class="se" d="M306 101 L336 101"/>
+      <path class="se" d="M466 101 L496 101"/>
+      <path class="se" d="M626 101 L656 101"/>
+      <path class="se" d="M786 96 L850 44"/>
+      <path class="se" d="M786 106 L850 109"/>
+      <path class="se" d="M786 116 L850 174"/>
+      <path class="se" d="M1010 88 C1032 76 1032 54 1010 46" opacity="0.8"/>
+      <path class="se" d="M1010 130 C1032 142 1032 164 1010 172" opacity="0.8"/>
+      <text x="1000" y="14" class="sl">reviewer decision</text>
+      <path class="sed" d="M560 122 L560 181 L306 181"/>
+      <text x="330" y="150" class="sl">Scheduler sweep expires stale pre-terminal sessions</text>
+      <text x="792" y="86" class="sl">bands</text>
+    </svg>
     </div>
   </section>
 
@@ -719,7 +761,7 @@ veritas-evidence/           # per-customer retention
         <td>Swap R2 client for GCS native client, V4 signed PUT/GET, bucket lifecycle rules, <code>gsutil rsync</code> backfill of existing evidence.</td>
         <td>Zero R2 references in code; signed upload + dashboard evidence viewing work on GCS.</td></tr>
       <tr><td>3 · Google OCR</td><td>4-5 d</td>
-        <td>Document AI processors via Terraform, <code>OCR_PROVIDER=docai</code> flag beside the existing path, MRZ parser rewired to consume Doc OCR text, confidence-gated identity-processor fallback, fallback-rate metric on the dashboard. Shadow-run both paths on dev traffic and compare field parity.</td>
+        <td>Document AI processors via Terraform, <code>OCR_PROVIDER=docai</code> flag beside the existing path, MRZ parser rewired to consume Doc OCR text, the Gemini tier, tier-rate metric on the dashboard. <b>Build the labeled fixture set</b>: real doc images + genuine/impostor selfie pairs, with a deliberate old-and-grainy slice; it powers the parity report here and every threshold calibration (match, PAD, OCR confidence) afterward. Shadow-run both paths on dev traffic and compare field parity.</td>
         <td>Parity report ≥ existing accuracy on the fixture set; flag flipped; self-hosted OCR + docaligner server dependency deleted.</td></tr>
       <tr><td>4 · Firestore + auth</td><td>5-7 d</td>
         <td>Port data layer from Supabase to Firestore (sessions and results are already document-shaped), migrate customers/keys/levels with a one-off script, dashboard moves from polling to listeners, Supabase Auth to Identity Platform. Biggest rewrite; do it while traffic already runs on Cloud Run.</td>
@@ -767,6 +809,23 @@ veritas-evidence/           # per-customer retention
                     #   + traffic shift 10/50/100 watching error rate
 </code></pre>
     <p class="sub">The e2e smoke is the phase gate everywhere: create a session via <code>/v1/sessions</code> with a test key, upload the fixture NID front+back, assert extracted fields match the fixture's known values, post fixture selfie frames, assert liveness and match scores land in expected bands, and assert the signed webhook arrived at a capture endpoint. One script, run on every dev deploy and every prod promote.</p>
+
+    <h3>Configuration reference</h3>
+    <div class="scroll">
+    <table>
+      <tr><th>Key</th><th>Where</th><th>Meaning</th></tr>
+      <tr><td>OCR_PROVIDER</td><td>api env</td><td><code>legacy</code> | <code>docai</code>; the phase 3 dual-run flag, deleted after cutover</td></tr>
+      <tr><td>DOCAI_PROCESSOR_OCR / _PASSPORT / _DL</td><td>api env (from Terraform outputs)</td><td>Processor IDs for tiers 1 and 3</td></tr>
+      <tr><td>DOCAI_LOCATION</td><td>api env</td><td><code>us</code> or <code>eu</code> multiregion endpoint</td></tr>
+      <tr><td>GEMINI_MODEL</td><td>api env</td><td>Tier 2 model id (currently a Gemini Flash 3.6 id); pin explicitly, never "latest"</td></tr>
+      <tr><td>FACE_MODEL_PACK</td><td>face env</td><td>ONNX pack name (<code>buffalo_l</code> now, AdaFace pack post-A/B)</td></tr>
+      <tr><td>UPLOADS_BUCKET / EVIDENCE_BUCKET</td><td>both services env</td><td>GCS bucket names per environment</td></tr>
+      <tr><td>WEBHOOK_QUEUE</td><td>api env</td><td>Cloud Tasks queue path</td></tr>
+      <tr><td>ocrConfMin · livenessMin · matchMin · PAD bands</td><td>Firestore level config</td><td>Runtime-tunable thresholds; changed by ops, never a deploy</td></tr>
+      <tr><td>API_KEY_PEPPER · WEBHOOK_SECRET_*</td><td>Secret Manager</td><td>Secrets, mounted at boot; never in env files or state</td></tr>
+    </table>
+    </div>
+    <p class="sub">Rule of thumb: identifiers and wiring live in env vars set by Terraform; behavioral thresholds live in Firestore level config; secrets live in Secret Manager. Nothing configurable is baked into images.</p>
 
     <h3>Face image notes</h3>
     <p class="sub">Bake the ONNX weights into the image (no download at cold start); pin <code>onnxruntime</code> and <code>insightface</code> versions together (compiled ABI must match, same constraint as the current <code>requirements.docker.txt</code>); load models in a startup probe so Cloud Run never routes to a cold instance; set <code>OMP_NUM_THREADS=4</code> to match the vCPU allocation. The GPU variant is the same image deployed with <code>--gpu 1</code>; onnxruntime-gpu picks up CUDA at runtime.</p>
