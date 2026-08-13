@@ -134,8 +134,11 @@
     <a href="#docai">document ai setup</a>
     <a href="#cicd">ci/cd</a>
     <a href="#build-plan">build plan</a>
+    <a href="#build-recipe">build recipe</a>
     <a href="#bootstrap">bootstrap</a>
     <a href="#cost">cost</a>
+    <a href="#rates">rate card</a>
+    <a href="#scalability">scalability</a>
     <a href="#security">security</a>
     <a href="#monitoring">monitoring</a>
     <a href="#decisions">open decisions</a>
@@ -418,6 +421,20 @@
     </svg>
     </div>
     <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in Firestore so ops can tune without a deploy.</p>
+
+    <h3>Face-match options: accuracy vs serverless fit</h3>
+    <div class="scroll">
+    <table>
+      <tr><th>Option</th><th>Accuracy</th><th>Serverless fit</th><th>Cost at scale</th><th>Verdict</th></tr>
+      <tr><td>InsightFace buffalo_l (current)</td><td>ArcFace R50 · ~99.8% LFW, strong IJB-C; the production default across the industry</td><td>Our Cloud Run container, scale to zero, all data stays in GCP</td><td>~$0.001/verif compute, no license, flat at any volume</td><td><b>Ship with this</b></td></tr>
+      <tr><td>InsightFace antelopev2</td><td>ArcFace R100 · measurably better on hard benchmarks</td><td>Same container, ~2x inference compute</td><td>~$0.002/verif</td><td>Drop-in upgrade if borderline-match rate warrants it</td></tr>
+      <tr><td>AdaFace (R100, ONNX)</td><td>Best published results on low-quality faces (IJB-C, TinyFace); relevant because ID portraits are small, laminated, low-res</td><td>Same ONNX runtime, same adapter interface</td><td>~$0.002/verif</td><td>A/B on the fixture set at phase 6; likely best for doc-to-selfie</td></tr>
+      <tr><td>AWS Rekognition CompareFaces</td><td>NIST-grade managed model</td><td>Managed API but off-GCP: PII crosses clouds, cross-cloud latency, second vendor</td><td>$1/1k images (~$0.001-0.002/verif), drops to $0.80/1k past 1M</td><td>Contingency only</td></tr>
+      <tr><td>Azure Face verify</td><td>Strong</td><td>Gated behind Limited Access registration, not self-serve</td><td>~$1/1k</td><td>Skip</td></tr>
+      <tr><td>Google (any)</td><td colspan="3">No face verification API exists; Vision detects faces but cannot compare identities</td><td>N/A</td></tr>
+    </table>
+    </div>
+    <p class="sub">The accuracy constraint at scale is not the model's LFW score; every option above is &gt;99% on clean pairs. The binding constraint is the ID-portrait side: small, laminated, guilloche-patterned crops. That is a doc-to-selfie (cross-domain) problem, which is exactly where AdaFace's quality-adaptive training helps and why it is the named upgrade path. Operationally: calibrate thresholds per doc type on the fixture set, keep a review band between the approve and decline thresholds instead of a single cutoff, track borderline-match rate on the dashboard, and remember liveness gates the match, so a false accept requires beating both models at once. Model swaps are config, not architecture: the adapter loads whatever ONNX pack <code>FACE_MODEL_PACK</code> names.</p>
   </section>
 
   <section id="repo">
@@ -578,6 +595,43 @@ veritas-evidence/           # per-customer retention
     <p class="sub">Total: roughly 4-5 working weeks. Phase 3 is the only dual-running period that matters; every other phase is a hard swap with instant rollback via Cloud Run revisions.</p>
   </section>
 
+  <section id="build-recipe">
+    <h2>Build recipe</h2>
+    <h3>Terraform module inventory</h3>
+    <div class="scroll">
+    <table>
+      <tr><th>Module</th><th>Resources it owns</th></tr>
+      <tr><td>project-services</td><td>API enablement for the twelve services, org policies if any</td></tr>
+      <tr><td>iam</td><td><code>sa-api</code>, <code>sa-face</code>, <code>sa-scheduler</code>, <code>sa-cloudbuild</code> and their least-privilege bindings</td></tr>
+      <tr><td>buckets</td><td><code>veritas-uploads</code> (30d lifecycle), <code>veritas-evidence</code>, uniform access, CORS for signed PUT from the SPA origin</td></tr>
+      <tr><td>firestore</td><td>Database, composite indexes, rules deploy (deny all client writes except listener reads scoped by auth)</td></tr>
+      <tr><td>docai</td><td>Three processors (ocr, passport, dl) on the chosen multiregion; processor IDs as outputs</td></tr>
+      <tr><td>run-service (x2)</td><td>Both Cloud Run services: image, resources, scaling, ingress, env from Secret Manager, OIDC invoker bindings</td></tr>
+      <tr><td>tasks</td><td>Webhook queue: rate limits, max attempts, dead-letter queue, alert on DLQ depth</td></tr>
+      <tr><td>scheduler</td><td>Cron jobs hitting <code>/internal/cron/*</code> with OIDC as <code>sa-scheduler</code></td></tr>
+      <tr><td>secrets</td><td>Secret shells (values set out-of-band, never in state), accessor bindings</td></tr>
+      <tr><td>monitoring</td><td>The six alert policies, notification channel, uptime check on the journey URL</td></tr>
+    </table>
+    </div>
+
+    <h3>CI pipeline (cloudbuild.yaml)</h3>
+<pre><code>steps:
+  - id: test        # ruff + pytest for api and face, vitest for frontend
+  - id: build-api   # docker build services/api, tag $SHORT_SHA
+  - id: build-face  # docker build services/face (downloads buffalo_l ONNX
+                    #   from a GCS models bucket at build time, bakes into image)
+  - id: push        # both images to Artifact Registry
+  - id: tf-dev      # terraform apply -var-file=envs/dev.tfvars (image tag var)
+  - id: e2e         # smoke against dev URL (see below)
+  - id: promote     # manual approval gate, then prod apply with --no-traffic
+                    #   + traffic shift 10/50/100 watching error rate
+</code></pre>
+    <p class="sub">The e2e smoke is the phase gate everywhere: create a session via <code>/v1/sessions</code> with a test key, upload the fixture NID front+back, assert extracted fields match the fixture's known values, post fixture selfie frames, assert liveness and match scores land in expected bands, and assert the signed webhook arrived at a capture endpoint. One script, run on every dev deploy and every prod promote.</p>
+
+    <h3>Face image notes</h3>
+    <p class="sub">Bake the ONNX weights into the image (no download at cold start); pin <code>onnxruntime</code> and <code>insightface</code> versions together (compiled ABI must match, same constraint as the current <code>requirements.docker.txt</code>); load models in a startup probe so Cloud Run never routes to a cold instance; set <code>OMP_NUM_THREADS=4</code> to match the vCPU allocation. The GPU variant is the same image deployed with <code>--gpu 1</code>; onnxruntime-gpu picks up CUDA at runtime.</p>
+  </section>
+
   <section id="bootstrap">
     <h2>Bootstrap commands</h2>
     <p>One-time per project; after this, Terraform owns everything.</p>
@@ -637,6 +691,62 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     </table>
     </div>
     <p class="sub">Per-customer COGS is computable exactly from <code>usage/{customerId_yyyymm}</code>: OCR pages × $0.0015 + fallback count × $0.10 + verifications × ~$0.001. Surface it on the dashboard as a per-customer cost metric.</p>
+  </section>
+
+  <section id="rates">
+    <h2>GCP rate card</h2>
+    <p class="sub">Published on-demand rates as of Aug 2026, rounded; some vary slightly by region. Verify against the GCP pricing pages before contracts. Free tiers are monthly unless noted.</p>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>Service</th><th>Unit price</th><th>Free tier</th><th>Note for Veritas</th></tr>
+      <tr><td>Cloud Run (CPU)</td><td>$0.000024 /vCPU-s · $0.0000025 /GiB-s · $0.40 /M requests</td><td>180k vCPU-s + 360k GiB-s + 2M req</td><td>Covers the api service entirely at low volume</td></tr>
+      <tr><td>Cloud Run (L4 GPU)</td><td>~$0.80 /GPU-hour, per-second billing, scale to zero</td><td>none</td><td>Only if the journey-latency alert demands it</td></tr>
+      <tr><td>Document AI · Enterprise OCR</td><td>$1.50 /1k pages; $0.60 /1k past 5M pages</td><td>none</td><td>Primary extraction path</td></tr>
+      <tr><td>Document AI · Identity processors</td><td>$0.10 /document</td><td>none</td><td>Fallback path; the dominant cost line</td></tr>
+      <tr><td>Firestore</td><td>~$0.06 /100k reads · ~$0.18 /100k writes · $0.18 /GiB-mo</td><td>50k reads + 20k writes per day + 1 GiB</td><td>A verification is ~100 reads + ~60 writes</td></tr>
+      <tr><td>Cloud Storage (standard)</td><td>$0.020 /GB-mo · $0.005 /1k class-A ops · egress $0.08-0.12 /GB</td><td>5 GB</td><td>~15 MB per verification before lifecycle delete</td></tr>
+      <tr><td>Cloud Tasks</td><td>$0.40 /M operations</td><td>1M ops</td><td>A few ops per verification; effectively free</td></tr>
+      <tr><td>Cloud Scheduler</td><td>$0.10 /job-mo</td><td>3 jobs</td><td>We need ~3 jobs; free</td></tr>
+      <tr><td>Secret Manager</td><td>$0.06 /version-mo · $0.03 /10k accesses</td><td>6 versions</td><td>Pennies</td></tr>
+      <tr><td>Firebase Hosting</td><td>$0.15 /GB transfer after free</td><td>10 GB storage + 360 MB/day transfer</td><td>SPA is a few MB; free until real traffic</td></tr>
+      <tr><td>Identity Platform</td><td>tiered after free</td><td>50k MAU</td><td>Dashboard users only; free for years</td></tr>
+      <tr><td>Artifact Registry</td><td>$0.10 /GB-mo</td><td>0.5 GB</td><td>Face image is large (models); ~$1/mo</td></tr>
+      <tr><td>Cloud Build</td><td>~$0.003 /build-min after free</td><td>2.5k build-min</td><td>Free at our cadence</td></tr>
+      <tr><td>Cloud Logging</td><td>$0.50 /GiB after free</td><td>50 GiB</td><td>Keep JSON logs lean; sample debug logs</td></tr>
+    </table>
+    </div>
+    <p class="callout cost">Reading the card: only three lines scale with revenue (the two Document AI rows and Cloud Run compute), and one of them (identity fallback) is controllable with the confidence gate. Everything else sits in free tiers until roughly 10k verifications/mo, which is why the scenario table's fixed overhead is just the warm API instance plus monitoring, ~$30-50/mo.</p>
+  </section>
+
+  <section id="scalability">
+    <h2>Scalability</h2>
+    <h3>How each layer scales</h3>
+    <div class="scroll">
+    <table>
+      <tr><th>Layer</th><th>Scaling behavior</th><th>Practical ceiling</th></tr>
+      <tr><td>veritas-api</td><td>Cloud Run adds instances in seconds; stateless, concurrency 80</td><td>Quota-limited max instances (raiseable to 1000+); not the bottleneck</td></tr>
+      <tr><td>veritas-face</td><td>Concurrency 4, ~5 s of inference per verification → ~48 verifications/min/instance; scales horizontally</td><td>max-instances × 48/min. 10 instances ≈ 480/min ≈ 690k/day. Raise max-instances or add the L4 GPU (~10x embed throughput) before this ever binds</td></tr>
+      <tr><td>Document AI</td><td>Managed; sync limit 15 pages / 20 MB per request (ours are 1-page images)</td><td>Default quota ~120 requests/min per processor. Fine to ~50k/mo average, but request a quota raise before big-customer spikes</td></tr>
+      <tr><td>Firestore</td><td>Auto-scales; our random session IDs avoid write hotspots</td><td>Soft 10k writes/s per database; sustained 1 write/s per document (session docs see bursts of ~10 writes over minutes; fine)</td></tr>
+      <tr><td>Cloud Storage</td><td>Effectively unlimited; per-prefix ramp-up is automatic</td><td>None at any volume we will see</td></tr>
+      <tr><td>Cloud Tasks</td><td>Queue dispatches up to 500/s</td><td>500 webhooks/s per queue; shard queues per customer tier if ever needed</td></tr>
+      <tr><td>Firebase Hosting</td><td>Global CDN</td><td>None</td></tr>
+    </table>
+    </div>
+
+    <h3>Growth stages</h3>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>Verifications /mo</th><th>≈ Cost /mo</th><th>What changes</th></tr>
+      <tr><td>1k</td><td>~$50</td><td>Nothing. Compute rides free tiers; <code>min-instances</code> can even stay 0 in prod if a ~3 s first-hit is acceptable</td></tr>
+      <tr><td>10k</td><td>~$500</td><td>Nothing structural. Warm API instance on. Watch fallback rate; it is 80% of spend</td></tr>
+      <tr><td>100k</td><td>~$5k</td><td>Raise Document AI quota (spikes hit the 120/min default), face max-instances to ~30, evaluate GPU against the latency SLO, budget alert thresholds up</td></tr>
+      <tr><td>1M</td><td>~$25-45k</td><td>OCR crosses the 5M-page tier ($0.60/1k). Fallback at 20% costs $20k/mo: this is where the Gemini Flash extraction experiment (open decisions) or a committed-use Document AI contract pays for itself. GPU pool for face, sharded webhook queues, quota raises across the board. Consider multi-region Run behind a global LB for latency, not capacity</td></tr>
+    </table>
+    </div>
+
+    <h3>Spikes and cold starts</h3>
+    <p class="sub">A burst (a customer batch-onboarding users) scales the API in seconds; the face service adds instances in ~5-10 s each (model load is in the startup probe, so no request ever lands on a cold model). Document AI quota is the only spike ceiling that needs a support ticket rather than a config change, so raise it ahead of announced batches. Failure isolation: if Document AI errors, sessions queue in <code>extraction_failed</code> for retry (runbook); if the face service degrades, sessions hold at <code>face_pending</code>; nothing loses data because every step is idempotent against GCS objects + Firestore state.</p>
   </section>
 
   <section id="security">
