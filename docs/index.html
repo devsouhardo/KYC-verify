@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Serverless: GCP Architecture and Build Plan</title>
+<style>
+  :root {
+    --bg: #000;
+    --text: #fff;
+    --muted: #9aa4b0;
+    --line: #20242b;
+    --panel: #0a0c0f;
+    --accent: #9fe870;
+    --data: #7cb7ff;
+    --cost: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    margin: 0;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; text-wrap: balance; }
+  h2 { font-size: 20px; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 0 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--accent); margin: 0 0 10px;
+  }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+    padding: 14px 16px; overflow-x: auto; font-family: var(--mono);
+    font-size: 12.5px; line-height: 1.6; margin: 10px 0 14px;
+  }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; outline: none; }
+  a:focus-visible { outline: 1px solid var(--data); outline-offset: 2px; }
+
+  nav.toc { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 18px 0 6px; font-family: var(--mono); font-size: 12px; }
+  nav.toc a { color: var(--muted); }
+  nav.toc a:hover { color: var(--text); }
+
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th {
+    text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
+    padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line);
+  }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .num { font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 720px; }
+
+  .tag {
+    display: inline-block; font-family: var(--mono); font-size: 10.5px;
+    border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px;
+    color: var(--muted); margin: 2px 4px 0 0; white-space: nowrap;
+  }
+  .tag.gcp { color: var(--accent); border-color: #2c3a24; }
+  .tag.store { color: var(--data); border-color: #22303f; }
+  .tag.paid { color: var(--cost); border-color: #3d3320; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; font-size: 13.5px; }
+  .kv dt { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .kv dd { margin: 0; }
+
+  .flow { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  .flow > li {
+    counter-increment: step;
+    display: grid; grid-template-columns: 44px 1fr; gap: 0 18px;
+    position: relative; padding-bottom: 26px;
+  }
+  .flow > li::before {
+    content: counter(step, decimal-leading-zero);
+    font-family: var(--mono); font-size: 12px; color: var(--bg);
+    background: var(--accent); border-radius: 3px;
+    width: 34px; height: 24px; display: flex; align-items: center; justify-content: center;
+    font-weight: 600;
+  }
+  .flow > li::after {
+    content: ""; position: absolute; left: 16px; top: 30px; bottom: 4px;
+    width: 1px; background: var(--line);
+  }
+  .flow > li:last-child::after { display: none; }
+  .flow p { font-size: 13.5px; color: var(--muted); margin: 4px 0 6px; }
+  .flow h3 { font-size: 14.5px; }
+  .flow .mono-note { font-family: var(--mono); font-size: 12px; color: var(--text); }
+
+  .diagram { overflow-x: auto; margin: 8px 0 4px; }
+  .diagram svg { display: block; min-width: 860px; width: 100%; height: auto; }
+  svg text { font-family: var(--mono); }
+
+  .callout {
+    border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    background: var(--panel); padding: 12px 16px; font-size: 13.5px;
+    max-width: 80ch; margin: 14px 0;
+  }
+  .callout.cost { border-left-color: var(--cost); }
+  .callout p:last-child { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS</p>
+  <h1>Serverless shift: GCP architecture and build plan</h1>
+  <p class="sub">Full design for moving Veritas off the VPS stack (Dokploy, Traefik, Supabase, R2, cloudflared) onto scale-to-zero Google Cloud, with Google OCR for text extraction and the existing face pipeline for ID-portrait vs live-camera match with liveness. Covers services, architecture, dataflow, data model, API surface, infra config, CI/CD, the phased build plan, cost, security, and monitoring.</p>
+  <nav class="toc">
+    <a href="#services">services</a>
+    <a href="#architecture">architecture</a>
+    <a href="#dataflow">dataflow</a>
+    <a href="#face">face pipeline</a>
+    <a href="#repo">repo layout</a>
+    <a href="#data-model">data model</a>
+    <a href="#api">api surface</a>
+    <a href="#run-config">cloud run config</a>
+    <a href="#docai">document ai setup</a>
+    <a href="#cicd">ci/cd</a>
+    <a href="#build-plan">build plan</a>
+    <a href="#bootstrap">bootstrap</a>
+    <a href="#cost">cost</a>
+    <a href="#security">security</a>
+    <a href="#monitoring">monitoring</a>
+    <a href="#decisions">open decisions</a>
+  </nav>
+
+  <section id="services">
+    <h2>GCP services used</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Service</th><th>Replaces</th><th>Role in Veritas</th></tr>
+      <tr><td>Cloud Run <span class="mono">veritas-api</span></td><td>Dokploy container + Traefik</td>
+        <td>FastAPI backend: sessions, hosted-link journey API, dashboard API, developer API (key-authed), decision engine, webhook signing. Scales to zero; <code>min-instances=1</code> in prod to kill cold starts on the applicant path.</td></tr>
+      <tr><td>Cloud Run <span class="mono">veritas-face</span></td><td>Same VPS process (CUDA)</td>
+        <td>Separate service for the ML pipeline: portrait detection and crop from the ID, face embeddings (ArcFace), passive liveness scoring. Deploy CPU first; attach a serverless L4 GPU (<code>--gpu 1</code>) only if p95 latency demands it. Also scales to zero.</td></tr>
+      <tr><td>Document AI</td><td>self-hosted OCR + docaligner</td>
+        <td>Text extraction. Primary: <b>Enterprise Document OCR</b> processor ($1.50 per 1k pages). Fallback: <b>Identity processors</b> (passport and driver-license parsers, $0.10 per doc) only when the cheap path fails a confidence gate. See <a href="#cost">cost</a>.</td></tr>
+      <tr><td>Cloud Storage</td><td>Cloudflare R2</td>
+        <td>Two buckets: <code>veritas-uploads</code> (raw captures, 30-day lifecycle delete) and <code>veritas-evidence</code> (ID crops, portrait, selfie frames, extraction JSON). No public access; V4 signed URLs both directions.</td></tr>
+      <tr><td>Firestore</td><td>Supabase Postgres</td>
+        <td>Sessions, applicants, extraction results, decisions, hashed API keys, level configs, audit events. Real-time listeners replace the dashboard polling loop for free.</td></tr>
+      <tr><td>Firebase Hosting</td><td>VPS static serving</td>
+        <td>Applicant journey + admin dashboard SPA (Vite build), global CDN, <code>/api/**</code> rewrite proxied to Cloud Run so everything stays same-origin.</td></tr>
+      <tr><td>Identity Platform</td><td>Supabase Auth</td>
+        <td>Dashboard login and developer signup (email + OAuth). Free to 50k MAU. Applicants stay unauthenticated: session token in the hosted link, as today.</td></tr>
+      <tr><td>Cloud Tasks</td><td>in-process webhook loop</td>
+        <td>Webhook delivery queue: HMAC-signed POST to the customer, exponential backoff, dead-letter after N attempts. Survives deploys and crashes.</td></tr>
+      <tr><td>Cloud Scheduler</td><td>cron on VPS</td>
+        <td>Session expiry sweep, retention cleanup, daily usage rollups. Hits internal Cloud Run endpoints with OIDC auth.</td></tr>
+      <tr><td>Secret Manager</td><td>.env on disk</td>
+        <td>API-key pepper, webhook signing secrets, third-party keys. Mounted into Cloud Run as env vars or volumes.</td></tr>
+      <tr><td>Artifact Registry</td><td>Dokploy image store</td>
+        <td>Docker images for both services, one repo per environment.</td></tr>
+      <tr><td>Cloud Build</td><td>Dokploy builds</td>
+        <td>CI: GitHub push triggers test, image build, deploy to dev, gated promote to prod with gradual traffic rollout.</td></tr>
+      <tr><td>Cloud Logging / Monitoring</td><td>docker logs</td>
+        <td>Structured logs, request traces, alerting on webhook dead-letters and face-service error rate.</td></tr>
+    </table>
+    </div>
+    <p class="callout">What has no Google equivalent: <b>face match</b>. Vision API detects faces but will not verify that two faces are the same person. The existing embedding-compare + liveness models stay ours, packaged into <code>veritas-face</code>. That is the only ML we keep hosting, and Cloud Run makes it serverless anyway.</p>
+  </section>
+
+  <section id="architecture">
+    <h2>Architecture</h2>
+    <div class="diagram">
+    <svg viewBox="0 0 1040 610" role="img" aria-label="Veritas GCP architecture diagram">
+      <defs>
+        <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9aa4b0"/>
+        </marker>
+        <marker id="arg" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9fe870"/>
+        </marker>
+      </defs>
+      <style>
+        .box { fill: #0a0c0f; stroke: #2a2f37; }
+        .box-g { fill: #0a0c0f; stroke: #4b6b3a; }
+        .box-b { fill: #0a0c0f; stroke: #33506e; }
+        .box-y { fill: #0a0c0f; stroke: #6e5a2a; }
+        .t { fill: #fff; font-size: 13px; font-weight: 600; }
+        .s { fill: #9aa4b0; font-size: 10.5px; }
+        .lane { fill: #6b7480; font-size: 10px; letter-spacing: 2px; }
+        .edge { stroke: #9aa4b0; stroke-width: 1.2; fill: none; marker-end: url(#ar); }
+        .edge-g { stroke: #9fe870; stroke-width: 1.4; fill: none; marker-end: url(#arg); }
+        .lbl { fill: #9aa4b0; font-size: 10px; }
+        .lblg { fill: #9fe870; font-size: 10px; }
+      </style>
+
+      <text x="16" y="26" class="lane">CLIENTS</text>
+      <rect x="16" y="40" width="200" height="56" rx="4" class="box"/>
+      <text x="32" y="63" class="t">Applicant browser</text>
+      <text x="32" y="80" class="s">doc auto-capture · live camera</text>
+      <rect x="248" y="40" width="180" height="56" rx="4" class="box"/>
+      <text x="264" y="63" class="t">Ops dashboard</text>
+      <text x="264" y="80" class="s">review · insights · keys</text>
+      <rect x="460" y="40" width="200" height="56" rx="4" class="box"/>
+      <text x="476" y="63" class="t">Customer backend</text>
+      <text x="476" y="80" class="s">creates sessions · gets webhooks</text>
+
+      <text x="16" y="146" class="lane">EDGE</text>
+      <rect x="16" y="158" width="412" height="54" rx="4" class="box-g"/>
+      <text x="32" y="181" class="t">Firebase Hosting + CDN</text>
+      <text x="32" y="198" class="s">SPA assets · /api/** rewrite to Cloud Run</text>
+      <rect x="460" y="158" width="200" height="54" rx="4" class="box-g"/>
+      <text x="476" y="181" class="t">Identity Platform</text>
+      <text x="476" y="198" class="s">dashboard + dev auth</text>
+
+      <text x="16" y="262" class="lane">COMPUTE · CLOUD RUN (SCALE TO ZERO)</text>
+      <rect x="16" y="276" width="300" height="76" rx="4" class="box-g"/>
+      <text x="32" y="300" class="t">veritas-api</text>
+      <text x="32" y="317" class="s">FastAPI · sessions · decisions</text>
+      <text x="32" y="333" class="s">signed URLs · webhook signing</text>
+      <rect x="352" y="276" width="308" height="76" rx="4" class="box-g"/>
+      <text x="368" y="300" class="t">veritas-face</text>
+      <text x="368" y="317" class="s">portrait crop · ArcFace embed</text>
+      <text x="368" y="333" class="s">liveness score · CPU, GPU optional</text>
+
+      <text x="16" y="404" class="lane">DATA + AI</text>
+      <rect x="16" y="418" width="222" height="70" rx="4" class="box-b"/>
+      <text x="32" y="442" class="t">Cloud Storage</text>
+      <text x="32" y="458" class="s">veritas-uploads (30d TTL)</text>
+      <text x="32" y="473" class="s">veritas-evidence</text>
+      <rect x="266" y="418" width="200" height="70" rx="4" class="box-b"/>
+      <text x="282" y="442" class="t">Firestore</text>
+      <text x="282" y="458" class="s">sessions · results · keys</text>
+      <text x="282" y="473" class="s">live listeners for dashboard</text>
+      <rect x="494" y="418" width="240" height="70" rx="4" class="box-y"/>
+      <text x="510" y="442" class="t">Document AI</text>
+      <text x="510" y="458" class="s">Doc OCR $1.50/1k pages</text>
+      <text x="510" y="473" class="s">ID processors $0.10/doc (fallback)</text>
+      <rect x="762" y="418" width="180" height="70" rx="4" class="box"/>
+      <text x="778" y="442" class="t">Secret Manager</text>
+      <text x="778" y="458" class="s">key pepper · webhook</text>
+      <text x="778" y="473" class="s">signing secrets</text>
+
+      <text x="16" y="536" class="lane">ASYNC</text>
+      <rect x="16" y="548" width="200" height="52" rx="4" class="box"/>
+      <text x="32" y="570" class="t">Cloud Tasks</text>
+      <text x="32" y="586" class="s">webhook queue · retries · DLQ</text>
+      <rect x="300" y="548" width="220" height="52" rx="4" class="box"/>
+      <text x="316" y="570" class="t">Customer webhook URL</text>
+      <text x="316" y="586" class="s">HMAC-signed result POST</text>
+      <rect x="560" y="548" width="190" height="52" rx="4" class="box"/>
+      <text x="576" y="570" class="t">Cloud Scheduler</text>
+      <text x="576" y="586" class="s">expiry · cleanup · rollups</text>
+
+      <path class="edge" d="M116 96 L116 158"/>
+      <path class="edge" d="M338 96 L338 158"/>
+      <path class="edge" d="M560 96 L560 158"/>
+      <path class="edge-g" d="M166 212 L166 276"/>
+      <text x="174" y="248" class="lblg">/api/**</text>
+      <path class="edge" d="M560 212 L560 256 L316 256 L316 276" opacity="0.7"/>
+      <text x="330" y="250" class="lbl">verify ID token</text>
+      <path class="edge-g" d="M316 314 L352 314"/>
+      <text x="322" y="306" class="lblg">gRPC</text>
+      <path class="edge" d="M96 352 L96 418"/>
+      <text x="104" y="390" class="lbl">signed R/W</text>
+      <path class="edge" d="M256 352 L300 418"/>
+      <text x="286" y="390" class="lbl">state</text>
+      <path class="edge-g" d="M290 352 L560 418"/>
+      <text x="420" y="378" class="lblg">extract text</text>
+      <path class="edge" d="M460 352 L460 400 L120 400 L120 418" opacity="0.7"/>
+      <text x="336" y="396" class="lbl">crops · frames</text>
+      <path class="edge" d="M660 330 L852 330 L852 418"/>
+      <text x="720" y="322" class="lbl">secrets at boot</text>
+      <path class="edge" d="M60 352 L60 508 L100 548" opacity="0.85"/>
+      <text x="66" y="500" class="lbl">enqueue on decision</text>
+      <path class="edge-g" d="M216 574 L300 574"/>
+      <text x="228" y="566" class="lblg">HMAC POST</text>
+      <path class="edge" d="M660 548 L660 512 L200 512 L120 352" opacity="0.6"/>
+      <text x="210" y="506" class="lbl">OIDC cron calls</text>
+    </svg>
+    </div>
+    <p class="sub">Everything in the compute band bills per-request and idles at zero. Nothing has a public IP to babysit: no Traefik, no cloudflared tunnel, no Dokploy panel.</p>
+  </section>
+
+  <section id="dataflow">
+    <h2>Dataflow: one KYC verification end to end</h2>
+    <ol class="flow">
+      <li>
+        <div>
+          <h3>Session created</h3>
+          <p>Customer backend calls <span class="mono-note">POST /v1/sessions</span> with its API key (hashed lookup + pepper from Secret Manager). <code>veritas-api</code> writes the session doc and returns the hosted link <span class="mono-note">verify.example.com/s/&lt;token&gt;</span>.</p>
+          <span class="tag gcp">Cloud Run</span><span class="tag store">Firestore</span><span class="tag">Secret Manager</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Document captured in the browser</h3>
+          <p>Applicant opens the link. The SPA runs the existing client-side auto-capture (document bounding box, blur and glare gating) and produces a clean ID photo, front and back where the doc type needs it. No ML server round-trip for framing.</p>
+          <span class="tag gcp">Firebase Hosting</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Direct upload via signed URL</h3>
+          <p>The SPA asks the API for a V4 signed PUT URL scoped to <span class="mono-note">veritas-uploads/&lt;session&gt;/doc-front.jpg</span> (short TTL, content-type pinned). Bytes go browser to GCS directly; the API never proxies images.</p>
+          <span class="tag store">Cloud Storage</span><span class="tag gcp">Cloud Run</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Text extraction (KYC requirement 1)</h3>
+          <p>API sends the GCS object to Document AI <b>Enterprise Document OCR</b> synchronously, then runs the existing parsers on the raw text: MRZ parse + checksum for passports and NIDs, field regexes per doc type. If no MRZ is found, a checksum fails, or field confidence is below threshold, the same image escalates once to the matching <b>Identity processor</b> (passport or driver-license parser) at $0.10. Extracted fields, confidences, and which path ran are written to Firestore; raw OCR JSON goes to <span class="mono-note">veritas-evidence</span>.</p>
+          <span class="tag paid">Document AI</span><span class="tag store">Firestore</span><span class="tag store">Cloud Storage</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Portrait extracted from the ID (KYC requirement 2, part A)</h3>
+          <p>API calls <code>veritas-face</code> with the doc image. It detects the printed portrait (primary detector, Haar fallback as today), crops it, computes its ArcFace embedding, and stores <span class="mono-note">portrait.jpg</span> + embedding reference in evidence. If no face is found on the document, the applicant is bounced back to recapture.</p>
+          <span class="tag gcp">Cloud Run (face)</span><span class="tag store">Cloud Storage</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Live camera: liveness + face match (KYC requirement 2, part B)</h3>
+          <p>The SPA opens the live camera and streams a short selfie burst. <code>veritas-face</code> scores <b>passive liveness</b> on the frames (screen-replay and print-attack detection), picks the best frame, embeds it, and computes cosine similarity against the ID portrait embedding. Output: <span class="mono-note">{ liveness: 0.97, match: 0.86 }</span> plus the frame kept as evidence.</p>
+          <span class="tag gcp">Cloud Run (face)</span><span class="tag store">Cloud Storage</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Decision</h3>
+          <p>The decision engine in <code>veritas-api</code> combines extraction confidence, doc-expiry and age checks, liveness score, and match score against the level's thresholds: <span class="mono-note">approved</span>, <span class="mono-note">review</span>, or <span class="mono-note">declined</span>. Firestore update fires the dashboard's live listener; reviewers see it instantly, no polling.</p>
+          <span class="tag gcp">Cloud Run</span><span class="tag store">Firestore</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Webhook out</h3>
+          <p>On any terminal status, the API enqueues a Cloud Task. The task POSTs the result to the customer's webhook URL with an HMAC signature; failures retry with exponential backoff, then dead-letter with an alert. Customer can also poll <span class="mono-note">GET /v1/sessions/&lt;id&gt;/result</span> with its API key.</p>
+          <span class="tag gcp">Cloud Tasks</span><span class="tag gcp">Cloud Run</span>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>Retention</h3>
+          <p>Cloud Scheduler expires abandoned sessions and GCS lifecycle rules delete raw uploads after 30 days; evidence follows the per-customer retention policy. Signed GET URLs are minted on demand for the dashboard, nothing is ever public.</p>
+          <span class="tag gcp">Cloud Scheduler</span><span class="tag store">Cloud Storage</span>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section id="face">
+    <h2>Face pipeline detail</h2>
+    <div class="diagram">
+    <svg viewBox="0 0 1040 250" role="img" aria-label="Face match and liveness pipeline">
+      <defs>
+        <marker id="ar2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9aa4b0"/>
+        </marker>
+      </defs>
+      <style>
+        .fb { fill: #0a0c0f; stroke: #2a2f37; }
+        .fg { fill: #0a0c0f; stroke: #4b6b3a; }
+        .ft { fill: #fff; font-size: 12.5px; font-weight: 600; }
+        .fs { fill: #9aa4b0; font-size: 10.5px; }
+        .fe { stroke: #9aa4b0; stroke-width: 1.2; fill: none; marker-end: url(#ar2); }
+        .fl { fill: #9aa4b0; font-size: 10px; }
+      </style>
+      <rect x="16" y="30" width="170" height="56" rx="4" class="fb"/>
+      <text x="32" y="53" class="ft">ID document image</text>
+      <text x="32" y="70" class="fs">from veritas-uploads</text>
+      <rect x="240" y="30" width="180" height="56" rx="4" class="fg"/>
+      <text x="256" y="53" class="ft">Portrait detect + crop</text>
+      <text x="256" y="70" class="fs">primary det · Haar fallback</text>
+      <rect x="474" y="30" width="160" height="56" rx="4" class="fg"/>
+      <text x="490" y="53" class="ft">Embed (ArcFace)</text>
+      <text x="490" y="70" class="fs">512-d vector</text>
+
+      <rect x="16" y="160" width="170" height="56" rx="4" class="fb"/>
+      <text x="32" y="183" class="ft">Live camera burst</text>
+      <text x="32" y="200" class="fs">selfie frames, in-browser</text>
+      <rect x="240" y="160" width="180" height="56" rx="4" class="fg"/>
+      <text x="256" y="183" class="ft">Passive liveness</text>
+      <text x="256" y="200" class="fs">replay / print detection</text>
+      <rect x="474" y="160" width="160" height="56" rx="4" class="fg"/>
+      <text x="490" y="183" class="ft">Best frame + embed</text>
+      <text x="490" y="200" class="fs">same model</text>
+
+      <rect x="700" y="95" width="180" height="56" rx="4" class="fg"/>
+      <text x="716" y="118" class="ft">Cosine similarity</text>
+      <text x="716" y="135" class="fs">match threshold per level</text>
+      <rect x="920" y="95" width="104" height="56" rx="4" class="fb"/>
+      <text x="936" y="118" class="ft">Decision</text>
+      <text x="936" y="135" class="fs">+ evidence</text>
+
+      <path class="fe" d="M186 58 L240 58"/>
+      <path class="fe" d="M420 58 L474 58"/>
+      <path class="fe" d="M186 188 L240 188"/>
+      <path class="fe" d="M420 188 L474 188"/>
+      <path class="fe" d="M634 58 L700 112"/>
+      <path class="fe" d="M634 188 L700 134"/>
+      <text x="644" y="92" class="fl">A</text>
+      <text x="644" y="170" class="fl">B</text>
+      <path class="fe" d="M880 123 L920 123"/>
+      <path class="fe" d="M330 216 L330 238 L790 238 L790 151" opacity="0.6"/>
+      <text x="480" y="234" class="fl">liveness score gates the match</text>
+    </svg>
+    </div>
+    <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in Firestore so ops can tune without a deploy.</p>
+  </section>
+
+  <section id="repo">
+    <h2>Repo layout</h2>
+    <p>Monorepo, one repo <code>veritas-serverless</code>. Everything deployable lives beside its Dockerfile; infra is declarative from day one.</p>
+<pre><code>veritas-serverless/
+  services/
+    api/                # FastAPI: sessions, journey, dashboard, developer API, decisions
+      app/
+      Dockerfile
+      pyproject.toml
+    face/               # portrait crop, ArcFace, passive liveness (models baked into image)
+      app/
+      models/           # ONNX weights, pulled at build via DVC or GCS
+      Dockerfile
+  frontend/             # Vite + React SPA (journey + dashboard), Wise look carried over
+  infra/
+    terraform/
+      modules/          # run-service, bucket, docai, tasks-queue, scheduler-job, secrets
+      envs/
+        dev.tfvars
+        prod.tfvars
+      main.tf
+    firebase.json       # hosting + /api/** rewrite
+    firestore.rules
+    firestore.indexes.json
+  cloudbuild.yaml       # CI pipeline (test, build, deploy dev, gated prod)
+  docs/
+</code></pre>
+  </section>
+
+  <section id="data-model">
+    <h2>Data model</h2>
+    <div class="grid2">
+      <div>
+        <h3>Firestore collections</h3>
+        <div class="scroll">
+        <table>
+          <tr><th>Collection</th><th>Contents</th></tr>
+          <tr><td>customers/{id}</td><td>name, plan, webhookUrl, webhookSecretRef, retentionDays</td></tr>
+          <tr><td>apiKeys/{prefix}</td><td>customerId, keyHash (peppered), scopes, rateLimit, revoked, lastUsedAt</td></tr>
+          <tr><td>levels/{id}</td><td>customerId, docTypes[], requiredSteps[], thresholds { ocrConfMin, livenessMin, matchMin }</td></tr>
+          <tr><td>sessions/{id}</td><td>customerId, levelId, token, status, applicant fields, extraction { fields, confidences, path }, face { liveness, match }, decision { result, reasons[] }, timestamps</td></tr>
+          <tr><td>sessions/{id}/events/{n}</td><td>append-only audit trail (status changes, reviewer actions, webhook attempts)</td></tr>
+          <tr><td>usage/{customerId_yyyymm}</td><td>counters per processor path and per verification, for billing and the fallback-rate metric</td></tr>
+        </table>
+        </div>
+        <p class="sub">Session status machine: <code>created</code> → <code>doc_captured</code> → <code>extracting</code> → <code>face_pending</code> → <code>deciding</code> → <code>approved | review | declined | expired</code>. Every transition writes an event.</p>
+      </div>
+      <div>
+        <h3>GCS object layout</h3>
+<pre><code>veritas-uploads/            # 30d lifecycle delete
+  {sessionId}/
+    doc-front.jpg
+    doc-back.jpg
+    selfie-000.jpg ...
+
+veritas-evidence/           # per-customer retention
+  {sessionId}/
+    portrait.jpg            # crop from ID
+    best-frame.jpg          # live frame used for match
+    ocr-raw.json            # Document AI response
+    extraction.json         # parsed fields + confidences
+</code></pre>
+        <p class="sub">Uploads are written only via signed PUT from the browser. Evidence is written only by the two services. Dashboard reads via short-TTL signed GET minted per request.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="api">
+    <h2>API surface</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Endpoint</th><th>Auth</th><th>Purpose</th></tr>
+      <tr><td>POST /v1/sessions</td><td>API key</td><td>Create verification session, returns hosted link + session id</td></tr>
+      <tr><td>GET /v1/sessions/{id}/result</td><td>API key</td><td>Poll result: status, extracted fields, scores, evidence URLs (signed)</td></tr>
+      <tr><td>GET·POST /v1/levels</td><td>API key</td><td>List and configure verification levels</td></tr>
+      <tr><td>POST /v1/webhooks/test</td><td>API key</td><td>Fire a signed test event at the configured URL</td></tr>
+      <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, state</td></tr>
+      <tr><td>POST /j/upload-url</td><td>session token</td><td>Mint signed PUT URL for doc or selfie object</td></tr>
+      <tr><td>POST /j/extract</td><td>session token</td><td>Run OCR + parse on the uploaded doc, returns fields for applicant confirm</td></tr>
+      <tr><td>POST /j/face</td><td>session token</td><td>Run portrait crop, liveness, match on uploaded frames</td></tr>
+      <tr><td>POST /j/complete</td><td>session token</td><td>Finalize, trigger decision + webhook</td></tr>
+      <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (plus Firestore listeners client-side)</td></tr>
+      <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue</td></tr>
+      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section id="run-config">
+    <h2>Cloud Run configuration</h2>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>Setting</th><th>veritas-api</th><th>veritas-face</th></tr>
+      <tr><td>cpu / memory</td><td>1 vCPU / 512 MiB</td><td>4 vCPU / 4 GiB (models resident); optional <code>--gpu 1 --gpu-type nvidia-l4</code></td></tr>
+      <tr><td>concurrency</td><td>80</td><td>4 (CPU-bound inference)</td></tr>
+      <tr><td>min / max instances</td><td>prod 1 / 20 · dev 0 / 3</td><td>0 / 10</td></tr>
+      <tr><td>timeout</td><td>60 s</td><td>120 s</td></tr>
+      <tr><td>ingress</td><td>all (behind Hosting rewrite)</td><td>internal only, OIDC required</td></tr>
+      <tr><td>service account</td><td><code>sa-api</code>: documentai.apiUser, datastore.user, bucket-scoped storage, cloudtasks.enqueuer, secretAccessor</td><td><code>sa-face</code>: bucket-scoped storage read/write only</td></tr>
+      <tr><td>startup</td><td>&lt; 2 s</td><td>startup probe + CPU boost; models load once per instance, kept warm by concurrency</td></tr>
+    </table>
+    </div>
+    <p class="sub">Cold-start policy: the applicant journey path rides <code>min-instances=1</code> on the API only. The face service cold-starts in a few seconds on CPU; acceptable because the applicant is mid-flow with a progress state. Measure before paying for a warm GPU.</p>
+  </section>
+
+  <section id="docai">
+    <h2>Document AI setup</h2>
+    <ol class="flow">
+      <li><div><h3>Enable + create processors</h3><p>Enable <code>documentai.googleapis.com</code>. Create three processors: <span class="mono-note">ocr</span> (Enterprise Document OCR), <span class="mono-note">passport</span> (passport parser), <span class="mono-note">dl</span> (driver-license parser). Store processor IDs in terraform outputs, injected into the API as env vars.</p></div></li>
+      <li><div><h3>Endpoint region</h3><p>Document AI serves only <code>us</code> and <code>eu</code> multiregions. Compute can live anywhere; the API calls the chosen multiregion endpoint. Pick <code>eu</code> if EU customers show up, else <code>us</code>. This is the one component that cannot be co-located with the rest of the stack; see <a href="#decisions">open decisions</a>.</p></div></li>
+      <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit). No batch pipeline needed. Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
+      <li><div><h3>Confidence gate</h3><p>Escalation rule, in order: no MRZ found for an MRZ doc type, MRZ checksum failure, or mean field confidence below <code>ocrConfMin</code> (start 0.85). Escalate the same GCS object to the matching identity processor exactly once, take the union of fields preferring the higher-confidence source, and record <span class="mono-note">extraction.path</span> so the dashboard can chart the fallback rate.</p></div></li>
+    </ol>
+  </section>
+
+  <section id="cicd">
+    <h2>CI/CD and environments</h2>
+    <p>Two GCP projects, <code>veritas-dev</code> and <code>veritas-prod</code>, identical Terraform with different tfvars. No shared infra between them; dev uses fake webhook receivers and a test Document AI quota.</p>
+    <ol class="flow">
+      <li><div><h3>PR</h3><p>Cloud Build trigger runs lint + unit tests + a docker build of both services. No deploy.</p></div></li>
+      <li><div><h3>Merge to main</h3><p>Build images, push to Artifact Registry tagged with the commit SHA, <span class="mono-note">terraform apply</span> on dev, deploy both Cloud Run services, run the e2e smoke (create session, upload fixture NID, assert extraction fields + face scores + webhook received).</p></div></li>
+      <li><div><h3>Promote to prod</h3><p>Manual approval step. Deploy with <span class="mono-note">--no-traffic</span>, then shift traffic 10 → 50 → 100 with <span class="mono-note">gcloud run services update-traffic</span>, watching error rate between steps. Rollback is retargeting the previous revision, instant.</p></div></li>
+      <li><div><h3>Frontend</h3><p><span class="mono-note">firebase deploy --only hosting</span> from the same pipeline; preview channels per PR replace the old debug harness hosting.</p></div></li>
+    </ol>
+  </section>
+
+  <section id="build-plan">
+    <h2>Build plan</h2>
+    <p>Six phases, each independently shippable and reversible. Estimates assume one engineer plus this harness; a phase's exit criteria must pass before the next starts.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Phase</th><th>Est.</th><th>Work</th><th>Exit criteria</th></tr>
+      <tr><td>0 · Foundations</td><td>2-3 d</td>
+        <td>Create dev + prod projects, Terraform bootstrap (state bucket, AR, service accounts, Secret Manager), Cloud Build triggers wired to GitHub, empty Cloud Run hello-world deploys.</td>
+        <td>Push to main auto-deploys a hello-world revision to dev.</td></tr>
+      <tr><td>1 · Lift containers</td><td>3-4 d</td>
+        <td>Port <code>veritas-api</code> and <code>veritas-face</code> images into <code>services/</code>, deploy to Cloud Run still pointing at Supabase + R2. Fix anything that assumed local disk or long-lived process (in-memory queues move to Cloud Tasks later; for now keep behavior).</td>
+        <td>Full KYC journey passes on Cloud Run dev against existing data stores.</td></tr>
+      <tr><td>2 · Storage to GCS</td><td>2-3 d</td>
+        <td>Swap R2 client for GCS native client, V4 signed PUT/GET, bucket lifecycle rules, <code>gsutil rsync</code> backfill of existing evidence.</td>
+        <td>Zero R2 references in code; signed upload + dashboard evidence viewing work on GCS.</td></tr>
+      <tr><td>3 · Google OCR</td><td>4-5 d</td>
+        <td>Document AI processors via Terraform, <code>OCR_PROVIDER=docai</code> flag beside the existing path, MRZ parser rewired to consume Doc OCR text, confidence-gated identity-processor fallback, fallback-rate metric on the dashboard. Shadow-run both paths on dev traffic and compare field parity.</td>
+        <td>Parity report ≥ existing accuracy on the fixture set; flag flipped; self-hosted OCR + docaligner server dependency deleted.</td></tr>
+      <tr><td>4 · Firestore + auth</td><td>5-7 d</td>
+        <td>Port data layer from Supabase to Firestore (sessions and results are already document-shaped), migrate customers/keys/levels with a one-off script, dashboard moves from polling to listeners, Supabase Auth to Identity Platform. Biggest rewrite; do it while traffic already runs on Cloud Run.</td>
+        <td>Dev runs with zero Supabase env vars; login, journey, review queue, insights all green on e2e.</td></tr>
+      <tr><td>5 · Async + cutover</td><td>3-4 d</td>
+        <td>Webhooks to Cloud Tasks with HMAC + DLQ, cron to Scheduler, frontend to Firebase Hosting with <code>/api/**</code> rewrite, DNS from the VPS to Hosting, monitor, then decommission Dokploy, Traefik, cloudflared, and the VPS.</td>
+        <td>Prod serves from GCP only; VPS powered off after a one-week soak.</td></tr>
+      <tr><td>6 · Hardening</td><td>3-4 d</td>
+        <td>Alert policies (below), load test the face path, budget alerts, runbooks for webhook DLQ drain and Document AI outage (fallback path: queue extraction, notify applicant of delay), pen-test pass on signed URLs and key handling.</td>
+        <td>Alerts fire in a game-day drill; runbooks written; load test meets p95 targets.</td></tr>
+    </table>
+    </div>
+    <p class="sub">Total: roughly 4-5 working weeks. Phase 3 is the only dual-running period that matters; every other phase is a hard swap with instant rollback via Cloud Run revisions.</p>
+  </section>
+
+  <section id="bootstrap">
+    <h2>Bootstrap commands</h2>
+    <p>One-time per project; after this, Terraform owns everything.</p>
+<pre><code>gcloud projects create veritas-dev
+gcloud config set project veritas-dev
+gcloud services enable run.googleapis.com documentai.googleapis.com \
+  firestore.googleapis.com storage.googleapis.com cloudtasks.googleapis.com \
+  cloudscheduler.googleapis.com secretmanager.googleapis.com \
+  cloudbuild.googleapis.com artifactregistry.googleapis.com \
+  identitytoolkit.googleapis.com
+
+gcloud firestore databases create --location=REGION
+gcloud storage buckets create gs://veritas-dev-tfstate --location=REGION
+cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-file=envs/dev.tfvars
+</code></pre>
+    <p class="sub"><code>REGION</code> per the region decision below. Terraform then creates buckets, processors, queues, scheduler jobs, secrets, service accounts, IAM bindings, and both Cloud Run services.</p>
+  </section>
+
+  <section id="cost">
+    <h2>Cost model</h2>
+    <p>OCR is billed per page (Document OCR) or per document (Identity processors). One applicant ≈ 2 doc pages + face work. Assuming an 80% MRZ-success rate on the cheap path:</p>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>Monthly applicants</th><th>Doc OCR</th><th>ID-processor fallback (20%)</th><th>Cloud Run (api+face)</th><th>Firestore + GCS + rest</th><th>≈ Total</th><th>Per applicant</th></tr>
+      <tr><td>1,000</td><td>$3</td><td>$40</td><td>$0-15</td><td>&lt; $5</td><td><b>~$50</b></td><td>$0.05</td></tr>
+      <tr><td>10,000</td><td>$30</td><td>$400</td><td>$30-80</td><td>~$20</td><td><b>~$500</b></td><td>$0.05</td></tr>
+      <tr><td>100,000</td><td>$300</td><td>$4,000</td><td>$300-800</td><td>~$150</td><td><b>~$5,000</b></td><td>$0.05</td></tr>
+    </table>
+    </div>
+    <div class="callout cost">
+      <p>The fallback rate is the whole cost story. At 100% identity-processor usage the per-applicant OCR cost is $0.20; at 0% it is $0.003. The hybrid gate keeps it near $0.04 and is one branch in the extraction service. Sumsub and Persona charge $1-2+ per verification, so any of these leaves wide margin. Watch the real fallback rate on the dashboard and tune the confidence threshold from data.</p>
+    </div>
+
+    <h3>Per verification, per AI service</h3>
+    <p class="sub">2 doc pages, a ~5-frame selfie burst, 20% fallback rate. Face match is not a Google AI API (none exists); it is the InsightFace <code>buffalo_l</code> model in our <code>veritas-face</code> container, so it bills as Cloud Run compute seconds with no per-check fee.</p>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>AI service</th><th>Where it runs</th><th>Billing unit</th><th>Per verification</th></tr>
+      <tr><td>Document AI · Enterprise OCR</td><td>Google API</td><td>$1.50 / 1k pages</td><td>$0.0030</td></tr>
+      <tr><td>Document AI · ID processor (20% of docs)</td><td>Google API</td><td>$0.10 / doc</td><td>$0.0200 avg</td></tr>
+      <tr><td>Face match + liveness (InsightFace)</td><td>Our container · Cloud Run</td><td>~20 vCPU-sec compute</td><td>~$0.0010</td></tr>
+      <tr><td><b>AI subtotal</b></td><td></td><td></td><td><b>~$0.024</b></td></tr>
+      <tr><td>Non-AI infra (api, GCS, Firestore, Tasks)</td><td>GCP</td><td>various</td><td>~$0.002</td></tr>
+      <tr><td><b>Total marginal cost</b></td><td></td><td></td><td><b>~$0.026</b></td></tr>
+    </table>
+    </div>
+    <p class="sub">Sensitivity: at 0% fallback the AI subtotal is ~$0.004; at 100% it is ~$0.21. Everything else is noise.</p>
+
+    <h3>Per customer</h3>
+    <p>A customer has no fixed cost of their own; they are rows in Firestore. Cost per customer = ~$0.026 × their monthly verifications, plus a share of one platform-wide fixed pot (min-instance API + monitoring, ~$30-50/mo total regardless of customer count).</p>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>Customer volume /mo</th><th>Our cost</th><th>Revenue at $0.50/verif</th><th>Margin</th><th>Revenue at $1.00/verif</th><th>Margin</th></tr>
+      <tr><td>100</td><td>~$2.60</td><td>$50</td><td>95%</td><td>$100</td><td>97%</td></tr>
+      <tr><td>1,000</td><td>~$26</td><td>$500</td><td>95%</td><td>$1,000</td><td>97%</td></tr>
+      <tr><td>10,000</td><td>~$260</td><td>$5,000</td><td>95%</td><td>$10,000</td><td>97%</td></tr>
+    </table>
+    </div>
+    <p class="sub">Per-customer COGS is computable exactly from <code>usage/{customerId_yyyymm}</code>: OCR pages × $0.0015 + fallback count × $0.10 + verifications × ~$0.001. Surface it on the dashboard as a per-customer cost metric.</p>
+  </section>
+
+  <section id="security">
+    <h2>Security model</h2>
+    <div class="grid2">
+      <dl class="kv">
+        <dt>API keys</dt><dd>Hashed + peppered in Firestore, prefix lookup, per-key rate limits (carried over from the KYaaS build).</dd>
+        <dt>Buckets</dt><dd>No public access, uniform IAM, V4 signed URLs with minutes-scale TTL and pinned content type.</dd>
+        <dt>Webhooks</dt><dd>HMAC-SHA256 signature header, per-customer secret from Secret Manager, replay-window timestamp.</dd>
+        <dt>Service accounts</dt><dd>One per Cloud Run service, least privilege as listed in the Run config table. Face service gets storage only.</dd>
+      </dl>
+      <dl class="kv">
+        <dt>Internal calls</dt><dd>api to face and Scheduler to api use OIDC ID tokens; face service allows no unauthenticated ingress.</dd>
+        <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for reviewer vs admin; Firestore rules deny all client writes.</dd>
+        <dt>PII residency</dt><dd>Pin Run, GCS, and Firestore to one region. Document AI is us/eu only, so ID images transit the chosen multiregion; disclose in the DPA.</dd>
+        <dt>Retention</dt><dd>Raw uploads 30d lifecycle delete; evidence per customer policy; audit events append-only.</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section id="monitoring">
+    <h2>Monitoring and SLOs</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Alert</th><th>Condition</th><th>Why</th></tr>
+      <tr><td>webhook-dlq</td><td>Cloud Tasks DLQ depth &gt; 0 for 10 min</td><td>A customer is not receiving results</td></tr>
+      <tr><td>face-errors</td><td>veritas-face 5xx rate &gt; 2% over 5 min</td><td>Applicants stuck mid-journey</td></tr>
+      <tr><td>fallback-spike</td><td>ID-processor fallback rate &gt; 40% over 1 h</td><td>Cost regression or capture-quality regression</td></tr>
+      <tr><td>journey-latency</td><td>p95 of /j/extract or /j/face &gt; 8 s over 15 min</td><td>Abandonment risk; possibly needs the GPU</td></tr>
+      <tr><td>docai-failures</td><td>Document AI error rate &gt; 5% over 10 min</td><td>Upstream outage; runbook queues extraction</td></tr>
+      <tr><td>budget</td><td>Monthly spend &gt; forecast + 30%</td><td>Catches fallback-rate and abuse surprises</td></tr>
+    </table>
+    </div>
+    <p class="sub">SLO targets to start: journey availability 99.5%, extract p95 &lt; 5 s, face p95 &lt; 6 s on CPU. Structured JSON logs from both services with <code>sessionId</code> as the correlation key.</p>
+  </section>
+
+  <section id="decisions">
+    <h2>Open decisions</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Decision</th><th>Options</th><th>Default</th></tr>
+      <tr><td>Region</td><td>Compute near users (e.g. <code>asia-southeast1</code> for BD-heavy traffic) vs co-located with Document AI (<code>us</code>/<code>eu</code> only)</td><td>Compute in <code>asia-southeast1</code>, Document AI on the <code>eu</code> endpoint; revisit if extract latency hurts</td></tr>
+      <tr><td>Database</td><td>Firestore (true scale-to-zero, listeners) vs Cloud SQL Postgres (SQL, but always-on cost) vs keep Supabase</td><td>Firestore; the data is document-shaped and the dashboard gains live updates</td></tr>
+      <tr><td>Face GPU</td><td>CPU-only vs serverless L4</td><td>CPU; add GPU only if journey-latency alert proves it</td></tr>
+      <tr><td>Gemini extraction</td><td>Replace Doc OCR + parsers with Gemini Flash structured output</td><td>Not now; revisit if the fallback rate stays high on non-MRZ docs, it may beat the $0.10 processors on both cost and accuracy</td></tr>
+    </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

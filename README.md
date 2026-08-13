@@ -1,0 +1,40 @@
+# veritas-serverless
+
+Veritas KYC rebuilt on a fully serverless Google Cloud stack. Replaces the VPS deployment (Dokploy, Traefik, Supabase, R2, cloudflared) with scale-to-zero GCP services, Google OCR for text extraction, and the existing InsightFace pipeline for ID-portrait vs live-camera match with liveness.
+
+## Spec
+
+**`docs/index.html`** is the single source of truth. Open it in a browser. It covers:
+
+- GCP service map and architecture diagram
+- End-to-end KYC dataflow (text extraction, portrait extraction, liveness + face match)
+- Repo layout, Firestore data model, GCS object layout, API surface
+- Cloud Run configuration, Document AI setup and the confidence-gated fallback
+- CI/CD, environments, phased build plan with exit criteria
+- Cost model (per verification, per AI service, per customer), security, monitoring, open decisions
+
+## Stack summary
+
+| Piece | Service |
+|---|---|
+| Backend API | Cloud Run `veritas-api` (FastAPI) |
+| Face match + liveness | Cloud Run `veritas-face` (InsightFace `buffalo_l`, CPU first, L4 GPU optional) |
+| OCR | Document AI: Enterprise OCR primary, Identity processors as confidence-gated fallback |
+| Files | Cloud Storage (`veritas-uploads`, `veritas-evidence`), V4 signed URLs |
+| Database | Firestore (live listeners drive the dashboard) |
+| Frontend | Firebase Hosting + CDN, `/api/**` rewrite to Cloud Run |
+| Auth | Identity Platform (dashboard/dev); token links for applicants |
+| Async | Cloud Tasks (webhooks), Cloud Scheduler (cron) |
+| Infra | Terraform in `infra/terraform`, Cloud Build CI/CD, Artifact Registry |
+
+## Build order
+
+Phases 0-6, each with hard exit criteria (see the spec's build plan):
+
+0. Foundations: projects, Terraform bootstrap, CI skeleton
+1. Lift the existing containers onto Cloud Run (still on Supabase + R2)
+2. Storage to GCS
+3. Google OCR behind `OCR_PROVIDER` flag, shadow parity, then flip
+4. Firestore + Identity Platform migration
+5. Async + Hosting + DNS cutover, decommission VPS
+6. Hardening: alerts, load test, runbooks
