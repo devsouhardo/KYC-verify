@@ -369,6 +369,75 @@
     <p class="sub">The dataflow above is the applicant's journey; these are the three engines underneath it, each written end to end with its robustness and scaling story. All three are stateless services over GCS objects and Firestore state, so every step is retry-safe and horizontal scaling is just instance count.</p>
 
     <h3>Flow 1 · Text extraction (OCR)</h3>
+    <div class="diagram">
+    <svg viewBox="0 0 1040 300" role="img" aria-label="Three-tier extraction ladder">
+      <defs>
+        <marker id="ar3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9aa4b0"/>
+        </marker>
+        <marker id="ar3g" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L8 4 L0 8 z" fill="#9fe870"/>
+        </marker>
+      </defs>
+      <style>
+        .eb { fill: #0a0c0f; stroke: #2a2f37; }
+        .ey { fill: #0a0c0f; stroke: #6e5a2a; }
+        .eg { fill: #0a0c0f; stroke: #4b6b3a; }
+        .et { fill: #fff; font-size: 12.5px; font-weight: 600; }
+        .es { fill: #9aa4b0; font-size: 10.5px; }
+        .ee { stroke: #9aa4b0; stroke-width: 1.2; fill: none; marker-end: url(#ar3); }
+        .eeg { stroke: #9fe870; stroke-width: 1.4; fill: none; marker-end: url(#ar3g); }
+        .el { fill: #9aa4b0; font-size: 10px; }
+        .elg { fill: #9fe870; font-size: 10px; }
+        .ec { fill: #f5c451; font-size: 10px; }
+      </style>
+      <rect x="16" y="110" width="150" height="56" rx="4" class="eb"/>
+      <text x="32" y="133" class="et">Rectified doc</text>
+      <text x="32" y="150" class="es">warped via corner quad</text>
+
+      <rect x="230" y="30" width="230" height="60" rx="4" class="ey"/>
+      <text x="246" y="53" class="et">Tier 1 · Document OCR</text>
+      <text x="246" y="70" class="es">MRZ + checksums · bn/en hints</text>
+      <text x="246" y="84" class="ec">$0.003 per applicant</text>
+
+      <rect x="230" y="120" width="230" height="60" rx="4" class="ey"/>
+      <text x="246" y="143" class="et">Tier 2 · Gemini Flash</text>
+      <text x="246" y="160" class="es">JSON schema · temp 0 · null if unsure</text>
+      <text x="246" y="174" class="ec">~$0.005 per doc</text>
+
+      <rect x="230" y="210" width="230" height="60" rx="4" class="ey"/>
+      <text x="246" y="233" class="et">Tier 3 · ID processor</text>
+      <text x="246" y="250" class="es">final arbiter · once per doc</text>
+      <text x="246" y="264" class="ec">$0.10 per doc</text>
+
+      <rect x="580" y="30" width="190" height="60" rx="4" class="eg"/>
+      <text x="596" y="53" class="et">Validated fields</text>
+      <text x="596" y="70" class="es">checksums pass · zones agree</text>
+
+      <rect x="580" y="120" width="190" height="60" rx="4" class="eb"/>
+      <text x="596" y="143" class="et">Firestore + evidence</text>
+      <text x="596" y="160" class="es">fields · confidences · path</text>
+
+      <rect x="580" y="210" width="190" height="60" rx="4" class="eb"/>
+      <text x="596" y="233" class="et">Review queue</text>
+      <text x="596" y="250" class="es">unresolved disagreement</text>
+
+      <path class="ee" d="M166 138 L200 138 L200 60 L230 60"/>
+      <path class="eeg" d="M460 60 L580 60"/>
+      <text x="475" y="52" class="elg">~80% pass</text>
+      <path class="ee" d="M345 90 L345 120"/>
+      <text x="353" y="110" class="el">gate fail: no MRZ · checksum · low conf</text>
+      <path class="eeg" d="M460 150 L560 150 L560 74 L580 74" opacity="0.9"/>
+      <text x="468" y="142" class="elg">~18% validated</text>
+      <path class="ee" d="M345 180 L345 210"/>
+      <text x="353" y="200" class="el">nulls or cross-zone disagreement</text>
+      <path class="eeg" d="M460 240 L560 240 L560 86 L570 86" opacity="0.6"/>
+      <text x="468" y="232" class="elg">~2% resolved</text>
+      <path class="ee" d="M460 256 L580 256" opacity="0.7"/>
+      <path class="eeg" d="M675 90 L675 120"/>
+      <text x="683" y="110" class="elg">persist</text>
+    </svg>
+    </div>
     <ol class="flow">
       <li><div><h3>Capture</h3><p>Browser auto-capture fires only when the doc fills the frame and passes blur/glare gates; the detected corner quad is kept alongside the frame.</p></div></li>
       <li><div><h3>Upload</h3><p>Signed PUT to <span class="mono-note">veritas-uploads/&lt;session&gt;/doc-front.jpg</span> with the corner quad as object metadata. Idempotent: a retry overwrites the same path, never duplicates.</p></div></li>
@@ -493,11 +562,17 @@
       <tr><th>Option</th><th>Accuracy</th><th>Serverless fit</th><th>Cost at scale</th><th>Verdict</th></tr>
       <tr><td>InsightFace buffalo_l (current)</td><td>ArcFace R50 · ~99.8% LFW, strong IJB-C; the production default across the industry</td><td>Our Cloud Run container, scale to zero, all data stays in GCP</td><td>~$0.001/verif compute, no license, flat at any volume</td><td><b>Ship with this</b></td></tr>
       <tr><td>InsightFace antelopev2</td><td>ArcFace R100 · measurably better on hard benchmarks</td><td>Same container, ~2x inference compute</td><td>~$0.002/verif</td><td>Drop-in upgrade if borderline-match rate warrants it</td></tr>
-      <tr><td>AdaFace (R100, ONNX)</td><td>Best published results on low-quality faces (IJB-C, TinyFace); relevant because ID portraits are small, laminated, low-res</td><td>Same ONNX runtime, same adapter interface</td><td>~$0.002/verif</td><td>A/B on the fixture set at phase 6; likely best for doc-to-selfie</td></tr>
+      <tr><td>AdaFace (R100, ONNX)</td><td>Best published results on low-quality faces (IJB-C, TinyFace); relevant because ID portraits are small, laminated, low-res</td><td>Same ONNX runtime, same adapter interface</td><td>~$0.002/verif</td><td>A/B as soon as the fixture set exists (phase 3); likely best for doc-to-selfie</td></tr>
       <tr><td>AWS Rekognition / Azure Face</td><td>Strong managed models</td><td>Ruled out: we have no AWS or Azure footprint, PII would cross clouds, and Azure additionally gates face verification behind Limited Access approval</td><td>~$1/1k images</td><td>Not options for this stack</td></tr>
       <tr><td>Google (any)</td><td colspan="3">No face verification API exists; Vision detects faces but cannot compare identities</td><td>N/A</td></tr>
     </table>
     </div>
+    <h3>Hard cases: old and grainy portraits</h3>
+    <p class="sub">A BD NID portrait can be 10+ years old, low-res, laminated, near-monochrome. Two distinct degradations, two distinct answers. <b>Grain and low resolution</b> is the regime AdaFace was built for: its quality-adaptive training down-weights unreliable features on degraded faces, which is why the A/B against buffalo_l runs on the fixture set's old-and-grainy slice specifically, measured as false-reject rate on that slice, not the overall average. <b>Age gap</b> raises false rejects roughly with years elapsed; the extraction flow already reads the NID issue date, so the decision engine estimates portrait age and widens the review band for old documents instead of applying one global threshold. Old photo means more human review, never silent auto-decline. Do not run face-restoration models (GFPGAN-class) on portraits before matching: they hallucinate identity features and corrupt the comparison; mild classical upscaling at most. Non-issues for modern embeddings: glasses, beards, head coverings, black-and-white portraits. Genuinely blocked inputs: face masks and extreme pose, both rejected at the selfie quality gate with a specific recapture instruction.</p>
+
+    <h3>Model licensing</h3>
+    <p class="sub">The trap: InsightFace's <i>code</i> is MIT, but the pretrained <i>weights</i> (buffalo_l, antelopev2) are licensed for non-commercial research only, and Veritas is commercial. AdaFace's code is likewise MIT while its published weights are trained on research-licensed datasets (WebFace4M), so neither pack is prod-legal by download alone. Paths, in order of preference: (1) buy the commercial model license from InsightFace, which exists for exactly this KYC use case (their recognition licensing program covers buffalo_l and antelopev2 plus higher-accuracy proprietary packs); (2) a commercially licensed vendor SDK (Innovatrics, Regula class) in the same Cloud Run container; (3) weights trained on cleanly licensed data. Dev and the phase 3 A/B fall under research evaluation; the license must be signed before the phase 5 prod cutover, and this is now part of that phase's exit criteria.</p>
+
     <p class="sub">The accuracy constraint at scale is not the model's LFW score; every option above is &gt;99% on clean pairs. The binding constraint is the ID-portrait side: small, laminated, guilloche-patterned crops. That is a doc-to-selfie (cross-domain) problem, which is exactly where AdaFace's quality-adaptive training helps and why it is the named upgrade path. Operationally: calibrate thresholds per doc type on the fixture set, keep a review band between the approve and decline thresholds instead of a single cutoff, track borderline-match rate on the dashboard, and remember liveness gates the match, so a false accept requires beating both models at once. Model swaps are config, not architecture: the adapter loads whatever ONNX pack <code>FACE_MODEL_PACK</code> names.</p>
   </section>
 
@@ -651,7 +726,7 @@ veritas-evidence/           # per-customer retention
         <td>Dev runs with zero Supabase env vars; login, journey, review queue, insights all green on e2e.</td></tr>
       <tr><td>5 · Async + cutover</td><td>3-4 d</td>
         <td>Webhooks to Cloud Tasks with HMAC + DLQ, cron to Scheduler, frontend to Firebase Hosting with <code>/api/**</code> rewrite, DNS from the VPS to Hosting, monitor, then decommission Dokploy, Traefik, cloudflared, and the VPS.</td>
-        <td>Prod serves from GCP only; VPS powered off after a one-week soak.</td></tr>
+        <td>Prod serves from GCP only; VPS powered off after a one-week soak; face-model commercial license signed (see model licensing).</td></tr>
       <tr><td>6 · Hardening</td><td>3-4 d</td>
         <td>Alert policies (below), load test the face path, budget alerts, runbooks for webhook DLQ drain and Document AI outage (fallback path: queue extraction, notify applicant of delay), pen-test pass on signed URLs and key handling.</td>
         <td>Alerts fire in a game-day drill; runbooks written; load test meets p95 targets.</td></tr>
@@ -857,6 +932,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Region</td><td>Compute near users (e.g. <code>asia-southeast1</code> for BD-heavy traffic) vs co-located with Document AI (<code>us</code>/<code>eu</code> only)</td><td>Compute in <code>asia-southeast1</code>, Document AI on the <code>eu</code> endpoint; revisit if extract latency hurts</td></tr>
       <tr><td>Database</td><td>Firestore (true scale-to-zero, listeners) vs Cloud SQL Postgres (SQL, but always-on cost) vs keep Supabase</td><td>Firestore; the data is document-shaped and the dashboard gains live updates</td></tr>
       <tr><td>Face GPU</td><td>CPU-only vs serverless L4</td><td>CPU; add GPU only if journey-latency alert proves it</td></tr>
+      <tr><td>Face-model licensing</td><td>InsightFace commercial license vs vendor SDK (Innovatrics/Regula class) vs cleanly-licensed weights</td><td>InsightFace commercial license, negotiated during phases 3-4 so the phase 5 gate never blocks on paperwork</td></tr>
       <tr><td>Gemini tier weighting</td><td>Decided: Gemini Flash is tier 2 of the extraction ladder. Open: whether tier 3 (identity processors) earns its keep, and whether Gemini ever takes tier 1 from Document OCR</td><td>Keep all three tiers through phase 3 shadow parity; drop or promote by measured tier rates and field accuracy, not by guess</td></tr>
     </table>
     </div>
