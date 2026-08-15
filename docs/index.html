@@ -131,6 +131,7 @@
   </nav>
   <nav class="toc">
     <a href="#services">services</a>
+    <a href="#translation">translation map</a>
     <a href="#architecture">architecture</a>
     <a href="#dataflow">dataflow</a>
     <a href="#flows">core flows</a>
@@ -186,6 +187,33 @@
     </table>
     </div>
     <p class="callout">What has no Google equivalent: <b>face match</b>. Vision API detects faces but will not verify that two faces are the same person. The existing embedding-compare + liveness models stay ours, packaged into <code>veritas-face</code>. That is the only ML we keep hosting, and Cloud Run makes it serverless anyway.</p>
+  </section>
+
+  <section id="translation">
+    <h2>Component translation map</h2>
+    <p class="sub">Every component of the current veritas-ocr stack and its fate: <b>kept</b> (ported as-is), <b>replaced</b> (a GCP service takes the job), <b>absorbed</b> (the job survives, redistributed, the component dies), or <b>deleted</b> (the job no longer exists).</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Current component</th><th>Fate</th><th>Becomes</th><th>Alternative / notes</th></tr>
+      <tr><td>docaligner-docsaid (CUDA server model)</td><td>absorbed</td><td>Split three ways: client auto-capture box supplies the corner quad → one OpenCV homography warp in the API → Document AI's built-in deskew catches residual rotation. Portrait crop is face-anchored, so template alignment is unneeded</td><td>Classical contour corner-detect as fallback for direct API uploads. The Python 3.12 pin and the CUDA server dependency die with it</td></tr>
+      <tr><td>Self-hosted OCR path</td><td>replaced</td><td>Three-tier ladder: Document AI Enterprise OCR → Gemini Flash → identity processors</td><td>Gemini could take tier 1 later; decided by phase 3 shadow parity</td></tr>
+      <tr><td>MRZ parser + field regexes</td><td>kept</td><td>Same code in <code>veritas-api</code>, consuming Document AI's text instead of self-hosted OCR output</td><td>Plus new cross-zone consistency check (MRZ vs visual zone)</td></tr>
+      <tr><td>InsightFace buffalo_l (RetinaFace det + ArcFace R50 embed)</td><td>kept</td><td>Same model pack in <code>veritas-face</code> on Cloud Run, CPU-first, <code>FACE_MODEL_PACK</code> config</td><td><b>Alternatives:</b> AdaFace R100 (A/B on the old-and-grainy fixture slice, likely winner for doc-to-selfie), antelopev2 (R100 ArcFace, optional arm), post-launch domain fine-tune on our verified pairs (the decisive upgrade). Commercial weight license required before prod</td></tr>
+      <tr><td>Haar cascade portrait fallback</td><td>kept</td><td>Unchanged, second detector behind RetinaFace on the doc image</td><td>—</td></tr>
+      <tr><td>PAD liveness adapter</td><td>kept</td><td>Same passive model in <code>veritas-face</code></td><td>Gains the randomized active-challenge fallback for the borderline band</td></tr>
+      <tr><td>FastAPI backend (sessions, dashboard, dev API)</td><td>kept</td><td>Ported into <code>services/api</code> on Cloud Run; in-memory state moves to Firestore</td><td>—</td></tr>
+      <tr><td>Supabase Postgres</td><td>replaced</td><td>Firestore (sessions, results, keys, levels, usage)</td><td>Cloud SQL if SQL becomes non-negotiable; costs always-on money</td></tr>
+      <tr><td>Supabase Auth</td><td>replaced</td><td>Identity Platform (dashboard + developer accounts)</td><td>—</td></tr>
+      <tr><td>Cloudflare R2</td><td>replaced</td><td>Cloud Storage, V4 signed URLs, lifecycle rules</td><td>—</td></tr>
+      <tr><td>In-process webhook delivery</td><td>replaced</td><td>Cloud Tasks queue: HMAC, retries, DLQ</td><td>—</td></tr>
+      <tr><td>Dashboard polling loop</td><td>replaced</td><td>Firestore real-time listeners</td><td>Free consequence of the DB choice</td></tr>
+      <tr><td>VPS cron</td><td>replaced</td><td>Cloud Scheduler with OIDC-authed internal endpoints</td><td>—</td></tr>
+      <tr><td>.env on disk</td><td>replaced</td><td>Secret Manager (secrets) + Terraform-set env (wiring) + Firestore level config (thresholds)</td><td>Split per the configuration reference</td></tr>
+      <tr><td>Vite/React frontend (journey + dashboard)</td><td>kept</td><td>Same SPA on Firebase Hosting; auto-capture keeps its bounding-box UX and starts exporting the corner quad</td><td>—</td></tr>
+      <tr><td>Dokploy · Traefik · cloudflared tunnel</td><td>deleted</td><td>Cloud Run HTTPS ingress + Firebase Hosting CDN; no self-managed edge at all</td><td>—</td></tr>
+      <tr><td>e2e scripts (shot-journey, shot-dash)</td><td>kept</td><td>Fold into the Cloud Build e2e smoke that gates every deploy</td><td>—</td></tr>
+    </table>
+    </div>
   </section>
 
   <section id="architecture">
