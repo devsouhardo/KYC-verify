@@ -134,6 +134,34 @@
   </section>
 
   <section>
+    <h2>Every network call in one verification</h2>
+    <p class="sub">The complete request ledger for a two-sided document + selfie, in order. This is the contract the frontend and backend build against; anything on the wire that is not in this table is a bug.</p>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>#</th><th>Caller → Callee</th><th>Call</th><th>When</th><th>~Size</th></tr>
+      <tr><td>1</td><td>Customer backend → API</td><td><code>POST /v1/sessions</code></td><td>Before the applicant exists to us</td><td>&lt; 1 KB</td></tr>
+      <tr><td>2</td><td>Browser → API</td><td><code>GET /j/session</code></td><td>Link opened (S1): resolve token, level config, resume point</td><td>&lt; 2 KB</td></tr>
+      <tr><td>3</td><td>Browser → API</td><td><code>POST /j/consent</code></td><td>Consent checkbox confirmed; writes the consent event</td><td>&lt; 1 KB</td></tr>
+      <tr><td>4</td><td>Browser → API</td><td><code>POST /j/upload-url</code> (doc-front)</td><td>The moment auto-capture fires on S3</td><td>&lt; 1 KB</td></tr>
+      <tr><td>5</td><td>Browser → GCS</td><td><code>PUT doc-front.jpg</code> (signed)</td><td>Immediately after 4, background</td><td>~350 KB</td></tr>
+      <tr><td>6-7</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT doc-back.jpg</code></td><td>S4 capture, parallel with 5 still in flight</td><td>~350 KB</td></tr>
+      <tr><td>8</td><td>Browser → API</td><td><code>POST /j/extract</code></td><td>Both PUTs confirmed; server runs rectify + ladder</td><td>&lt; 1 KB</td></tr>
+      <tr><td>9</td><td>API → Document AI</td><td><code>process_document</code> ×1-2 pages</td><td>Inside 8 (tier 1; tiers 2-3 conditional)</td><td>server-side</td></tr>
+      <tr><td>10</td><td>Browser ↔ Firestore</td><td>session state listener</td><td>Opened at S1, drives the S5 skeleton and every status flip through S9</td><td>streaming</td></tr>
+      <tr><td>11</td><td>Browser → API</td><td><code>POST /j/portrait</code></td><td>Extraction result rendered (S5); fires the embed-A prefetch</td><td>&lt; 1 KB</td></tr>
+      <tr><td>12</td><td>API → face service</td><td>portrait crop + embed (OIDC, internal)</td><td>Inside 11, hidden under confirm dwell</td><td>server-side</td></tr>
+      <tr><td>13</td><td>Browser → API</td><td><code>POST /j/confirm</code></td><td>Applicant confirms (possibly edited) fields</td><td>&lt; 2 KB</td></tr>
+      <tr><td>14-21</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT selfie-000…007.jpg</code></td><td>Streaming during the 2 s burst (S7), ~8 parallel PUTs</td><td>~60 KB each</td></tr>
+      <tr><td>22</td><td>Browser → API</td><td><code>POST /j/face</code></td><td>Burst complete; server: PAD → embeds → cosine → decision</td><td>&lt; 1 KB</td></tr>
+      <tr><td>23</td><td>API → face service</td><td>liveness + match (OIDC, internal)</td><td>Inside 22; this is the S8 wait</td><td>server-side</td></tr>
+      <tr><td>24</td><td>API → Cloud Tasks → customer</td><td>signed webhook POST</td><td>On terminal status, async, retried</td><td>&lt; 1 KB</td></tr>
+      <tr><td>25</td><td>Customer backend → API</td><td><code>GET /v1/sessions/{id}/result</code></td><td>On webhook receipt</td><td>~4 KB + signed URLs</td></tr>
+    </table>
+    </div>
+    <p class="sub">Conditional extras: the active liveness challenge repeats 14-22 once with ~4 frames; a recapture repeats its own stage's calls only (embed A is cached, so doc-side calls never rerun for selfie retries); the QR handoff adds a second <code>GET /j/session</code> from the phone and both devices share listener 10. Total applicant-side transfer for a clean run: ~1.2 MB up, &lt; 300 KB down after the app shell.</p>
+  </section>
+
+  <section>
     <h2>Why each thing is parallel (or isn't)</h2>
     <div class="scroll">
     <table>

@@ -194,6 +194,23 @@
   </section>
 
   <section>
+    <h2>Sandbox fixtures</h2>
+    <p class="sub">With a <code>vk_test_…</code> key, the hosted journey accepts any images but the pipeline is short-circuited by the session's <code>reference</code>, so every outcome is reachable deterministically from integration code without real documents:</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Reference contains</th><th>Deterministic outcome</th></tr>
+      <tr><td>approve (or anything else)</td><td>Auto-approved with a canned NID result payload; webhook <code>verification.completed</code></td></tr>
+      <tr><td>decline</td><td>Auto-declined, <code>reasons: ["face_match_failed"]</code></td></tr>
+      <tr><td>review</td><td>Lands in review; resolve it from the sandbox dashboard to receive <code>review.opened</code> then <code>review.resolved</code></td></tr>
+      <tr><td>expire</td><td>Session expires after 60 s regardless of <code>expires_in</code>; webhook <code>verification.expired</code></td></tr>
+      <tr><td>wrongdoc</td><td>Extraction fails as <code>wrong_document</code>; journey shows the recapture path</td></tr>
+      <tr><td>slow</td><td>Decision delayed 30 s: exercises your pending-state UI</td></tr>
+    </table>
+    </div>
+    <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly.</p>
+  </section>
+
+  <section>
     <h2>Error code catalog</h2>
     <div class="scroll">
     <table>

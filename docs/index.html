@@ -804,11 +804,13 @@ veritas-evidence/           # per-customer retention
       <tr><td>GET /v1/sessions/{id}/result</td><td>API key</td><td>Poll result: status, extracted fields, scores, evidence URLs (signed)</td></tr>
       <tr><td>GET·POST /v1/levels</td><td>API key</td><td>List and configure verification levels</td></tr>
       <tr><td>POST /v1/webhooks/test</td><td>API key</td><td>Fire a signed test event at the configured URL</td></tr>
-      <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, state</td></tr>
+      <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, resume state</td></tr>
+      <tr><td>POST /j/consent</td><td>session token</td><td>Record consent (timestamp + text version) before any capture</td></tr>
       <tr><td>POST /j/upload-url</td><td>session token</td><td>Mint signed PUT URL for doc or selfie object</td></tr>
-      <tr><td>POST /j/extract</td><td>session token</td><td>Run OCR + parse on the uploaded doc, returns fields for applicant confirm</td></tr>
-      <tr><td>POST /j/face</td><td>session token</td><td>Run portrait crop, liveness, match on uploaded frames</td></tr>
-      <tr><td>POST /j/complete</td><td>session token</td><td>Finalize, trigger decision + webhook</td></tr>
+      <tr><td>POST /j/extract</td><td>session token</td><td>Run rectify + OCR ladder on the uploaded doc, returns fields</td></tr>
+      <tr><td>POST /j/portrait</td><td>session token</td><td>Prefetch: portrait crop + embed A, cached on the session</td></tr>
+      <tr><td>POST /j/confirm</td><td>session token</td><td>Applicant confirms or edits extracted fields</td></tr>
+      <tr><td>POST /j/face</td><td>session token</td><td>Run liveness + match on uploaded frames, triggers decision + webhook</td></tr>
       <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (plus Firestore listeners client-side)</td></tr>
       <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue</td></tr>
       <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup</td></tr>
@@ -835,6 +837,17 @@ veritas-evidence/           # per-customer retention
 
   <section id="docai">
     <h2>Document AI setup</h2>
+    <h3>Document type registry</h3>
+    <p class="sub">The registry drives S2's options, capture sides, the wrong-document check's marker tokens, and per-type parsing. Adding a doc type is a registry entry plus fixtures, not new code paths.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Type id</th><th>Sides</th><th>MRZ</th><th>Key fields</th><th>Wrong-doc markers</th></tr>
+      <tr><td>bd_nid_smart</td><td>front + back</td><td>back (TD1)</td><td>name (bn + en), DOB, NID no., issue date</td><td>"National ID Card", "গণপ্রজাতন্ত্রী", NID number shape</td></tr>
+      <tr><td>bd_nid_old</td><td>front + back</td><td>none</td><td>name (bn), father/mother name, DOB, NID no. (13/17 digit)</td><td>"জাতীয় পরিচয়পত্র", number shape</td></tr>
+      <tr><td>passport</td><td>photo page</td><td>yes (TD3)</td><td>MRZ full set + visual cross-check</td><td>"PASSPORT", MRZ chevrons</td></tr>
+      <tr><td>bd_dl</td><td>front + back</td><td>none</td><td>name, DOB, licence no., class, expiry</td><td>"Driving Licence", "BRTA"</td></tr>
+    </table>
+    </div>
     <ol class="flow">
       <li><div><h3>Enable + create processors</h3><p>Enable <code>documentai.googleapis.com</code>. Create three processors: <span class="mono-note">ocr</span> (Enterprise Document OCR), <span class="mono-note">passport</span> (passport parser), <span class="mono-note">dl</span> (driver-license parser). Store processor IDs in terraform outputs, injected into the API as env vars.</p></div></li>
       <li><div><h3>Endpoint region</h3><p>Document AI serves only <code>us</code> and <code>eu</code> multiregions. Compute can live anywhere; the API calls the chosen multiregion endpoint. Pick <code>eu</code> if EU customers show up, else <code>us</code>. This is the one component that cannot be co-located with the rest of the stack; see <a href="#decisions">open decisions</a>.</p></div></li>
