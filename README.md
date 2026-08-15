@@ -8,13 +8,15 @@ Six-doc suite in `docs/`, published at pp.tuiber.com:
 
 | Doc | File | URL |
 |---|---|---|
-| 1 · Architecture spec | `docs/index.html` | pp.tuiber.com/veritas |
-| 2 · UX flow (applicant journey) | `docs/ux-flow.html` | pp.tuiber.com/veritas-ux |
-| 3 · API reference | `docs/api.html` | pp.tuiber.com/veritas-api |
-| 4 · Webhooks | `docs/webhooks.html` | pp.tuiber.com/veritas-webhooks |
-| 5 · Integration guide | `docs/integration.html` | pp.tuiber.com/veritas-integration |
-| 6 · Runtime pipeline | `docs/pipeline.html` | pp.tuiber.com/veritas-pipeline |
-| 7 · Data protection | `docs/privacy.html` | pp.tuiber.com/veritas-privacy |
+| 1 · PRD | `docs/prd.html` | pp.tuiber.com/veritas-prd |
+| 2 · Architecture spec | `docs/index.html` | pp.tuiber.com/veritas |
+| 3 · Architecture essentials | `docs/essentials.html` | pp.tuiber.com/veritas-essentials |
+| 4 · UX flow (applicant journey) | `docs/ux-flow.html` | pp.tuiber.com/veritas-ux |
+| 5 · API reference | `docs/api.html` | pp.tuiber.com/veritas-api |
+| 6 · Webhooks | `docs/webhooks.html` | pp.tuiber.com/veritas-webhooks |
+| 7 · Integration guide | `docs/integration.html` | pp.tuiber.com/veritas-integration |
+| 8 · Runtime pipeline | `docs/pipeline.html` | pp.tuiber.com/veritas-pipeline |
+| 9 · Data protection | `docs/privacy.html` | pp.tuiber.com/veritas-privacy |
 
 ## Spec
 

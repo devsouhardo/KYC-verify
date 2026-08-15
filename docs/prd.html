@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas PRD</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code { font-family: var(--mono); font-size: 0.92em; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 680px; }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 1 of 9</p>
+  <h1>PRD: Veritas identity verification</h1>
+  <p class="sub">What we are building, for whom, and what "done" means. Engineering detail lives in the rest of the suite; this doc is the contract those docs implement.</p>
+  <nav class="suite">
+    <span class="here">prd</span>
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+  </nav>
+
+  <section>
+    <h2>Problem</h2>
+    <p>Businesses in Bangladesh and similar markets that must verify who a user is (fintechs, lenders, marketplaces, telcos, exchanges) face a bad pair of options: global KYC vendors (Persona, Sumsub, Onfido) charge $1-2+ per verification, treat BD NID as an afterthought, and often cannot handle Bangla or decade-old laminated documents; or they build in-house, which means months of OCR, face-matching, and liveness work that is nobody's core business. The result in practice is manual review teams eyeballing photos over WhatsApp.</p>
+    <p><b>Veritas is verify-identity-as-a-service priced and built for this market:</b> one API call produces a hosted verification link; the applicant photographs their NID, passport, or licence and takes a selfie; Veritas extracts the data (Bangla included), matches the face on the document against the live camera with liveness protection, and webhooks the decision back — at a marginal cost around $0.03-0.05, supporting prices far below the global vendors while keeping 90%+ gross margin.</p>
+  </section>
+
+  <section>
+    <h2>Users</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>User</th><th>Who</th><th>What they need</th></tr>
+      <tr><td>Integrating developer</td><td>Engineer at the customer</td><td>Persona-grade DX: one create-session call, signed webhooks, sandbox keys, honest docs. Integration in an afternoon</td></tr>
+      <tr><td>Applicant</td><td>The customer's end user, on a cheap Android phone over a weak connection, possibly first-language Bangla</td><td>A 2-minute journey that works with an old grainy NID, never blames them, and never dead-ends</td></tr>
+      <tr><td>Ops / compliance reviewer</td><td>Customer staff (or Veritas-operated review for smaller customers)</td><td>An evidence-first review queue: images, extracted fields, scores, and one approve/decline action</td></tr>
+      <tr><td>Customer admin</td><td>Whoever owns the account</td><td>Keys, levels, thresholds, webhook config, usage and cost visibility</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Goals and non-goals</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Goals (v1)</th><th>Non-goals (v1)</th></tr>
+      <tr><td>Hosted-link verification: document capture → field extraction → face match with liveness → decision, for BD NID (smart + old), passports (MRZ), driving licences</td><td>Embedded JS SDK, native mobile SDKs (architecture keeps the door open; see UX flow)</td></tr>
+      <tr><td>Developer API + webhooks at parity with the integration guide, sandbox included</td><td>AML/PEP/sanctions screening, address proof, bank-account verification — separate products, later</td></tr>
+      <tr><td>Review queue with human decisioning as a first-class outcome, not an error state</td><td>Government registry lookups (NID server-side validation) — pursue as a differentiator when access is negotiable, not a launch dependency</td></tr>
+      <tr><td>Fully serverless GCP deployment with per-customer cost telemetry</td><td>Video-call verification, NFC chip reading (eMRTD)</td></tr>
+      <tr><td>Auditable data protection: consent, retention, erasure (doc 9)</td><td>Multi-region residency options; one region + us/eu Document AI disclosure is v1</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Functional requirements</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Requirement</th><th>Spec home</th></tr>
+      <tr><td>F1</td><td>Create verification sessions via API with level, reference, redirect, expiry; hosted link returned</td><td><a href="https://pp.tuiber.com/veritas-api">API</a></td></tr>
+      <tr><td>F2</td><td>Applicant journey: guided capture, extraction confirm, selfie + liveness + face match, resumable, localized (bn/en at launch), accessible</td><td><a href="https://pp.tuiber.com/veritas-ux">UX flow</a></td></tr>
+      <tr><td>F3</td><td>Extraction: three-tier ladder with per-field confidence, Bangla visual zone, MRZ checksums, cross-zone tamper check</td><td><a href="https://pp.tuiber.com/veritas">spec</a></td></tr>
+      <tr><td>F4</td><td>Face: portrait-from-document vs live burst, passive liveness with active fallback, banded decisions, calibrated thresholds per level</td><td><a href="https://pp.tuiber.com/veritas">spec</a></td></tr>
+      <tr><td>F5</td><td>Decisions: auto approve/decline/review per level thresholds; reviewer decisions with audit trail</td><td>spec · UX flow</td></tr>
+      <tr><td>F6</td><td>Webhooks: signed, retried, dead-lettered, replayable; event log as recovery path</td><td><a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a></td></tr>
+      <tr><td>F7</td><td>Dashboard: live sessions, review queue, session detail with evidence, levels/keys/webhook config, insights incl. tier-rate and per-customer COGS</td><td>spec · frontend repo</td></tr>
+      <tr><td>F8</td><td>Data rights: consent capture, retention engine, erasure API with tombstones</td><td><a href="https://pp.tuiber.com/veritas-privacy">data protection</a></td></tr>
+      <tr><td>F9</td><td>Sandbox environment with deterministic fixtures for every outcome</td><td>API · integration guide</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Non-functional requirements</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Requirement</th></tr>
+      <tr><td>N1</td><td>Journey availability 99.5%; extract p95 &lt; 5 s; face+decision p95 &lt; 6 s (budgets in the <a href="https://pp.tuiber.com/veritas-pipeline">pipeline doc</a>)</td></tr>
+      <tr><td>N2</td><td>Marginal cost ≤ $0.05/verification at the target fallback rate; per-customer COGS computable from usage counters</td></tr>
+      <tr><td>N3</td><td>Face-match thresholds calibrated to FMR 0.1% on the fixture set, with the old-and-grainy slice tracked separately (FRR target ≤ 15% pre-fine-tune, review absorbing the rest)</td></tr>
+      <tr><td>N4</td><td>Zero standing infrastructure: scale-to-zero everywhere except one warm API instance; no Kubernetes</td></tr>
+      <tr><td>N5</td><td>Works on low-end Android + 3G: journey payload lazy-loaded, images compressed client-side, no step requires &gt; 400 KB upload</td></tr>
+      <tr><td>N6</td><td>Every applicant-visible failure has a designed exit; attempt caps route to review, never loops or dead ends</td></tr>
+      <tr><td>N7</td><td>Commercial licensing clean before prod: face-model weights license signed (phase 5 gate)</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Success metrics</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Metric</th><th>Target at launch + 90 days</th></tr>
+      <tr><td>Journey completion rate</td><td>≥ 80% of started sessions reach a terminal state (industry hosted-flow benchmark: 70-85%)</td></tr>
+      <tr><td>Auto-decision rate</td><td>≥ 75% approved/declined without human review; review rate trending down as thresholds calibrate</td></tr>
+      <tr><td>Median time-to-decision</td><td>&lt; 3 minutes including applicant time; &lt; 4 h for reviewed sessions</td></tr>
+      <tr><td>Extraction tier rates</td><td>Tier 1 ≥ 70%, tier 3 ≤ 5% (cost health; dashboard chart)</td></tr>
+      <tr><td>False-accept incidents</td><td>Zero confirmed (a single confirmed spoof-pass is a stop-ship incident)</td></tr>
+      <tr><td>Integration time</td><td>A new customer reaches first live verification in &lt; 1 day using docs alone</td></tr>
+    </table>
+    </div>
+    <p class="callout">The competitive claim to defend, in one line: <b>Persona-grade integration experience, BD-grade document handling, at a tenth of the price.</b> Every scope decision should survive being tested against that sentence.</p>
+  </section>
+
+  <section>
+    <h2>Release gates</h2>
+    <p class="sub">The build plan's phase exit criteria (spec, phases 0-6) are the engineering gates. Product adds three: (1) five design-partner customers complete real verifications in sandbox before live keys exist; (2) the fixture set includes ≥ 200 real BD NID captures spanning smart and old laminated cards before thresholds are called calibrated; (3) the DPA + consent text pass legal review before the first live applicant.</p>
+  </section>
+</main>
+</body>
+</html>

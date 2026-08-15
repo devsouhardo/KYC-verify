@@ -45,11 +45,13 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 6 of 7</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 8 of 9</p>
   <h1>Runtime pipeline: what happens the moment you capture</h1>
   <p class="sub">The millisecond-level choreography between the applicant's screen and the backend: what uploads when, what runs in parallel, what blocks, and where every latency budget lives. Companion to the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a> (which owns what the applicant sees) and the <a href="https://pp.tuiber.com/veritas">architecture spec</a> (which owns the services).</p>
   <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
     <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
     <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
     <a href="https://pp.tuiber.com/veritas-api">api reference</a>
     <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
@@ -115,10 +117,10 @@
     <div class="scroll">
     <table class="num">
       <tr><th>#</th><th>Moment</th><th>What happens, exactly</th><th>Blocking?</th><th>Budget</th></tr>
-      <tr><td>1</td><td>Auto-capture fires (S3)</td><td>Frame frozen from the camera stream; corner quad from the detector saved with it. JPEG re-encode + downscale to ~300-400 KB in a Web Worker so the UI thread never janks.</td><td>No</td><td>~150 ms encode</td></tr>
-      <tr><td>2</td><td>Upload begins</td><td>Client calls <code>POST /j/upload-url</code> (signed PUT URL, content-type pinned, quad in metadata), then PUTs the JPEG straight to <code>veritas-uploads/&lt;session&gt;/doc-front.jpg</code>. Runs while the applicant reviews the shot. Retry ×3 with backoff on failure; a retake simply overwrites the same object path.</td><td>No</td><td>0.5-3 s on 3G</td></tr>
+      <tr><td>1</td><td>Auto-capture fires (S3)</td><td>Frame frozen from the camera stream; corner quad from the detector saved with it. JPEG re-encode + downscale to ~300-400 KB in a Web Worker so the UI thread never janks. The canvas re-encode also normalizes two silent killers from the upload-fallback picker: <b>HEIC</b> (iPhone camera roll) is transcoded to JPEG client-side, and <b>EXIF rotation</b> is baked into the pixels so nothing downstream sees a sideways document.</td><td>No</td><td>~150 ms encode</td></tr>
+      <tr><td>2</td><td>Upload begins</td><td>Client calls <code>POST /j/upload-url</code> (signed PUT URL, content-type pinned, quad in metadata), then PUTs the JPEG straight to <code>veritas-uploads/&lt;session&gt;/doc-front.jpg</code>. The signed URL pins content-type <b>and an 8 MB size cap</b> (abuse guard: junk uploads can't burn storage or OCR spend). Runs while the applicant reviews the shot. Retry ×3 with backoff on failure; a retake simply overwrites the same object path.</td><td>No</td><td>0.5-3 s on 3G</td></tr>
       <tr><td>3</td><td>Back side (S4)</td><td>Same as 1-2. Front upload and back capture proceed in parallel; two in-flight PUTs max.</td><td>No</td><td>same</td></tr>
-      <tr><td>4</td><td>Both PUTs confirmed</td><td>Client calls <code>POST /j/extract</code>. Server: rectify (homography from quad), then the extraction ladder — tier 1 Document OCR, gate, tier 2 Gemini, gate, tier 3 identity processor. Session → <code>extracting</code>.</td><td>Only if user outruns it</td><td>t1 ~1.5-3 s · +t2 ~2-3 s · +t3 ~2 s</td></tr>
+      <tr><td>4</td><td>Both PUTs confirmed</td><td>Client calls <code>POST /j/extract</code>. Server: rectify (homography from quad), then a <b>doc-type sanity check on tier 1's raw text</b> — if the OCR output contains none of the selected type's marker tokens, fail fast as <code>wrong_document</code> instead of burning tiers 2/3 on a cat photo. Then the ladder — tier 1 Document OCR, gate, tier 2 Gemini, gate, tier 3 identity processor. Session → <code>extracting</code>. Attempt caps bound the worst-case spend of one session at under $1 no matter how adversarial the applicant.</td><td>Only if user outruns it</td><td>t1 ~1.5-3 s · +t2 ~2-3 s · +t3 ~2 s</td></tr>
       <tr><td>5</td><td>S5 renders</td><td>Client subscribes to session state; shows skeleton until extraction lands, then fields. Meanwhile — the moment extraction returns — the client fires <code>POST /j/portrait</code>: <code>veritas-face</code> rectifies (cached), detects the printed portrait, crops, embeds, and caches <b>embed A</b> on the session. This is pure prefetch hidden inside the applicant's reading time.</td><td>Skeleton only</td><td>portrait+embed ~1-2 s, invisible</td></tr>
       <tr><td>6</td><td>No face on doc</td><td>Prefetch fails fast → S5 gains an inline recapture prompt before the applicant leaves the screen, instead of surprising them at the selfie step.</td><td>—</td><td>—</td></tr>
       <tr><td>7</td><td>S6 framing</td><td>Front camera opens; face detector runs client-side for the oval guidance only (no upload yet). Camera module was lazy-loaded during S5.</td><td>No</td><td>—</td></tr>

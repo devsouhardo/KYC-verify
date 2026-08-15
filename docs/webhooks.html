@@ -44,11 +44,13 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 4 of 7</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 6 of 9</p>
   <h1>Webhooks</h1>
   <p class="sub">How Veritas tells your backend that a verification finished. Delivered by Cloud Tasks with retries and a dead-letter queue (see the <a href="https://pp.tuiber.com/veritas">architecture spec</a>); configured via the <a href="https://pp.tuiber.com/veritas-api">API</a> (<code>PATCH /v1/webhook</code>) or the dashboard.</p>
   <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
     <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
     <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
     <a href="https://pp.tuiber.com/veritas-api">api reference</a>
     <span class="here">webhooks</span>
@@ -145,7 +147,7 @@ def verify(raw_body: bytes, header: str, secret: str) -> bool:
       <tr><td>Return 200 fast, process async</td><td>Do the result fetch and your business logic on a queue; a slow handler eats the 10 s budget and causes spurious retries</td></tr>
       <tr><td>Dedupe on event id</td><td>At-least-once delivery makes duplicates normal, not exceptional</td></tr>
       <tr><td>Verify signature + timestamp</td><td>Anyone can POST JSON at a public URL; only signed, fresh deliveries are Veritas</td></tr>
-      <tr><td>HTTPS with a valid cert</td><td>Plain HTTP and self-signed endpoints are rejected at config time</td></tr>
+      <tr><td>HTTPS with a valid cert</td><td>Plain HTTP and self-signed endpoints are rejected at config time. Our side also enforces SSRF guards: the URL's host must resolve to a public IP (private ranges and cloud metadata addresses rejected, re-checked at delivery time against DNS rebinding), and deliveries never follow redirects</td></tr>
       <tr><td>Treat the event as a doorbell</td><td>State lives in <code>GET /result</code>; never act on payload fields beyond id + type</td></tr>
       <tr><td>Store the secret in your secret manager</td><td>It is shown once; rotating = re-PATCH the URL, which reissues it</td></tr>
     </table>

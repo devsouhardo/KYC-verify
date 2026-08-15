@@ -51,11 +51,13 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 2 of 7</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 4 of 9</p>
   <h1>UX flow: the applicant journey</h1>
   <p class="sub">The verification journey an end user completes on their phone after a customer's app hands them into Veritas. Replaces the July UX-FLOW spec, which was written against the pre-serverless backend. This version is mapped 1:1 to the shipped pipeline in the <a href="https://pp.tuiber.com/veritas">architecture spec</a>: three-tier extraction, portrait-from-document face match, passive liveness with an active-challenge fallback. Design language: mobile-first, one task per screen, always forward, no raw scores or system vocabulary shown to the applicant, every state reachable and every failure exits somewhere.</p>
   <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
     <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
     <span class="here">ux flow</span>
     <a href="https://pp.tuiber.com/veritas-api">api reference</a>
     <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
@@ -168,7 +170,7 @@
       <h3><span class="id">S5</span> Confirm your details</h3>
       <dl>
         <dt>Purpose</dt><dd>Show the extracted fields (name, date of birth, ID number, expiry) for the applicant to confirm before the face step. Extraction runs while this screen loads; the applicant sees a skeleton for the ~2-5 s of tier 1/2.</dd>
-        <dt>States</dt><dd>Extracting (skeleton rows) · confirm (fields rendered in the document's own script: Bangla names shown in Bangla) · edit (fields are editable; any applicant edit flags the field, drops extraction confidence for that field to zero, and biases the decision toward review — edits are honest input, not trusted truth) · extraction failed after all tiers → inline recapture prompt back to S3 with the specific problem: <span class="copy">We couldn't read your ID. Try again with less glare.</span></dd>
+        <dt>States</dt><dd>Extracting (skeleton rows) · confirm (fields rendered in the document's own script: Bangla names shown in Bangla) · edit (fields are editable; any applicant edit flags the field, drops extraction confidence for that field to zero, and biases the decision toward review — edits are honest input, not trusted truth) · <b>wrong document</b> (extraction's doc-type check says the image is not the selected type — a cat photo, a bank card, a licence when NID was chosen): <span class="copy">This doesn't look like a National ID. Photograph the ID you selected, or go back and change the document type.</span> → S3, with a change-type link · <b>mismatched sides</b> (front and back parse as different documents): both sides recaptured, flagged for review if it recurs · extraction failed after all tiers → inline recapture prompt back to S3 with the specific problem: <span class="copy">We couldn't read your ID. Try again with less glare.</span></dd>
         <dt>Copy</dt><dd><span class="copy">Check your details</span> <span class="copy">Make sure these match your ID exactly.</span> Never shows confidence values, tier names, or "OCR".</dd>
         <dt>Exits</dt><dd>Confirm → S6. Expired document detected → immediate terminal with <span class="copy">This ID has expired. Please use a valid document.</span> and a restart with a different doc (bounded once).</dd>
       </dl>
@@ -178,7 +180,7 @@
       <h3><span class="id">S6</span> Selfie preparation</h3>
       <dl>
         <dt>Purpose</dt><dd>Get camera permission for the front camera, frame the face, and set expectations for the liveness burst. The ID-portrait crop and its embedding are already computed server-side by the time the applicant reaches this screen (kicked off at S5 confirm), so the match result lands fast.</dd>
-        <dt>States</dt><dd>Permission ask (with value framing before the browser prompt) · permission denied → E2 recovery instructions · framing (face-in-oval, live feedback: <span class="copy">Move to better light</span> <span class="copy">Look straight at the camera</span> <span class="copy">Remove sunglasses</span>) · ready (oval turns accent green).</dd>
+        <dt>States</dt><dd>Permission ask (with value framing before the browser prompt) · permission denied → E2 recovery instructions · framing (face-in-oval, live feedback: <span class="copy">Move to better light</span> <span class="copy">Look straight at the camera</span> <span class="copy">Remove sunglasses</span>) · <b>multiple faces in frame</b>: <span class="copy">Make sure only you are in the frame.</span> — the burst will not fire with two prominent faces · <b>face fully covered</b> (niqab or medical covering): after two framing failures, offer <span class="copy">Continue without a selfie</span>, which submits doc-only and routes to review; the customer's policy decides, Veritas never argues with the applicant about clothing · ready (oval turns accent green).</dd>
         <dt>Copy</dt><dd><span class="copy">Now a quick selfie</span> <span class="copy">This confirms your ID is really yours.</span></dd>
         <dt>Exits</dt><dd>Framed → S7 automatically. No front camera at all → review path: doc-only verification submitted, customer decides per their level policy.</dd>
       </dl>
@@ -235,6 +237,7 @@
       <tr><td>No system vocabulary</td><td>Applicants never see scores, confidence, tiers, "OCR", "liveness", "MRZ", or reason codes. Customers see all of it in the dashboard and API.</td></tr>
       <tr><td>Every failure exits somewhere</td><td>No dead ends: every error names its cause in human words and routes to retry, fallback, review, or a terminal with guidance. Attempt caps route to review, never to a loop.</td></tr>
       <tr><td>State is server-side</td><td>Reopening the link resumes at the first incomplete step from the session record — a phone lock, browser kill, or network drop costs nothing. All uploads are idempotent per object path.</td></tr>
+      <tr><td>Multi-device is compare-and-set</td><td>The QR handoff means two devices can hold one session. Every step transition is a Firestore compare-and-set on the status; the losing device's write fails cleanly and its screen flips to <span class="copy">You continued on another device.</span> with the live status. No step can be completed twice.</td></tr>
       <tr><td>Localization first-class</td><td>Locale from level default + <code>Accept-Language</code>, switcher in the header on every screen, RTL mirrors the whole app, extracted fields render in the document's own script (Bangla NID names in Bangla).</td></tr>
       <tr><td>Accessibility floor</td><td>State conveyed by text + icon, never color alone; capture guidance mirrored to an <code>aria-live</code> region; <code>prefers-reduced-motion</code> honored (static labels replace rings); tap targets ≥ 44 px; journey completable with screen reader + upload fallback.</td></tr>
       <tr><td>Low bandwidth</td><td>Client-side compression before upload (~200-400 KB per doc image), camera and face modules lazy-loaded behind S1, skeleton states never block on images.</td></tr>

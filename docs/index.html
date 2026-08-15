@@ -119,10 +119,12 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 1 of 7</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 2 of 9</p>
   <h1>Serverless shift: GCP architecture and build plan</h1>
   <p class="sub">Full design for moving Veritas off the VPS stack (Dokploy, Traefik, Supabase, R2, cloudflared) onto scale-to-zero Google Cloud, with Google OCR for text extraction and the existing face pipeline for ID-portrait vs live-camera match with liveness. Covers services, architecture, dataflow, data model, API surface, infra config, CI/CD, the phased build plan, cost, security, and monitoring.</p>
   <nav class="toc" style="margin-bottom:0">
+    <a href="https://pp.tuiber.com/veritas-prd" style="color:var(--accent)">prd ↗</a>
+    <a href="https://pp.tuiber.com/veritas-essentials" style="color:var(--accent)">essentials ↗</a>
     <a href="https://pp.tuiber.com/veritas-ux" style="color:var(--accent)">ux flow ↗</a>
     <a href="https://pp.tuiber.com/veritas-api" style="color:var(--accent)">api reference ↗</a>
     <a href="https://pp.tuiber.com/veritas-webhooks" style="color:var(--accent)">webhooks ↗</a>
@@ -568,7 +570,7 @@
     <h3>The exact chain, with a failure exit at every step</h3>
     <ol class="flow">
       <li><div><h3>Rectify</h3><p>Homography-warp the doc image flat using the corner quad the browser captured (OpenCV corner-detect fallback for direct API uploads). <span class="mono-note">Fail: recapture prompt "hold the card flat inside the frame".</span></p></div></li>
-      <li><div><h3>Portrait detect + align</h3><p>RetinaFace over the rectified doc (Haar fallback), then 5-point landmark alignment (<code>norm_crop</code>) of the portrait. <span class="mono-note">Fail (no face on doc): recapture front side; second failure routes to review, never auto-decline.</span></p></div></li>
+      <li><div><h3>Portrait detect + align</h3><p>RetinaFace over the rectified doc (Haar fallback), then 5-point landmark alignment (<code>norm_crop</code>) of the portrait. When multiple faces are found (smart NID and passports carry a small <b>ghost image</b> next to the main portrait), take the largest detection; the ghost is a downscaled copy of the same face, so even a wrong pick degrades gracefully rather than mismatching. <span class="mono-note">Fail (no face on doc): recapture front side; second failure routes to review, never auto-decline.</span></p></div></li>
       <li><div><h3>Portrait quality gate</h3><p>Minimum face size ~112 px post-crop, detector confidence floor. <span class="mono-note">Fail: recapture with "move closer".</span></p></div></li>
       <li><div><h3>Embed A</h3><p>ArcFace embedding of the aligned portrait, cached on the session so selfie retries never re-run doc-side work.</p></div></li>
       <li><div><h3>Passive liveness on the selfie burst</h3><p>PAD score per frame. <span class="mono-note">Clear pass: continue. Clear fail: decline with reason. Borderline band: fall back to an active challenge (blink / turn head), so marginal lighting does not hard-decline a real person.</span></p></div></li>
@@ -587,7 +589,7 @@
       <tr><td>Multi-frame matching</td><td>Embed the top 3 liveness-passing frames and take the max similarity, instead of betting on one frame; cuts false rejects from blinks and motion blur</td><td>~2 extra embeds, ~$0.0002</td></tr>
       <tr><td>Selfie quality gates</td><td>Reject before embedding: face under ~112 px, yaw/pitch beyond ~25°, extreme brightness. Bounce to recapture with a specific instruction rather than produce a low-confidence match</td><td>Free (detector already returns size + pose)</td></tr>
       <tr><td>Threshold calibration</td><td>Build a labeled fixture set of genuine and impostor NID-portrait/selfie pairs; set the match threshold for a target false-match rate (start FMR 0.1%), measure the false-reject rate, per doc type. Re-run whenever the model pack changes</td><td>One-time script + fixture set, phase 3/6</td></tr>
-      <tr><td>Cross-zone consistency</td><td>Compare MRZ fields against the visual-zone OCR of the same doc (name, DOB, doc number). Disagreement is both an extraction error catch and a tamper signal; feeds the decision as a fraud flag</td><td>Free, both texts already extracted</td></tr>
+      <tr><td>Cross-zone consistency</td><td>Compare MRZ fields against the visual-zone OCR of the same doc — <b>script-compatible fields only</b>: numbers, dates, and Latin names vs MRZ. Bangla visual-zone names are never string-compared against Latin MRZ (naive comparison would false-flag every NID); they are extracted and stored, not cross-checked. Disagreement on comparable fields is both an extraction error catch and a tamper signal</td><td>Free, both texts already extracted</td></tr>
       <tr><td>Layered false-accept defense</td><td>An impostor must simultaneously beat passive liveness and the face match; at FMR 0.1% and typical PAD error rates the combined false-accept probability is orders of magnitude below either alone</td><td>Architecture, already in place</td></tr>
     </table>
     </div>
@@ -1074,7 +1076,21 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
         <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for reviewer vs admin; Firestore rules deny all client writes.</dd>
         <dt>PII residency</dt><dd>Pin Run, GCS, and Firestore to one region. Document AI is us/eu only, so ID images transit the chosen multiregion; disclose in the DPA.</dd>
         <dt>Retention</dt><dd>Raw uploads 30d lifecycle delete; evidence per customer policy; audit events append-only.</dd>
+        <dt>Abuse ceilings</dt><dd>Signed PUTs pin content-type and an 8 MB cap; per-stage attempt caps bound any one session's OCR spend under $1; per-customer monthly usage caps (plan setting) alert and then block, so a leaked key cannot run up unbounded Document AI cost.</dd>
+        <dt>SSRF</dt><dd>Customer-supplied URLs (webhook, redirect) validated at config time and delivery time: https only, public IPs only, metadata addresses blocked, redirects never followed; redirect domains come from a pre-registered allowlist.</dd>
       </dl>
+    </div>
+
+    <h3>Known residual risks</h3>
+    <div class="scroll">
+    <table>
+      <tr><th>Risk</th><th>Why it is accepted</th><th>Compensating control</th></tr>
+      <tr><td>Hosted link forwarded to another person</td><td>Inherent to every hosted-flow KYC product (Persona and Sumsub share it)</td><td>The face match binds the selfie to the document portrait, so the forwardee must match the document holder anyway; single-completion token + expiry bound the window</td></tr>
+      <tr><td>Identical twins / strong family resemblance</td><td>Below any embedding model's separability at sane thresholds</td><td>FMR-calibrated thresholds + review band; industry-standard residual</td></tr>
+      <tr><td>Evidence signed URL forwarded within its TTL</td><td>Signed URLs are bearer by design</td><td>Minutes-scale TTL, per-issuance audit log with requesting key</td></tr>
+      <tr><td>Old handwritten laminated NIDs</td><td>Handwriting OCR is weak in every engine; these documents predate machine printing</td><td>Tier 2/3 attempt it; failures land in review with images attached, so a human reads what the machine cannot. Tracked as its own dashboard metric so the rate is visible, not anecdotal</td></tr>
+      <tr><td>Applicant coached by a fraudster over a call</td><td>Social engineering is outside the sensor's reach</td><td>Liveness stops replayed/printed faces; velocity signals and device fingerprinting are the roadmap answer, not v1</td></tr>
+    </table>
     </div>
   </section>
 

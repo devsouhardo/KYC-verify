@@ -46,11 +46,13 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 3 of 7</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 5 of 9</p>
   <h1>API reference</h1>
   <p class="sub">The customer-facing REST API: everything a business integrates against. Base URL <code>https://api.veritas.example/v1</code> (illustrative until the prod domain is finalized). The applicant journey's own endpoints (<code>/j/*</code>) and dashboard endpoints (<code>/d/*</code>) are internal and intentionally undocumented here; see the <a href="https://pp.tuiber.com/veritas">architecture spec</a> for those.</p>
   <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
     <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
     <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
     <span class="here">api reference</span>
     <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
@@ -88,7 +90,8 @@
     "reference": "user-8812",          // your opaque ID for this applicant
     "redirect_url": "https://app.acme.com/verify/done?state=n0nc3",
     "locale": "bn",                     // optional; applicant can still switch
-    "expires_in": 86400                 // seconds, default 24h, max 7d
+    "expires_in": 86400,                // seconds, default 24h, max 7d
+    "cancel_existing": false            // true = auto-cancel this reference's other open sessions
   }'
 
 201 →
@@ -101,6 +104,7 @@
   "expires_at": "2026-08-16T14:00:00Z",
   "created_at": "2026-08-15T14:00:00Z"
 }</code></pre>
+    <p class="sub">Two guardrails: <code>redirect_url</code> must be https and its domain must be on your account's pre-registered redirect allowlist (dashboard setting) — otherwise <code>400 redirect_domain_not_allowed</code>; a leaked API key can then still mint sessions but cannot bounce applicants to a phishing domain. Concurrent open sessions for the same <code>reference</code> are allowed by default (a user retrying on a second device is normal); pass <code>cancel_existing: true</code> if your model wants exactly one live session per user.</p>
 
     <h3><span class="verb get">GET</span>/v1/sessions/{id}</h3>
     <p class="sub">Current status only — cheap to poll, though <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a> are the intended signal.</p>

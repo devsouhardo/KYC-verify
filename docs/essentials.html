@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Architecture Essentials</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 18px; font-weight: 650; margin: 0 0 10px; }
+  p { margin: 0 0 12px; max-width: 80ch; }
+  section { border-top: 1px solid var(--line); padding-top: 22px; margin-top: 30px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 80ch; }
+  code { font-family: var(--mono); font-size: 0.92em; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 640px; }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 82ch; margin: 14px 0; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 3 of 9</p>
+  <h1>Architecture essentials</h1>
+  <p class="sub">The whole system on one page, for onboarding and for anyone who should not need the full <a href="https://pp.tuiber.com/veritas">spec</a>. Every claim here has its long-form home linked.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <span class="here">essentials</span>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+  </nav>
+
+  <section>
+    <h2>What it is</h2>
+    <p>KYC-as-a-service: a customer's backend makes one API call, hands their user a hosted link, and gets a signed webhook with the decision. The applicant photographs their ID (BD NID, passport, licence), confirms the extracted fields, and takes a selfie; Veritas matches the printed portrait against the live face with liveness protection and decides: approved, declined, or human review.</p>
+  </section>
+
+  <section>
+    <h2>Stack in ten lines</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Piece</th><th>Choice</th><th>One-line why</th></tr>
+      <tr><td>Compute</td><td>Cloud Run ×2: <code>veritas-api</code> (FastAPI), <code>veritas-face</code> (ML)</td><td>Scale-to-zero containers; no Kubernetes, ever, by design</td></tr>
+      <tr><td>OCR</td><td>Document AI → Gemini Flash → identity processors (three-tier ladder)</td><td>$0.003 handles ~80%; escalation only on hard gates; Bangla native at tier 2</td></tr>
+      <tr><td>Face match</td><td>InsightFace <code>buffalo_l</code> (ours, in-container); AdaFace A/B for old grainy portraits; post-launch fine-tune on verified pairs</td><td>Google sells no face-verify API; self-hosting costs ~$0.001/verif and keeps PII in GCP</td></tr>
+      <tr><td>Liveness</td><td>Passive PAD on a selfie burst; randomized active challenge only for borderline</td><td>Real people in bad light are not declined; replays cannot predict the challenge</td></tr>
+      <tr><td>Data</td><td>Firestore (state, live dashboard listeners) + Cloud Storage (images, signed URLs both ways)</td><td>Document-shaped data, zero standing cost, realtime for free</td></tr>
+      <tr><td>Async</td><td>Cloud Tasks (signed webhooks, retries, DLQ) + Cloud Scheduler (expiry, retention)</td><td>Customer downtime never loses a result</td></tr>
+      <tr><td>Edge</td><td>Firebase Hosting + CDN for the SPA; Identity Platform for dashboard auth</td><td>No Traefik, no tunnel, no VPS</td></tr>
+      <tr><td>Infra</td><td>Terraform + Cloud Build; dev and prod are separate GCP projects</td><td>Gradual traffic rollout, instant revision rollback</td></tr>
+      <tr><td>Cost</td><td>~$0.026 marginal per verification; ~$50/mo fixed</td><td>Three lines scale with revenue, one is gate-controlled</td></tr>
+      <tr><td>Licensing gate</td><td>Face-model weights are research-licensed; commercial license signed before prod cutover</td><td>The one non-code blocker, tracked as a phase-5 exit criterion</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>The three flows, one sentence each</h2>
+    <p><b>Extraction:</b> the browser captures a flat, glare-checked document photo (corner quad attached), PUTs it straight to Cloud Storage in the background, and the server rectifies then climbs the OCR ladder cheapest-tier-first, with MRZ checksums and cross-zone checks validating every field.</p>
+    <p><b>Face match:</b> the printed portrait is detected on the document, landmark-aligned and embedded while the applicant is still reading their extracted fields; the selfie burst's best liveness-passing frames are embedded and the max cosine similarity against the cached portrait embedding is banded into approve / review / decline.</p>
+    <p><b>Liveness:</b> every burst frame gets a passive presentation-attack score; clear passes proceed, clear fails decline, and the borderline band gets one randomized blink-or-turn challenge — and only liveness-passing frames are ever eligible for matching.</p>
+  </section>
+
+  <section>
+    <h2>Design rules that explain most decisions</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Rule</th><th>Consequence</th></tr>
+      <tr><td>Machines work while humans read</td><td>Uploads, rectification, portrait embedding all hide under UX dwell time; only two waits are user-visible (extract skeleton ≤ 5 s, decision ≤ 6 s)</td></tr>
+      <tr><td>Cheapest tier first, hard gates between</td><td>OCR cost is a dial, not a fate: tier rates are a dashboard metric with an alert</td></tr>
+      <tr><td>Review is an outcome, not an error</td><td>Attempt caps, borderline scores, veiled faces, handwritten NIDs, degraded services — everything lands in the review queue instead of trapping or auto-declining anyone</td></tr>
+      <tr><td>Applicants never see system vocabulary</td><td>No scores, tiers, or reason codes in the journey; customers get all of it via API and dashboard</td></tr>
+      <tr><td>State is server-side and idempotent</td><td>Any device can resume any session; every pipeline step re-runs safely from GCS objects + Firestore state</td></tr>
+      <tr><td>PII minimization by construction</td><td>Thin webhooks, signed-URL evidence, embeddings die with the session, erasure API with tombstones</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Status</h2>
+    <p class="sub">Pre-build. The 7-phase build plan (~4-5 weeks, hard exit criteria per phase) and the phase 0 bootstrap commands are in the <a href="https://pp.tuiber.com/veritas">spec</a>; product gates are in the <a href="https://pp.tuiber.com/veritas-prd">PRD</a>. Open decisions: region, DB confirmation, GPU (off until the latency alert says otherwise), Gemini tier weighting, face-license path.</p>
+  </section>
+</main>
+</body>
+</html>
