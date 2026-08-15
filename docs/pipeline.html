@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Runtime Pipeline</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 700px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .diagram { overflow-x: auto; margin: 8px 0 4px; }
+  .diagram svg { display: block; min-width: 900px; width: 100%; height: auto; }
+  svg text { font-family: var(--mono); }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-left-color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 6 of 6</p>
+  <h1>Runtime pipeline: what happens the moment you capture</h1>
+  <p class="sub">The millisecond-level choreography between the applicant's screen and the backend: what uploads when, what runs in parallel, what blocks, and where every latency budget lives. Companion to the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a> (which owns what the applicant sees) and the <a href="https://pp.tuiber.com/veritas">architecture spec</a> (which owns the services).</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <span class="here">runtime pipeline</span>
+  </nav>
+
+  <section>
+    <h2>First, the CDN question</h2>
+    <p>Captured photos are <b>not</b> uploaded to a CDN. The browser PUTs them <b>directly to Cloud Storage</b> with a V4 signed URL — no CDN, no API proxy, no intermediate server touches the bytes. A CDN is a cache for public, shared content; ID photos are private, single-reader objects, so caching them anywhere would be a liability, not an optimization. The CDN (Firebase Hosting) serves exactly one thing: the app's own static assets. Reads of evidence later (dashboard, API result) also bypass any cache — short-TTL signed GETs straight from the bucket.</p>
+    <p class="callout">And yes — the upload is <b>parallel</b>. The PUT starts in the background the instant auto-capture fires, while the applicant is still looking at the review-your-photo screen. By the time a typical user taps "Use this photo," the bytes are already in the bucket. The pipeline's design rule: <b>the network and the models work while the human reads, so the human almost never waits for the machine.</b></p>
+  </section>
+
+  <section>
+    <h2>Timeline: user lane vs background lane</h2>
+    <div class="diagram">
+    <svg viewBox="0 0 1060 360" role="img" aria-label="Pipeline timeline, user actions vs background work">
+      <style>
+        .lane { stroke: #20242b; stroke-width: 1; }
+        .h { fill: #fff; font-size: 11.5px; font-weight: 600; }
+        .u { fill: #10141a; stroke: #2a2f37; }
+        .bg { fill: #0d1510; stroke: #4b6b3a; }
+        .bw { fill: #16120a; stroke: #6e5a2a; }
+        .t { fill: #fff; font-size: 10.5px; font-weight: 600; }
+        .s { fill: #9aa4b0; font-size: 9.5px; }
+        .ax { fill: #6b7480; font-size: 9.5px; }
+        .dep { stroke: #9fe870; stroke-width: 1; fill: none; stroke-dasharray: 3 3; }
+      </style>
+      <text x="16" y="24" class="h">APPLICANT SEES</text>
+      <text x="16" y="196" class="h">RUNS BEHIND (never blocks the screen above unless marked ⏳)</text>
+
+      <rect x="16" y="36" width="120" height="40" rx="3" class="u"/><text x="24" y="53" class="t">S3 front capture</text><text x="24" y="67" class="s">frame + review</text>
+      <rect x="146" y="36" width="120" height="40" rx="3" class="u"/><text x="154" y="53" class="t">S4 back capture</text><text x="154" y="67" class="s">frame + review</text>
+      <rect x="276" y="36" width="200" height="40" rx="3" class="u"/><text x="284" y="53" class="t">S5 confirm fields ⏳ first 2-5 s</text><text x="284" y="67" class="s">skeleton → read → confirm (~8-15 s dwell)</text>
+      <rect x="486" y="36" width="150" height="40" rx="3" class="u"/><text x="494" y="53" class="t">S6 selfie framing</text><text x="494" y="67" class="s">permission + oval (~5 s)</text>
+      <rect x="646" y="36" width="130" height="40" rx="3" class="u"/><text x="654" y="53" class="t">S7 burst 2 s</text><text x="654" y="67" class="s">hold still…</text>
+      <rect x="786" y="36" width="130" height="40" rx="3" class="u"/><text x="794" y="53" class="t">S8 processing ⏳</text><text x="794" y="67" class="s">target &lt; 6 s p95</text>
+      <rect x="926" y="36" width="110" height="40" rx="3" class="u"/><text x="934" y="53" class="t">S9 result</text>
+
+      <rect x="30" y="210" width="140" height="34" rx="3" class="bg"/><text x="38" y="225" class="t">front: compress+PUT</text><text x="38" y="238" class="s">worker thread, bg</text>
+      <rect x="160" y="252" width="140" height="34" rx="3" class="bg"/><text x="168" y="267" class="t">back: compress+PUT</text><text x="168" y="280" class="s">parallel with front</text>
+      <rect x="286" y="210" width="180" height="34" rx="3" class="bw"/><text x="294" y="225" class="t">extraction ladder t1→t2→t3</text><text x="294" y="238" class="s">2-5 s, covered by skeleton</text>
+      <rect x="360" y="252" width="200" height="34" rx="3" class="bg"/><text x="368" y="267" class="t">rectify → portrait crop → embed A</text><text x="368" y="280" class="s">hidden in confirm dwell, cached</text>
+      <rect x="656" y="210" width="150" height="34" rx="3" class="bg"/><text x="664" y="225" class="t">frames PUT as captured</text><text x="664" y="238" class="s">~8 × 60 KB, parallel</text>
+      <rect x="786" y="252" width="180" height="34" rx="3" class="bg"/><text x="794" y="267" class="t">PAD → top-3 embed → cosine</text><text x="794" y="280" class="s">2-4 s vs cached embed A</text>
+      <rect x="796" y="294" width="130" height="34" rx="3" class="bw"/><text x="804" y="309" class="t">decision &lt; 0.5 s</text><text x="804" y="322" class="s">then webhook async</text>
+
+      <path class="dep" d="M76 76 L90 210"/>
+      <path class="dep" d="M206 76 L220 252"/>
+      <path class="dep" d="M300 244 L376 76"/>
+      <path class="dep" d="M460 286 L560 252" opacity="0"/>
+      <path class="dep" d="M711 76 L716 210"/>
+      <path class="dep" d="M866 286 L861 294"/>
+      <text x="90" y="352" class="ax">green boxes = fully background · amber = the only two waits the applicant can feel (extraction skeleton, S8) · dashed = triggers</text>
+    </svg>
+    </div>
+    <p class="sub">Only two moments can make the applicant wait: the extraction skeleton at the top of S5 (2-5 s, and only if they arrive before the ladder finishes) and S8 processing (the match, target &lt; 6 s p95). Everything else — four image uploads, rectification, portrait crop, embedding — happens under screens where the user is busy anyway.</p>
+  </section>
+
+  <section>
+    <h2>Step-by-step choreography</h2>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>#</th><th>Moment</th><th>What happens, exactly</th><th>Blocking?</th><th>Budget</th></tr>
+      <tr><td>1</td><td>Auto-capture fires (S3)</td><td>Frame frozen from the camera stream; corner quad from the detector saved with it. JPEG re-encode + downscale to ~300-400 KB in a Web Worker so the UI thread never janks.</td><td>No</td><td>~150 ms encode</td></tr>
+      <tr><td>2</td><td>Upload begins</td><td>Client calls <code>POST /j/upload-url</code> (signed PUT URL, content-type pinned, quad in metadata), then PUTs the JPEG straight to <code>veritas-uploads/&lt;session&gt;/doc-front.jpg</code>. Runs while the applicant reviews the shot. Retry ×3 with backoff on failure; a retake simply overwrites the same object path.</td><td>No</td><td>0.5-3 s on 3G</td></tr>
+      <tr><td>3</td><td>Back side (S4)</td><td>Same as 1-2. Front upload and back capture proceed in parallel; two in-flight PUTs max.</td><td>No</td><td>same</td></tr>
+      <tr><td>4</td><td>Both PUTs confirmed</td><td>Client calls <code>POST /j/extract</code>. Server: rectify (homography from quad), then the extraction ladder — tier 1 Document OCR, gate, tier 2 Gemini, gate, tier 3 identity processor. Session → <code>extracting</code>.</td><td>Only if user outruns it</td><td>t1 ~1.5-3 s · +t2 ~2-3 s · +t3 ~2 s</td></tr>
+      <tr><td>5</td><td>S5 renders</td><td>Client subscribes to session state; shows skeleton until extraction lands, then fields. Meanwhile — the moment extraction returns — the client fires <code>POST /j/portrait</code>: <code>veritas-face</code> rectifies (cached), detects the printed portrait, crops, embeds, and caches <b>embed A</b> on the session. This is pure prefetch hidden inside the applicant's reading time.</td><td>Skeleton only</td><td>portrait+embed ~1-2 s, invisible</td></tr>
+      <tr><td>6</td><td>No face on doc</td><td>Prefetch fails fast → S5 gains an inline recapture prompt before the applicant leaves the screen, instead of surprising them at the selfie step.</td><td>—</td><td>—</td></tr>
+      <tr><td>7</td><td>S6 framing</td><td>Front camera opens; face detector runs client-side for the oval guidance only (no upload yet). Camera module was lazy-loaded during S5.</td><td>No</td><td>—</td></tr>
+      <tr><td>8</td><td>S7 burst</td><td>~8 frames over 2 s at reduced resolution (~60 KB each). Each frame compresses and PUTs <b>as it is captured</b> — streaming parallel uploads, not a batch at the end — so the last byte lands ~0.5 s after the ring closes.</td><td>No</td><td>2 s capture, uploads overlap</td></tr>
+      <tr><td>9</td><td>Burst ends</td><td>Client calls <code>POST /j/face</code>. Server: PAD-scores all frames (~100 ms each), applies the liveness bands (pass / borderline→active challenge / fail), picks top 3, landmark-aligns and embeds each, takes max cosine vs cached embed A. Session → <code>deciding</code>.</td><td>Yes — this is S8</td><td>2-4 s</td></tr>
+      <tr><td>10</td><td>Active challenge (only borderline)</td><td>One randomized prompt, fresh mini-burst (~4 frames), same streaming upload, rescored once. Adds one loop, bounded.</td><td>Yes, visible</td><td>+4-6 s</td></tr>
+      <tr><td>11</td><td>Decision</td><td>Decision engine in <code>veritas-api</code>: thresholds per level + checks (expiry, age, cross-zone, edits) → band. Firestore write flips the session; the applicant's state subscription and the dashboard listener both fire from the same write.</td><td>Yes, inside S8</td><td>&lt; 0.5 s</td></tr>
+      <tr><td>12</td><td>Webhook + evidence</td><td>Cloud Task enqueued for the customer webhook; evidence JSON written to the bucket. Fully async — S9 never waits on either.</td><td>No</td><td>—</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Why each thing is parallel (or isn't)</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Choice</th><th>Reasoning</th></tr>
+      <tr><td>Upload in background, not on "Use this photo"</td><td>The review tap approves what's already uploaded; a retake overwrites the same object. Waiting for the tap would serialize network after human time — the single biggest avoidable delay on slow connections.</td></tr>
+      <tr><td>Extraction waits for both sides</td><td>Tiers 2/3 and cross-zone checks want the full document; running per-side would double Document AI calls for a ~2 s saving that the S5 skeleton already covers.</td></tr>
+      <tr><td>Portrait embed prefetched at S5, not S7</td><td>Moves 1-2 s of face work out of the only latency the user truly feels (S8). Cached embed A also means selfie retries and active challenges never redo doc-side work.</td></tr>
+      <tr><td>Selfie frames stream, not batch</td><td>8 × 60 KB overlapped with the 2 s capture window ≈ zero perceived upload time; a 500 KB batch after the ring closes would add 1-3 s to S8 on 3G.</td></tr>
+      <tr><td>Liveness before embedding, server-side</td><td>PAD is ~100 ms/frame; embedding is the expensive step. Scoring first means spoofed or unusable frames never reach the embedder, and only liveness-passing frames are match-eligible (the security ordering, not just a perf one).</td></tr>
+      <tr><td>Decision is synchronous, webhook is not</td><td>The applicant deserves the verdict in-session (S9); the customer's backend does not need to be up for the applicant to finish. Cloud Tasks absorbs customer downtime with retries.</td></tr>
+      <tr><td>No WebRTC/video streaming for liveness</td><td>Passive PAD on a frame burst matches the threat model at a fraction of the infra (no TURN servers, no stream ingest). Revisit only if active 3D liveness ever becomes a requirement.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Failure handling per async step</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Step</th><th>On failure</th></tr>
+      <tr><td>Signed-URL mint</td><td>Retry ×3; then the capture screen holds the frame locally and retries on next user action — the photo is never lost.</td></tr>
+      <tr><td>Background PUT</td><td>Retry ×3 with backoff; connection loss shows a passive "reconnecting" chip, resumes automatically; object paths are deterministic so retries are idempotent.</td></tr>
+      <tr><td>Extraction ladder</td><td>All tiers fail → session <code>extraction_failed</code>, S5 becomes a targeted recapture prompt (max 3, then review). Document AI outage → sessions queue in <code>extracting</code>, runbook per the spec's monitoring section.</td></tr>
+      <tr><td>Portrait prefetch</td><td>Failure surfaces on S5 as doc recapture (step 6 above). Cache miss at S7 (instance died) → recompute inline; costs ~2 s inside S8, correctness unchanged.</td></tr>
+      <tr><td>Frame uploads</td><td>Missing frames at burst end → whatever arrived is scored if ≥ 3 frames; fewer → one silent re-burst, then the borderline path.</td></tr>
+      <tr><td>Face service down</td><td>Session holds at <code>face_pending</code>; S8 degrades to the review treatment (S9b) rather than an error; applicant is never stranded.</td></tr>
+      <tr><td>Decision write</td><td>Firestore write is the commit point; everything before it is idempotently re-runnable from GCS objects + session state. A crashed instance re-runs the step, never double-decides (transaction on status).</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>End-to-end latency budget</h2>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>Segment</th><th>p50</th><th>p95 target</th><th>Dominated by</th></tr>
+      <tr><td>S1-S4 capture (human)</td><td>~35 s</td><td>~90 s</td><td>Human framing; the machine adds ~0</td></tr>
+      <tr><td>S5 skeleton (machine)</td><td>~1 s</td><td>5 s</td><td>Extraction ladder; alert fires at p95 &gt; 5 s</td></tr>
+      <tr><td>S5 confirm (human)</td><td>~10 s</td><td>—</td><td>Reading; hides portrait prefetch entirely</td></tr>
+      <tr><td>S6-S7 selfie (human+2 s)</td><td>~8 s</td><td>—</td><td>Framing + fixed 2 s burst</td></tr>
+      <tr><td>S8 processing (machine)</td><td>~3 s</td><td>6 s</td><td>PAD + embeds + match; the one number to defend; GPU decision hangs off this alert</td></tr>
+      <tr><td>Total journey</td><td>~60 s</td><td>~2-3 min</td><td>Human time ~85% of total — which is why every machine step hides under a human step</td></tr>
+    </table>
+    </div>
+    <p class="callout warn">Operational rule from this table: optimize machine latency only where it is user-visible (S5 skeleton, S8). Everything else already costs zero perceived time; making it faster buys nothing.</p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Webhooks</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 660px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-left-color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 4 of 6</p>
+  <h1>Webhooks</h1>
+  <p class="sub">How Veritas tells your backend that a verification finished. Delivered by Cloud Tasks with retries and a dead-letter queue (see the <a href="https://pp.tuiber.com/veritas">architecture spec</a>); configured via the <a href="https://pp.tuiber.com/veritas-api">API</a> (<code>PATCH /v1/webhook</code>) or the dashboard.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <span class="here">webhooks</span>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+  </nav>
+
+  <section>
+    <h2>Event catalog</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Event</th><th>Fires when</th><th>Terminal?</th></tr>
+      <tr><td>verification.started</td><td>Applicant passed consent (S1) and entered the flow</td><td>no</td></tr>
+      <tr><td>verification.completed</td><td>Automatic decision reached: <code>outcome</code> is <code>approved</code> or <code>declined</code></td><td>yes</td></tr>
+      <tr><td>verification.review.opened</td><td>Session landed in the manual review queue (borderline scores, attempt caps, degraded service)</td><td>no</td></tr>
+      <tr><td>verification.review.resolved</td><td>A reviewer decided: <code>outcome</code> is <code>approved</code> or <code>declined</code>, <code>decided_by: "reviewer"</code></td><td>yes</td></tr>
+      <tr><td>verification.expired</td><td>Session passed <code>expires_at</code> without completing</td><td>yes</td></tr>
+      <tr><td>verification.abandoned</td><td>Applicant declined consent or explicitly exited</td><td>yes</td></tr>
+      <tr><td>test.ping</td><td><code>POST /v1/webhook/test</code></td><td>—</td></tr>
+    </table>
+    </div>
+    <p class="sub">Every session produces exactly one terminal event. Subscribe to everything or filter with the <code>events</code> list on the webhook config; unknown future event types must be ignored, not errored.</p>
+  </section>
+
+  <section>
+    <h2>Payload</h2>
+<pre><code>POST https://api.acme.com/hooks/veritas
+Content-Type: application/json
+Veritas-Signature: t=1755266621,v1=6f3a9c…
+
+{
+  "id": "ev_5m1q8r2k9x",
+  "type": "verification.completed",
+  "created_at": "2026-08-15T14:03:41Z",
+  "data": {
+    "session_id": "vs_9f2k3j1m8q0x",
+    "reference": "user-8812",
+    "status": "approved",
+    "outcome": "approved",
+    "decided_by": "auto"
+  }
+}</code></pre>
+    <p class="callout">Payloads are deliberately thin: identifiers and outcome only, no PII, no scores, no evidence URLs. On receipt, fetch <code>GET /v1/sessions/{id}/result</code> for the full record. This keeps your webhook endpoint out of PII scope and makes a leaked payload worthless.</p>
+  </section>
+
+  <section>
+    <h2>Signature verification</h2>
+    <p class="sub">Every delivery is signed with your endpoint's secret (issued once when the URL is set). Scheme: <code>v1 = HMAC-SHA256(secret, "&lt;t&gt;.&lt;raw body&gt;")</code> where <code>t</code> is the Unix timestamp in the header. Reject anything older than 5 minutes (replay window) and always compare in constant time.</p>
+<pre><code>// Node
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+function verify(rawBody, header, secret) {
+  const { t, v1 } = Object.fromEntries(header.split(",").map(p =&gt; p.split("=")));
+  if (Math.abs(Date.now() / 1000 - Number(t)) &gt; 300) return false;
+  const expected = createHmac("sha256", secret).update(`${t}.${rawBody}`).digest("hex");
+  return v1.length === expected.length &&
+    timingSafeEqual(Buffer.from(v1), Buffer.from(expected));
+}</code></pre>
+<pre><code># Python
+import hmac, hashlib, time
+
+def verify(raw_body: bytes, header: str, secret: str) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    if abs(time.time() - int(parts["t"])) > 300:
+        return False
+    expected = hmac.new(secret.encode(), f"{parts['t']}.".encode() + raw_body,
+                        hashlib.sha256).hexdigest()
+    return hmac.compare_digest(parts["v1"], expected)</code></pre>
+    <p class="callout warn">Verify against the <b>raw request bytes</b>, before any JSON parsing or re-serialization — parsed-then-restringified bodies are the classic signature-mismatch bug.</p>
+  </section>
+
+  <section>
+    <h2>Delivery semantics</h2>
+    <div class="scroll">
+    <table class="num">
+      <tr><th>Property</th><th>Behavior</th></tr>
+      <tr><td>Success criterion</td><td>Any 2xx within 10 s. Everything else (timeouts, 3xx, 4xx, 5xx) schedules a retry.</td></tr>
+      <tr><td>Retry schedule</td><td>1 min → 5 min → 30 min → 2 h → 8 h → 24 h → 24 h (7 attempts over ~2.5 days), exponential with jitter, via Cloud Tasks.</td></tr>
+      <tr><td>Dead-letter</td><td>After the last attempt the event parks in the DLQ, an alert fires on our side, and the delivery shows as failed in your dashboard with a replay button.</td></tr>
+      <tr><td>Ordering</td><td><b>Not guaranteed.</b> Use <code>created_at</code> and the session status; a <code>review.resolved</code> can arrive before a delayed <code>review.opened</code> retry.</td></tr>
+      <tr><td>Duplicates</td><td>At-least-once delivery: retried events can double-deliver. Deduplicate on <code>ev_</code> id — process each id exactly once.</td></tr>
+      <tr><td>Recovery</td><td>Missed a window entirely? Page <code>GET /v1/events?cursor=…</code> from your last processed id — the log is the source of truth, webhooks are just the push.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Endpoint checklist</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Do</th><th>Why</th></tr>
+      <tr><td>Return 200 fast, process async</td><td>Do the result fetch and your business logic on a queue; a slow handler eats the 10 s budget and causes spurious retries</td></tr>
+      <tr><td>Dedupe on event id</td><td>At-least-once delivery makes duplicates normal, not exceptional</td></tr>
+      <tr><td>Verify signature + timestamp</td><td>Anyone can POST JSON at a public URL; only signed, fresh deliveries are Veritas</td></tr>
+      <tr><td>HTTPS with a valid cert</td><td>Plain HTTP and self-signed endpoints are rejected at config time</td></tr>
+      <tr><td>Treat the event as a doorbell</td><td>State lives in <code>GET /result</code>; never act on payload fields beyond id + type</td></tr>
+      <tr><td>Store the secret in your secret manager</td><td>It is shown once; rotating = re-PATCH the URL, which reissues it</td></tr>
+    </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Integration Guide</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 680px; }
+  .diagram { overflow-x: auto; margin: 8px 0 4px; }
+  .diagram svg { display: block; min-width: 860px; width: 100%; height: auto; }
+  svg text { font-family: var(--mono); }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 5 of 6</p>
+  <h1>Integration guide</h1>
+  <p class="sub">How a business adds Veritas identity verification to their website or app — the Persona/Sumsub-style hosted model: one server-side API call, hand the user a link, receive a webhook. No SDK required for v1.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <span class="here">integration guide</span>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+  </nav>
+
+  <section>
+    <h2>The whole integration</h2>
+    <div class="diagram">
+    <svg viewBox="0 0 1040 330" role="img" aria-label="Integration sequence diagram">
+      <defs>
+        <marker id="ia" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#9aa4b0"/></marker>
+        <marker id="ig" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#9fe870"/></marker>
+      </defs>
+      <style>
+        .lane { stroke: #20242b; stroke-width: 1; }
+        .h { fill: #fff; font-size: 12px; font-weight: 600; }
+        .e { stroke: #9aa4b0; stroke-width: 1.2; fill: none; marker-end: url(#ia); }
+        .eg { stroke: #9fe870; stroke-width: 1.4; fill: none; marker-end: url(#ig); }
+        .l { fill: #9aa4b0; font-size: 10px; }
+        .lg { fill: #9fe870; font-size: 10px; }
+        .n { fill: #6b7480; font-size: 9.5px; }
+      </style>
+      <text x="60" y="24" class="h">Your user</text>
+      <text x="330" y="24" class="h">Your backend</text>
+      <text x="620" y="24" class="h">Veritas API</text>
+      <text x="860" y="24" class="h">Veritas hosted flow</text>
+      <path class="lane" d="M95 34 L95 320"/><path class="lane" d="M375 34 L375 320"/><path class="lane" d="M655 34 L655 320"/><path class="lane" d="M930 34 L930 320"/>
+
+      <path class="e" d="M95 60 L375 60"/><text x="150" y="52" class="l">taps "Verify my identity"</text>
+      <path class="eg" d="M375 92 L655 92"/><text x="420" y="84" class="lg">POST /v1/sessions {level, reference}</text>
+      <path class="eg" d="M655 118 L375 118"/><text x="440" y="112" class="lg">201 {id, url}</text>
+      <path class="e" d="M375 148 L95 148"/><text x="150" y="140" class="l">open url (redirect / SMS / button)</text>
+      <path class="e" d="M95 178 L930 178"/><text x="400" y="170" class="l">completes journey: doc → confirm → selfie → liveness → match</text>
+      <path class="e" d="M930 208 L95 208" opacity="0.7"/><text x="420" y="200" class="l">redirect back to redirect_url?state=…</text>
+      <path class="eg" d="M655 240 L375 240"/><text x="410" y="232" class="lg">webhook verification.completed (signed)</text>
+      <path class="eg" d="M375 272 L655 272"/><text x="420" y="264" class="lg">GET /v1/sessions/{id}/result</text>
+      <path class="eg" d="M655 296 L375 296"/><text x="430" y="290" class="lg">full result: fields · scores · evidence</text>
+      <path class="e" d="M375 316 L95 316"/><text x="170" y="310" class="l">unlock the account / show status</text>
+      <text x="680" y="240" class="n">via Cloud Tasks, retried</text>
+    </svg>
+    </div>
+    <p class="sub">Two server-to-server calls and one webhook handler. The user-facing redirect is a convenience signal only — the webhook is the authoritative completion path (users close tabs; webhooks don't).</p>
+  </section>
+
+  <section>
+    <h2>Quickstart</h2>
+    <h3>1 · Create a session when your user needs verifying</h3>
+<pre><code>// Node — in the handler behind your "Verify my identity" button
+const res = await fetch("https://api.veritas.example/v1/sessions", {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${process.env.VERITAS_KEY}`, // vk_test_… while integrating
+    "Content-Type": "application/json",
+    "Idempotency-Key": `verify-${user.id}-${attempt}`,
+  },
+  body: JSON.stringify({
+    level: "lv_default_kyc",
+    reference: user.id,                                  // your ID, echoed everywhere
+    redirect_url: `https://app.acme.com/verify/done?state=${nonce}`,
+  }),
+});
+const { id, url } = await res.json();
+// store id against the user, then send them to url</code></pre>
+
+    <h3>2 · Hand the user the URL</h3>
+    <p class="sub">Redirect the browser, open it from your mobile app (SFSafariViewController / Chrome Custom Tabs — not a bare webview), or send it by SMS/email for async onboarding. Desktop users get an automatic QR handoff to their phone (see <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>).</p>
+
+    <h3>3 · Receive the webhook, fetch the result</h3>
+<pre><code>// Express — the only webhook handler you need
+app.post("/hooks/veritas", express.raw({ type: "*/*" }), async (req, res) => {
+  if (!verify(req.body, req.get("Veritas-Signature"), SECRET)) return res.sendStatus(401);
+  res.sendStatus(200);                          // ack fast, work async
+  const event = JSON.parse(req.body);
+  if (await alreadyProcessed(event.id)) return; // dedupe on ev_ id
+  if (event.type === "verification.completed" || event.type === "verification.review.resolved") {
+    const result = await veritas.get(`/v1/sessions/${event.data.session_id}/result`);
+    await applyKycOutcome(event.data.reference, result); // your business logic
+  }
+});</code></pre>
+    <p class="sub">Signature verification code and the retry contract are in the <a href="https://pp.tuiber.com/veritas-webhooks">webhooks doc</a>.</p>
+
+    <h3>4 · Handle the redirect (optional UX polish)</h3>
+<pre><code>// GET /verify/done?session=vs_…&amp;state=n0nc3
+// Validate state (CSRF), then show "we're confirming" and wait for your
+// webhook-driven flag — do NOT trust the redirect as proof of approval;
+// fetch or await the result server-side.</code></pre>
+  </section>
+
+  <section>
+    <h2>Integration patterns</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Pattern</th><th>When</th><th>How</th></tr>
+      <tr><td>Web redirect</td><td>Web app onboarding</td><td>Create session → <code>window.location = url</code> → applicant returns via <code>redirect_url</code></td></tr>
+      <tr><td>Async link</td><td>Back-office KYC, remediation, no live UI</td><td>Create session with long <code>expires_in</code> → send URL by SMS/email → webhook closes the loop</td></tr>
+      <tr><td>Mobile app</td><td>Native iOS/Android</td><td>Open the URL in SFSafariViewController / Custom Tabs; close on the <code>redirect_url</code> callback to a universal link you own</td></tr>
+      <tr><td>Kiosk / assisted</td><td>Branch or agent onboarding</td><td>Agent creates the session from their tool; applicant scans the QR on the agent's screen; agent's screen live-follows the status</td></tr>
+      <tr><td>Embedded SDK</td><td>Seamless in-page UX</td><td>Deferred (see spec's open decisions); the hosted flow is intentionally SDK-shaped so this becomes a wrapper later</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Environments and go-live checklist</h2>
+    <p class="sub">Integrate entirely against <code>vk_test_…</code>: same API, deterministic sandbox behavior (fixture documents approve/decline predictably, no real OCR spend, webhooks fire for every path including review and expiry). Then:</p>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>Check</th></tr>
+      <tr><td>1</td><td>Webhook endpoint verifies signatures, dedupes on event id, acks in &lt;10 s, and passed <code>POST /v1/webhook/test</code></td></tr>
+      <tr><td>2</td><td>All four outcomes handled: approved, declined, review (pending state in your UI), expired (re-invite path)</td></tr>
+      <tr><td>3</td><td><code>reference</code> is set on every session so results map to your users without a lookup table</td></tr>
+      <tr><td>4</td><td>Redirect handler validates <code>state</code> and never treats the redirect as approval</td></tr>
+      <tr><td>5</td><td>Result PII handled per your data policy — store the outcome, fetch evidence on demand via signed URLs instead of copying images</td></tr>
+      <tr><td>6</td><td>Live keys in your secret manager, never in code or client bundles; test keys revoked from prod config</td></tr>
+      <tr><td>7</td><td>Review-queue expectations set with your ops team (who monitors the Veritas dashboard, response-time target for S9b applicants)</td></tr>
+    </table>
+    </div>
+    <p class="callout">Minimal viable integration is genuinely ~30 lines: one create-session call, one webhook handler, one result fetch. Everything else in this guide is the production hardening around those three.</p>
+  </section>
+</main>
+</body>
+</html>

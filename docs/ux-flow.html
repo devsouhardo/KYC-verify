@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas UX Flow: Applicant Journey</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451; --bad: #f27878;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; text-wrap: balance; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 0 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 700px; }
+  .screen { border: 1px solid var(--line); background: var(--panel); border-radius: 4px; padding: 16px 18px; margin: 0 0 14px; }
+  .screen h3 { display: flex; align-items: baseline; gap: 10px; }
+  .screen h3 .id { font-family: var(--mono); font-size: 11px; color: var(--accent); font-weight: 500; }
+  .screen dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; font-size: 13.5px; margin: 8px 0 0; }
+  .screen dt { font-family: var(--mono); font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .screen dd { margin: 0; }
+  .copy { font-style: normal; color: var(--text); background: #10141a; border-left: 2px solid var(--accent); padding: 1px 8px; display: inline-block; margin: 1px 0; }
+  .diagram { overflow-x: auto; margin: 8px 0 4px; }
+  .diagram svg { display: block; min-width: 860px; width: 100%; height: auto; }
+  svg text { font-family: var(--mono); }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-left-color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 2 of 6</p>
+  <h1>UX flow: the applicant journey</h1>
+  <p class="sub">The verification journey an end user completes on their phone after a customer's app hands them into Veritas. Replaces the July UX-FLOW spec, which was written against the pre-serverless backend. This version is mapped 1:1 to the shipped pipeline in the <a href="https://pp.tuiber.com/veritas">architecture spec</a>: three-tier extraction, portrait-from-document face match, passive liveness with an active-challenge fallback. Design language: mobile-first, one task per screen, always forward, no raw scores or system vocabulary shown to the applicant, every state reachable and every failure exits somewhere.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <span class="here">ux flow</span>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+  </nav>
+
+  <section>
+    <h2>Entry modes</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Mode</th><th>How the applicant arrives</th><th>Notes</th></tr>
+      <tr><td>Hosted link</td><td>Customer backend creates a session, sends the applicant <code>verify.example.com/s/&lt;token&gt;</code> by SMS, email, or in-app button</td><td>Default and MVP mode; zero integration effort beyond one API call. Persona/Sumsub call this "hosted flow"</td></tr>
+      <tr><td>Redirect return</td><td>Same hosted link opened via full-page redirect from the customer's web app; on completion Veritas redirects back to the session's <code>redirect_url</code> with <code>?session=&lt;id&gt;&amp;state=&lt;their-nonce&gt;</code></td><td>No result data in the URL, ever; the customer fetches the result server-side</td></tr>
+      <tr><td>Desktop handoff</td><td>Applicant opens the link on a laptop; camera UX is poor, so the landing screen shows a QR code to continue on their phone; both tabs stay live and the desktop tab follows along</td><td>Session token is single-session but multi-device; first device to finish wins</td></tr>
+      <tr><td>Mobile app webview</td><td>Customer's native app opens the hosted link in an in-app browser (SFSafariViewController / Chrome Custom Tabs)</td><td>Supported. Bare WKWebView/embedded webviews without camera permission are detected and bounced (screen E2)</td></tr>
+      <tr><td>Embedded SDK</td><td>JS drop-in rendering the journey inside the customer's page</td><td>Deferred; the journey is built as a self-contained route tree so wrapping it later is packaging, not rework</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Journey map</h2>
+    <div class="diagram">
+    <svg viewBox="0 0 1040 330" role="img" aria-label="Applicant journey state diagram">
+      <defs>
+        <marker id="ja" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#9aa4b0"/></marker>
+        <marker id="jg" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#9fe870"/></marker>
+      </defs>
+      <style>
+        .b { fill: #0a0c0f; stroke: #2a2f37; } .g { fill: #0a0c0f; stroke: #4b6b3a; }
+        .r { fill: #0a0c0f; stroke: #5c2f33; } .d { fill: #0a0c0f; stroke: #2a2f37; stroke-dasharray: 4 3; }
+        .t { fill: #fff; font-size: 11.5px; font-weight: 600; } .s { fill: #9aa4b0; font-size: 9.5px; }
+        .e { stroke: #9aa4b0; stroke-width: 1.2; fill: none; marker-end: url(#ja); }
+        .eg { stroke: #9fe870; stroke-width: 1.4; fill: none; marker-end: url(#jg); }
+        .l { fill: #9aa4b0; font-size: 9.5px; } .lg { fill: #9fe870; font-size: 9.5px; }
+      </style>
+      <rect x="16" y="40" width="118" height="44" rx="4" class="g"/><text x="28" y="59" class="t">S1 Landing</text><text x="28" y="74" class="s">consent · resume</text>
+      <rect x="164" y="40" width="118" height="44" rx="4" class="b"/><text x="176" y="59" class="t">S2 Doc select</text><text x="176" y="74" class="s">country · type</text>
+      <rect x="312" y="40" width="130" height="44" rx="4" class="b"/><text x="324" y="59" class="t">S3 Capture front</text><text x="324" y="74" class="s">auto-capture</text>
+      <rect x="472" y="40" width="122" height="44" rx="4" class="b"/><text x="484" y="59" class="t">S4 Capture back</text><text x="484" y="74" class="s">if doc needs it</text>
+      <rect x="624" y="40" width="128" height="44" rx="4" class="b"/><text x="636" y="59" class="t">S5 Confirm fields</text><text x="636" y="74" class="s">extraction result</text>
+      <rect x="782" y="40" width="110" height="44" rx="4" class="b"/><text x="794" y="59" class="t">S6 Selfie prep</text><text x="794" y="74" class="s">permission · frame</text>
+      <rect x="922" y="40" width="102" height="44" rx="4" class="b"/><text x="934" y="59" class="t">S7 Liveness</text><text x="934" y="74" class="s">burst · match</text>
+
+      <rect x="782" y="140" width="110" height="40" rx="4" class="b"/><text x="794" y="158" class="t">S8 Processing</text><text x="794" y="172" class="s">&lt; 6 s p95</text>
+
+      <rect x="330" y="240" width="130" height="42" rx="4" class="g"/><text x="342" y="259" class="t">S9a Approved</text><text x="342" y="274" class="s">hand back</text>
+      <rect x="490" y="240" width="150" height="42" rx="4" class="b"/><text x="502" y="259" class="t">S9b Under review</text><text x="502" y="274" class="s">expectation set</text>
+      <rect x="670" y="240" width="130" height="42" rx="4" class="r"/><text x="682" y="259" class="t">S9c Not verified</text><text x="682" y="274" class="s">no reasons leaked</text>
+      <rect x="850" y="240" width="140" height="42" rx="4" class="b"/><text x="862" y="259" class="t">S9d Try again</text><text x="862" y="274" class="s">targeted recapture</text>
+
+      <rect x="16" y="140" width="150" height="40" rx="4" class="d"/><text x="28" y="158" class="t">E1 Unavailable</text><text x="28" y="172" class="s">invalid · expired · used</text>
+      <rect x="196" y="140" width="150" height="40" rx="4" class="d"/><text x="208" y="158" class="t">E2 Camera help</text><text x="208" y="172" class="s">permission · webview</text>
+      <rect x="376" y="140" width="150" height="40" rx="4" class="d"/><text x="388" y="158" class="t">E3 QR handoff</text><text x="388" y="172" class="s">desktop → phone</text>
+
+      <path class="eg" d="M134 62 L164 62"/><path class="eg" d="M282 62 L312 62"/><path class="eg" d="M442 62 L472 62"/>
+      <path class="eg" d="M594 62 L624 62"/><path class="eg" d="M752 62 L782 62"/><path class="eg" d="M892 62 L922 62"/>
+      <path class="eg" d="M962 84 L850 145"/>
+      <path class="e" d="M76 84 L76 140" opacity="0.7"/>
+      <path class="e" d="M270 84 L270 140" opacity="0.7"/><text x="240 " y="120" class="l">no camera</text>
+      <path class="e" d="M448 84 L448 140" opacity="0.7"/><text x="452" y="120" class="l">desktop</text>
+      <path class="e" d="M810 180 L420 240" opacity="0.9"/>
+      <path class="e" d="M830 180 L580 240" opacity="0.9"/>
+      <path class="e" d="M846 180 L740 240" opacity="0.9"/>
+      <path class="e" d="M866 180 L916 240" opacity="0.9"/>
+      <path class="e" d="M920 282 L1010 282 L1010 100 L990 84" opacity="0.55"/><text x="928" y="296" class="l">back to S3 or S6, max 3 loops → review</text>
+      <text x="700" y="215" class="l">decision bands</text>
+      <path class="e" d="M394 84 L394 96 L560 96 L560 84" opacity="0.5"/><text x="400" y="106" class="l">retake per side</text>
+    </svg>
+    </div>
+    <p class="sub">Spine S1→S7 is strictly forward with one task per screen. Retakes loop inside their own screen, never backward through the spine. Every terminal is a designed screen, and "Try again" is bounded: after 3 failed capture or match loops the session lands in review instead of trapping the applicant.</p>
+  </section>
+
+  <section>
+    <h2>Spine screens</h2>
+
+    <div class="screen">
+      <h3><span class="id">S1</span> Landing and consent</h3>
+      <dl>
+        <dt>Purpose</dt><dd>Resolve the token, show who is asking (customer's name and logo), what will happen (verify ID + take a selfie, ~2 minutes), and capture explicit consent for biometric processing before any camera or data work.</dd>
+        <dt>States</dt><dd>Resolving (brand splash, no controls) · ready (consent + start) · resuming (session partially done: "Continue where you left off" jumps to the first incomplete step) · invalid/expired/used → E1 · desktop viewport → offers E3 QR alongside "continue here anyway" · in-app webview without camera API → E2.</dd>
+        <dt>Copy</dt><dd><span class="copy">Acme Bank needs to verify your identity.</span> <span class="copy">You'll photograph your ID and take a short selfie. It takes about 2 minutes.</span> <span class="copy">I agree to the processing of my ID and face data for this verification.</span> Consent is a checkbox + button, not buried; a privacy link opens the customer-specific notice.</dd>
+        <dt>Exits</dt><dd>Start → S2. Decline consent → polite dead-end explaining verification cannot proceed, session marked <code>abandoned_consent</code>, webhook fires so the customer knows why.</dd>
+      </dl>
+    </div>
+
+    <div class="screen">
+      <h3><span class="id">S2</span> Document select</h3>
+      <dl>
+        <dt>Purpose</dt><dd>Pick country and document type, filtered to what the session's level allows (NID, passport, driving licence). Skipped entirely when the level allows exactly one type.</dd>
+        <dt>States</dt><dd>Default list with the SIM-country/locale best guess pre-selected · single-type auto-skip.</dd>
+        <dt>Copy</dt><dd><span class="copy">Which ID will you use?</span> Each option shows which sides will be photographed: <span class="copy">National ID — front and back</span>.</dd>
+        <dt>Exits</dt><dd>Type chosen → S3. No usable document → <span class="copy">I don't have any of these</span> → declined-by-applicant terminal, webhook fires.</dd>
+      </dl>
+    </div>
+
+    <div class="screen">
+      <h3><span class="id">S3 / S4</span> Document capture, front then back</h3>
+      <dl>
+        <dt>Purpose</dt><dd>Produce a flat, sharp, glare-free image of each required side. This screen is the quality gate for the entire downstream pipeline: extraction tiers and the portrait crop both live off this frame, so capture strictness here is what keeps OCR fallback cost and face false-rejects down.</dd>
+        <dt>States</dt><dd>Camera live with document overlay frame · <b>searching</b> ("Fit your ID inside the frame") · <b>aligning</b> (edges detected, guidance nudges: closer / flatten / tilt) · <b>quality gating</b> (blur and glare checks live; torch suggestion in low light) · <b>hold</b> (2-second steady countdown ring) · <b>captured</b> (freeze + auto-advance) · review-and-retake per side (thumbnail, "Use this photo" / "Retake") · upload fallback (no camera, or camera fails twice: file picker accepting camera-roll images, same client-side quality checks run on the upload).</dd>
+        <dt>Copy</dt><dd>Guidance is one short imperative at a time, never two: <span class="copy">Move closer</span> <span class="copy">Hold the card flat</span> <span class="copy">Tilt slightly to remove glare</span> <span class="copy">Hold still…</span> Success: <span class="copy">Got it.</span></dd>
+        <dt>Exits</dt><dd>Front captured → S4 if the doc type has a back, else S5. Corner quad from the auto-capture box rides along as upload metadata (the rectification input). 3 failed captures on one side → upload fallback offered; 3 more → session to review with whatever was captured, applicant continues to selfie (never a hard stop at capture).</dd>
+      </dl>
+    </div>
+
+    <div class="screen">
+      <h3><span class="id">S5</span> Confirm your details</h3>
+      <dl>
+        <dt>Purpose</dt><dd>Show the extracted fields (name, date of birth, ID number, expiry) for the applicant to confirm before the face step. Extraction runs while this screen loads; the applicant sees a skeleton for the ~2-5 s of tier 1/2.</dd>
+        <dt>States</dt><dd>Extracting (skeleton rows) · confirm (fields rendered in the document's own script: Bangla names shown in Bangla) · edit (fields are editable; any applicant edit flags the field, drops extraction confidence for that field to zero, and biases the decision toward review — edits are honest input, not trusted truth) · extraction failed after all tiers → inline recapture prompt back to S3 with the specific problem: <span class="copy">We couldn't read your ID. Try again with less glare.</span></dd>
+        <dt>Copy</dt><dd><span class="copy">Check your details</span> <span class="copy">Make sure these match your ID exactly.</span> Never shows confidence values, tier names, or "OCR".</dd>
+        <dt>Exits</dt><dd>Confirm → S6. Expired document detected → immediate terminal with <span class="copy">This ID has expired. Please use a valid document.</span> and a restart with a different doc (bounded once).</dd>
+      </dl>
+    </div>
+
+    <div class="screen">
+      <h3><span class="id">S6</span> Selfie preparation</h3>
+      <dl>
+        <dt>Purpose</dt><dd>Get camera permission for the front camera, frame the face, and set expectations for the liveness burst. The ID-portrait crop and its embedding are already computed server-side by the time the applicant reaches this screen (kicked off at S5 confirm), so the match result lands fast.</dd>
+        <dt>States</dt><dd>Permission ask (with value framing before the browser prompt) · permission denied → E2 recovery instructions · framing (face-in-oval, live feedback: <span class="copy">Move to better light</span> <span class="copy">Look straight at the camera</span> <span class="copy">Remove sunglasses</span>) · ready (oval turns accent green).</dd>
+        <dt>Copy</dt><dd><span class="copy">Now a quick selfie</span> <span class="copy">This confirms your ID is really yours.</span></dd>
+        <dt>Exits</dt><dd>Framed → S7 automatically. No front camera at all → review path: doc-only verification submitted, customer decides per their level policy.</dd>
+      </dl>
+    </div>
+
+    <div class="screen">
+      <h3><span class="id">S7</span> Liveness and match</h3>
+      <dl>
+        <dt>Purpose</dt><dd>Capture the selfie burst, score passive liveness, and match against the ID portrait. The applicant experiences one continuous moment: hold still, progress ring fills, done. All model vocabulary stays backstage.</dd>
+        <dt>States</dt><dd>Burst capture (~2 s, progress ring, <span class="copy">Hold still…</span>) · passive pass → S8 · <b>borderline → active challenge</b>: one randomized prompt (<span class="copy">Blink twice</span> or <span class="copy">Turn your head to the left</span>), fresh mini-burst, rescored — this is the fallback that keeps bad lighting from hard-declining real people · clear spoof fail → S9c after review-flagging · match runs server-side against the cached portrait embedding.</dd>
+        <dt>Copy</dt><dd>Never "liveness", "spoof", or "match score". Only: <span class="copy">Hold still…</span> <span class="copy">Blink twice</span> <span class="copy">All done.</span></dd>
+        <dt>Exits</dt><dd>→ S8 always (even failures route through processing so the decision engine, not the camera screen, owns outcomes).</dd>
+      </dl>
+    </div>
+
+    <div class="screen">
+      <h3><span class="id">S8</span> Processing</h3>
+      <dl>
+        <dt>Purpose</dt><dd>The decision moment. Target p95 under 6 seconds (match + decision only; extraction already happened). One calm screen, no fake progress bars, one honest line.</dd>
+        <dt>States</dt><dd>Deciding (<span class="copy">Checking your details…</span>) · slow (&gt;8 s: <span class="copy">Still working — almost there.</span>) · service degraded → session parks in review, applicant gets the S9b treatment rather than an error.</dd>
+        <dt>Exits</dt><dd>Decision bands → S9a / S9b / S9c; targeted failures (one recapturable problem, attempts remaining) → S9d.</dd>
+      </dl>
+    </div>
+
+    <div class="screen">
+      <h3><span class="id">S9</span> Results</h3>
+      <dl>
+        <dt>S9a Approved</dt><dd><span class="copy">You're verified.</span> Then hand-back: redirect to <code>redirect_url</code> if set (3-second auto with a button), else <span class="copy">You can return to Acme Bank.</span> Confetti-free; trust reads as calm, not celebration.</dd>
+        <dt>S9b Under review</dt><dd><span class="copy">We're taking a closer look.</span> <span class="copy">Acme Bank will let you know, usually within a few hours.</span> Expectation, channel, and no implication of suspicion. The session's webhook tells the customer immediately.</dd>
+        <dt>S9c Not verified</dt><dd><span class="copy">We couldn't verify your identity this time.</span> <span class="copy">Contact Acme Bank if you think this is a mistake.</span> No reasons, scores, or appeal flow inside Veritas — the customer owns the relationship and gets full reason codes via API.</dd>
+        <dt>S9d Try again</dt><dd>Only for recapturable causes (glare, blur, dark selfie) with attempts remaining; names the one problem and deep-links to the exact screen: <span class="copy">Your selfie was too dark. Try near a window.</span> → S6. Attempt caps: 3 per stage, then review.</dd>
+      </dl>
+    </div>
+  </section>
+
+  <section>
+    <h2>Edge screens</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Screen</th><th>Trigger</th><th>Treatment</th></tr>
+      <tr><td>E1 Session unavailable</td><td>Invalid, expired, or already-completed token; backend unreachable after retries</td><td>One screen, three variants. Expired: <span class="copy">This link has expired. Ask Acme Bank for a new one.</span> Completed: shows the prior outcome (S9 variant), never reruns the flow. Unreachable: retry with offline detection.</td></tr>
+      <tr><td>E2 Camera help</td><td>Permission denied, no camera device, or camera-less in-app webview</td><td>Per-platform unblock instructions (iOS/Android/desktop), an "open in your browser" path for Instagram/Facebook webviews with a copy-link button, and the upload fallback where the flow allows it.</td></tr>
+      <tr><td>E3 QR handoff</td><td>Desktop or laptop viewport at S1</td><td>QR encoding the same session URL. Desktop tab live-follows via the session's status stream and lands on the same S9 result the phone reached. Both surfaces show <span class="copy">Continue on your phone — it has a better camera.</span></td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Cross-cutting rules</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Rule</th><th>Meaning</th></tr>
+      <tr><td>One task per screen</td><td>No screen both captures and confirms; no screen with two primary actions. The spine only moves forward.</td></tr>
+      <tr><td>No system vocabulary</td><td>Applicants never see scores, confidence, tiers, "OCR", "liveness", "MRZ", or reason codes. Customers see all of it in the dashboard and API.</td></tr>
+      <tr><td>Every failure exits somewhere</td><td>No dead ends: every error names its cause in human words and routes to retry, fallback, review, or a terminal with guidance. Attempt caps route to review, never to a loop.</td></tr>
+      <tr><td>State is server-side</td><td>Reopening the link resumes at the first incomplete step from the session record — a phone lock, browser kill, or network drop costs nothing. All uploads are idempotent per object path.</td></tr>
+      <tr><td>Localization first-class</td><td>Locale from level default + <code>Accept-Language</code>, switcher in the header on every screen, RTL mirrors the whole app, extracted fields render in the document's own script (Bangla NID names in Bangla).</td></tr>
+      <tr><td>Accessibility floor</td><td>State conveyed by text + icon, never color alone; capture guidance mirrored to an <code>aria-live</code> region; <code>prefers-reduced-motion</code> honored (static labels replace rings); tap targets ≥ 44 px; journey completable with screen reader + upload fallback.</td></tr>
+      <tr><td>Low bandwidth</td><td>Client-side compression before upload (~200-400 KB per doc image), camera and face modules lazy-loaded behind S1, skeleton states never block on images.</td></tr>
+      <tr><td>Branding</td><td>Customer logo + name on S1 and S9 only; the journey chrome itself stays Veritas-neutral so trust cues are consistent across customers.</td></tr>
+    </table>
+    </div>
+    <p class="callout warn">The July spec's biggest structural flaw is corrected here: it modeled liveness as a mandatory 3-pose active challenge (look straight / left / right) and treated session lifecycle, consent, decisions, and hand-back as MISSING client-side fakes. This flow is passive-first (active only as borderline fallback), and every lifecycle piece is a real server-side endpoint in the <a href="https://pp.tuiber.com/veritas-api">API reference</a>.</p>
+  </section>
+
+  <section>
+    <h2>Dashboard UX in one paragraph</h2>
+    <p class="sub">The ops dashboard keeps the structure the current product already proved (left rail: Overview, Sessions, Review, Insights, Settings; environment switch; evidence-centric session detail) and gains three things from the serverless backend: live-updating lists via Firestore listeners instead of polling, the extraction tier path and per-customer COGS metrics on session detail and insights, and the review queue as the explicit destination of every attempt-cap and borderline band in this journey — reviewer sees the doc images, portrait crop, best selfie frame, field edits, and scores side by side, and their approve/decline writes the same decision the automatic path would. Full component inventory stays in the frontend repo; this doc owns the applicant journey.</p>
+  </section>
+</main>
+</body>
+</html>

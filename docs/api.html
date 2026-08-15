@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas API Reference</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 700px; }
+  .verb { display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 600; border-radius: 3px; padding: 1px 7px; margin-right: 8px; }
+  .get { background: #12240f; color: var(--accent); border: 1px solid #2c3a24; }
+  .post { background: #101c2b; color: var(--data); border: 1px solid #22303f; }
+  .patch { background: #2a2110; color: var(--warn); border: 1px solid #3d3320; }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 3 of 6</p>
+  <h1>API reference</h1>
+  <p class="sub">The customer-facing REST API: everything a business integrates against. Base URL <code>https://api.veritas.example/v1</code> (illustrative until the prod domain is finalized). The applicant journey's own endpoints (<code>/j/*</code>) and dashboard endpoints (<code>/d/*</code>) are internal and intentionally undocumented here; see the <a href="https://pp.tuiber.com/veritas">architecture spec</a> for those.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <span class="here">api reference</span>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+  </nav>
+
+  <section>
+    <h2>Conventions</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Concern</th><th>Rule</th></tr>
+      <tr><td>Authentication</td><td><code>Authorization: Bearer vk_live_…</code> or <code>vk_test_…</code>. Keys are created in the dashboard only (never via API), shown once, stored hashed. Test keys hit the sandbox environment: same API shape, canned document behavior, no real Document AI spend.</td></tr>
+      <tr><td>Versioning</td><td>Path-versioned (<code>/v1</code>). Additive changes (new fields, new event types) are not breaking; consumers must tolerate unknown JSON fields.</td></tr>
+      <tr><td>Idempotency</td><td><code>Idempotency-Key</code> header honored on all POSTs for 24 h; same key + same body returns the original response, same key + different body returns <code>409 idempotency_conflict</code>.</td></tr>
+      <tr><td>Rate limits</td><td>Per key; defaults 10 req/s sustained, burst 50. Every response carries <code>RateLimit-Limit</code> / <code>RateLimit-Remaining</code> / <code>RateLimit-Reset</code>; exceeding returns <code>429</code> with <code>Retry-After</code>.</td></tr>
+      <tr><td>Pagination</td><td>Cursor-based: <code>?limit=50&amp;cursor=…</code>; responses include <code>next_cursor</code> (null at end). No offsets.</td></tr>
+      <tr><td>Errors</td><td>Non-2xx bodies are always <code>{ "error": { "code", "message", "doc_url" } }</code>. Codes are stable identifiers (<code>invalid_level</code>, <code>session_expired</code>, <code>idempotency_conflict</code>…); messages are human-readable and may change.</td></tr>
+      <tr><td>Timestamps / IDs</td><td>RFC 3339 UTC timestamps. Prefixed IDs: <code>vs_</code> session, <code>lv_</code> level, <code>ev_</code> event, <code>fl_</code> file.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Sessions</h2>
+
+    <h3><span class="verb post">POST</span>/v1/sessions</h3>
+    <p class="sub">Create a verification session and get the hosted URL to hand to your user. The only call required to integrate.</p>
+<pre><code>curl https://api.veritas.example/v1/sessions \
+  -H "Authorization: Bearer vk_live_…" \
+  -H "Idempotency-Key: 7f9c…" \
+  -d '{
+    "level": "lv_default_kyc",
+    "reference": "user-8812",          // your opaque ID for this applicant
+    "redirect_url": "https://app.acme.com/verify/done?state=n0nc3",
+    "locale": "bn",                     // optional; applicant can still switch
+    "expires_in": 86400                 // seconds, default 24h, max 7d
+  }'
+
+201 →
+{
+  "id": "vs_9f2k3j1m8q0x",
+  "status": "created",
+  "url": "https://verify.veritas.example/s/tk_…",
+  "reference": "user-8812",
+  "level": "lv_default_kyc",
+  "expires_at": "2026-08-16T14:00:00Z",
+  "created_at": "2026-08-15T14:00:00Z"
+}</code></pre>
+
+    <h3><span class="verb get">GET</span>/v1/sessions/{id}</h3>
+    <p class="sub">Current status only — cheap to poll, though <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a> are the intended signal.</p>
+<pre><code>200 → { "id": "vs_9f2k…", "status": "face_pending", "reference": "user-8812",
+        "expires_at": "…", "updated_at": "…" }</code></pre>
+    <p class="sub">Status values: <code>created · doc_captured · extracting · face_pending · deciding · approved · review · declined · expired · abandoned_consent · canceled</code> — the session state machine in the spec, verbatim.</p>
+
+    <h3><span class="verb get">GET</span>/v1/sessions/{id}/result</h3>
+    <p class="sub">The full outcome. Available once status is terminal (or <code>review</code>); <code>409 result_not_ready</code> before that.</p>
+<pre><code>200 →
+{
+  "id": "vs_9f2k3j1m8q0x",
+  "status": "approved",
+  "decision": {
+    "outcome": "approved",
+    "decided_at": "2026-08-15T14:03:41Z",
+    "decided_by": "auto",              // auto | reviewer
+    "reasons": []                      // populated on review/declined, e.g. ["face_match_borderline"]
+  },
+  "document": {
+    "type": "bd_nid", "country": "BD",
+    "fields": {
+      "full_name":   { "value": "Md. Example Name", "confidence": 0.98, "edited": false },
+      "name_bn":     { "value": "মোঃ উদাহরণ নাম",   "confidence": 0.93, "edited": false },
+      "date_of_birth": { "value": "1990-01-31", "confidence": 0.99, "edited": false },
+      "id_number":   { "value": "1990123456789", "confidence": 0.99, "edited": false },
+      "expires":     { "value": "2030-05-01", "confidence": 0.97, "edited": false }
+    },
+    "extraction_path": "docai_ocr"     // docai_ocr | gemini | id_processor
+  },
+  "face": { "match_score": 0.87, "liveness_score": 0.96, "liveness_mode": "passive" },
+  "checks": { "mrz_checksum": "pass", "cross_zone": "pass", "doc_expiry": "pass", "age_over_18": "pass" },
+  "evidence": {                        // short-lived signed URLs, re-fetch for fresh ones
+    "doc_front": "https://storage.googleapis.com/…sig…",
+    "doc_back": "https://…", "portrait": "https://…", "selfie": "https://…"
+  },
+  "reference": "user-8812",
+  "completed_at": "2026-08-15T14:03:41Z"
+}</code></pre>
+    <p class="callout">Scores and reason codes appear here and in the dashboard only — the applicant never sees them (see the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a> rules). Evidence URLs expire in minutes; fetch the result again whenever you need fresh ones, and note that raw uploads are deleted on the retention schedule.</p>
+
+    <h3><span class="verb get">GET</span>/v1/sessions</h3>
+<pre><code>GET /v1/sessions?status=review&amp;created_after=2026-08-01T00:00:00Z&amp;limit=50&amp;cursor=…
+200 → { "data": [ {…session…} ], "next_cursor": null }</code></pre>
+
+    <h3><span class="verb post">POST</span>/v1/sessions/{id}/cancel</h3>
+    <p class="sub">Invalidates an un-terminal session and its link. <code>409</code> if already terminal.</p>
+  </section>
+
+  <section>
+    <h2>Levels</h2>
+    <p class="sub">A level is a reusable verification recipe: which documents are allowed, which steps are required, and which thresholds apply. Sessions reference a level; tuning a level changes future sessions only.</p>
+    <h3><span class="verb get">GET</span>/v1/levels · <span class="verb post">POST</span>/v1/levels · <span class="verb patch">PATCH</span>/v1/levels/{id}</h3>
+<pre><code>POST /v1/levels
+{
+  "name": "high-assurance",
+  "documents": ["bd_nid", "passport"],
+  "steps": ["document", "face"],           // "face" implies liveness
+  "thresholds": { "match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85 },
+  "auto_approve": true                      // false = everything lands in review
+}
+201 → { "id": "lv_h1a9…", …echo… }</code></pre>
+    <p class="sub">Threshold changes are audited and take effect immediately for new decisions. Deleting a level in use is a <code>409</code>; archive instead.</p>
+  </section>
+
+  <section>
+    <h2>Webhook management</h2>
+    <p class="sub">Delivery semantics, signatures, and the event catalog live in the <a href="https://pp.tuiber.com/veritas-webhooks">webhooks doc</a>. Management surface:</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Endpoint</th><th>Purpose</th></tr>
+      <tr><td><span class="verb get">GET</span> /v1/webhook</td><td>Current endpoint config: url, enabled event types, created_at. One endpoint per environment (keep it simple; fan out on your side).</td></tr>
+      <tr><td><span class="verb patch">PATCH</span> /v1/webhook</td><td>Set <code>url</code> and <code>events</code> filter. Changing the URL re-issues the signing secret, returned once in this response.</td></tr>
+      <tr><td><span class="verb post">POST</span> /v1/webhook/test</td><td>Fires a signed <code>test.ping</code> at the configured URL and returns the delivery outcome inline, so integration can be verified without a real session.</td></tr>
+      <tr><td><span class="verb get">GET</span> /v1/events</td><td>The event log, newest first, cursor-paginated — the polling fallback and the recovery path after webhook downtime: replay everything since your last processed <code>ev_</code> id.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Files</h2>
+    <h3><span class="verb get">GET</span>/v1/files/{id}</h3>
+    <p class="sub">Exchanges a file ID (from a result's evidence block) for a fresh signed URL: <code>302</code> redirect to Cloud Storage with a minutes-scale TTL. Every issuance is audit-logged with the requesting key.</p>
+  </section>
+
+  <section>
+    <h2>Error code catalog</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Code</th><th>HTTP</th><th>Meaning</th></tr>
+      <tr><td>unauthorized</td><td>401</td><td>Missing, malformed, or revoked key</td></tr>
+      <tr><td>forbidden_environment</td><td>403</td><td>Test key against live resource or vice versa</td></tr>
+      <tr><td>not_found</td><td>404</td><td>No such resource for this account (IDs are account-scoped)</td></tr>
+      <tr><td>invalid_request</td><td>400</td><td>Body failed validation; message names the field</td></tr>
+      <tr><td>invalid_level</td><td>400</td><td>Level missing or archived</td></tr>
+      <tr><td>result_not_ready</td><td>409</td><td>Result requested before a terminal/review status</td></tr>
+      <tr><td>session_terminal</td><td>409</td><td>Cancel or mutate on an already-final session</td></tr>
+      <tr><td>idempotency_conflict</td><td>409</td><td>Idempotency-Key reused with a different body</td></tr>
+      <tr><td>rate_limited</td><td>429</td><td>Over per-key limits; honor Retry-After</td></tr>
+      <tr><td>internal</td><td>500</td><td>Our fault; safe to retry with the same Idempotency-Key</td></tr>
+    </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

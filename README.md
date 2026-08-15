@@ -2,9 +2,22 @@
 
 Veritas KYC rebuilt on a fully serverless Google Cloud stack. Replaces the VPS deployment (Dokploy, Traefik, Supabase, R2, cloudflared) with scale-to-zero GCP services, Google OCR for text extraction, and the existing InsightFace pipeline for ID-portrait vs live-camera match with liveness.
 
+## Docs
+
+Six-doc suite in `docs/`, published at pp.tuiber.com:
+
+| Doc | File | URL |
+|---|---|---|
+| 1 · Architecture spec | `docs/index.html` | pp.tuiber.com/veritas |
+| 2 · UX flow (applicant journey) | `docs/ux-flow.html` | pp.tuiber.com/veritas-ux |
+| 3 · API reference | `docs/api.html` | pp.tuiber.com/veritas-api |
+| 4 · Webhooks | `docs/webhooks.html` | pp.tuiber.com/veritas-webhooks |
+| 5 · Integration guide | `docs/integration.html` | pp.tuiber.com/veritas-integration |
+| 6 · Runtime pipeline | `docs/pipeline.html` | pp.tuiber.com/veritas-pipeline |
+
 ## Spec
 
-**`docs/index.html`** is the single source of truth. Open it in a browser. It covers:
+**`docs/index.html`** is the architecture source of truth. It covers:
 
 - GCP service map and architecture diagram
 - End-to-end KYC dataflow (text extraction, portrait extraction, liveness + face match)
