@@ -44,7 +44,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 4 of 6</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 4 of 7</p>
   <h1>Webhooks</h1>
   <p class="sub">How Veritas tells your backend that a verification finished. Delivered by Cloud Tasks with retries and a dead-letter queue (see the <a href="https://pp.tuiber.com/veritas">architecture spec</a>); configured via the <a href="https://pp.tuiber.com/veritas-api">API</a> (<code>PATCH /v1/webhook</code>) or the dashboard.</p>
   <nav class="suite">
@@ -54,6 +54,7 @@
     <span class="here">webhooks</span>
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
   </nav>
 
   <section>
@@ -67,6 +68,7 @@
       <tr><td>verification.review.resolved</td><td>A reviewer decided: <code>outcome</code> is <code>approved</code> or <code>declined</code>, <code>decided_by: "reviewer"</code></td><td>yes</td></tr>
       <tr><td>verification.expired</td><td>Session passed <code>expires_at</code> without completing</td><td>yes</td></tr>
       <tr><td>verification.abandoned</td><td>Applicant declined consent or explicitly exited</td><td>yes</td></tr>
+      <tr><td>verification.data_deleted</td><td>PII erasure for a session completed (<code>DELETE /v1/sessions/{id}/data</code> or dashboard/retention deletion)</td><td>—</td></tr>
       <tr><td>test.ping</td><td><code>POST /v1/webhook/test</code></td><td>—</td></tr>
     </table>
     </div>

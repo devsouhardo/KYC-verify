@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Data Protection</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code { font-family: var(--mono); font-size: 0.92em; background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 700px; }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-left-color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 7 of 7</p>
+  <h1>Data protection</h1>
+  <p class="sub">The data inventory, retention rules, deletion rights, consent model, and sub-processor disclosures for Veritas. This is an engineering doc, not legal advice: every row here maps to a concrete mechanism (a lifecycle rule, an endpoint, a config), and legal review before launch adapts the customer-facing DPA from it.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <span class="here">data protection</span>
+  </nav>
+
+  <section>
+    <h2>Data inventory</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Data</th><th>Category</th><th>Where</th><th>Why</th><th>Retention</th></tr>
+      <tr><td>Raw doc captures, selfie frames</td><td>Biometric-adjacent PII</td><td><code>veritas-uploads</code> (GCS)</td><td>Pipeline input only</td><td>30-day lifecycle delete, non-negotiable</td></tr>
+      <tr><td>Portrait crop, best selfie frame</td><td>Biometric PII</td><td><code>veritas-evidence</code> (GCS)</td><td>Audit evidence for the decision</td><td>Per-customer policy: 90 d default, configurable 30 d-2 y</td></tr>
+      <tr><td>Face embeddings (A and B)</td><td>Biometric template</td><td>Session doc, Firestore</td><td>Match computation; cached for retries</td><td>Deleted at session terminal state + 24 h; never reused across sessions</td></tr>
+      <tr><td>Extracted fields (name, DOB, ID number)</td><td>PII</td><td>Firestore session + result</td><td>The verification outcome itself</td><td>Follows evidence retention</td></tr>
+      <tr><td>OCR raw JSON</td><td>PII</td><td><code>veritas-evidence</code></td><td>Extraction audit + parity measurement</td><td>Follows evidence retention</td></tr>
+      <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Firestore</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
+      <tr><td>Consent record (timestamp, text version, IP)</td><td>Compliance</td><td>Session events, append-only</td><td>Proof of lawful basis</td><td>Account lifetime</td></tr>
+      <tr><td>Usage counters</td><td>Non-PII</td><td>Firestore <code>usage/</code></td><td>Billing, COGS</td><td>Indefinite</td></tr>
+    </table>
+    </div>
+    <p class="callout">Minimization stance: webhooks carry no PII (see <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>), evidence is served by short-TTL signed URL instead of being copied to customers, embeddings die with the session, and nothing about an applicant is ever used across sessions or customers.</p>
+  </section>
+
+  <section>
+    <h2>Deletion and subject rights</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Mechanism</th><th>Behavior</th></tr>
+      <tr><td>DELETE /v1/sessions/{id}/data</td><td>Customer-initiated erasure for one applicant: deletes evidence objects, raw uploads (if still inside 30 d), extracted fields, and embeddings; keeps a tombstone (session id, decision outcome, deletion timestamp, actor) so the audit trail proves both the verification and the erasure. Returns 202; completion visible in the session's event log and confirmed by a <code>verification.data_deleted</code> webhook event.</td></tr>
+      <tr><td>Dashboard erasure</td><td>Same operation, button on session detail, admin role only, reason required.</td></tr>
+      <tr><td>Retention engine</td><td>Cloud Scheduler sweep applies each customer's retention policy daily; GCS lifecycle rules are the backstop for raw uploads even if the sweep fails.</td></tr>
+      <tr><td>Account offboarding</td><td>Customer termination = bulk erasure of all their sessions' PII within 30 days, tombstones retained.</td></tr>
+      <tr><td>Applicant-initiated requests</td><td>Routed through the customer (they own the applicant relationship); Veritas executes via the same deletion API. Documented in the DPA so the responsibility split is explicit.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Consent and lawful basis</h2>
+    <p class="sub">Consent is captured on the journey's first screen (S1 in the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>) before any camera access or upload: explicit checkbox naming ID and face processing, versioned consent text, record written to the session's append-only event log with timestamp and text version. Declining fires <code>verification.abandoned</code> so the customer knows consent was refused, and nothing was collected. <b>Separate consent gate:</b> using verified ID-selfie pairs for model fine-tuning (the accuracy plan in the spec) requires its own DPA clause with per-customer opt-in; the training pipeline reads only from customers whose contract includes it. No opt-in, no training data, no exceptions.</p>
+  </section>
+
+  <section>
+    <h2>Sub-processors and data location</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Sub-processor</th><th>What it sees</th><th>Where</th></tr>
+      <tr><td>Google Cloud Run / Storage / Firestore</td><td>All session data at rest and in compute</td><td>Pinned to one region (region decision in the spec); encrypted at rest and in transit by default</td></tr>
+      <tr><td>Google Document AI</td><td>Document images during extraction (tiers 1 and 3)</td><td><code>us</code> or <code>eu</code> multiregion only — the one component that cannot be region-pinned with the rest; disclosed explicitly in the DPA</td></tr>
+      <tr><td>Google Vertex AI (Gemini)</td><td>Document images during tier 2 extraction</td><td>Regional endpoint; prompt/response logging disabled; not used for Google model training per Vertex data-governance terms</td></tr>
+      <tr><td>Identity Platform</td><td>Dashboard user accounts only, never applicant data</td><td>Global</td></tr>
+    </table>
+    </div>
+    <p class="sub">That is the whole list: one cloud vendor. No analytics SDKs, no error-tracking service receiving request bodies, no cross-cloud calls (AWS/Azure explicitly ruled out in the spec).</p>
+  </section>
+
+  <section>
+    <h2>Build checklist derived from this doc</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Phase</th><th>Item</th></tr>
+      <tr><td>1-2</td><td>Bucket lifecycle rules (30 d uploads) in Terraform from day one; embeddings carry a TTL field from the first schema</td></tr>
+      <tr><td>4</td><td>Consent record in the session event schema; tombstone shape in Firestore; <code>DELETE /v1/sessions/{id}/data</code> endpoint + <code>verification.data_deleted</code> event</td></tr>
+      <tr><td>5</td><td>Retention sweep in Scheduler; DPA text (retention options, sub-processors, fine-tune opt-in clause) to legal review before cutover</td></tr>
+      <tr><td>6</td><td>Erasure drill in the game day: delete a session, verify objects gone, tombstone present, webhook fired</td></tr>
+    </table>
+    </div>
+    <p class="callout warn">Not legal advice, and jurisdiction work (e.g. Bangladesh Data Protection Act specifics, GDPR if EU customers arrive) is deliberately out of scope here — this doc's job is to make sure the engineering can honor whatever the lawyers finalize, because retrofitting deletion into a schema is 10x the cost of designing it in.</p>
+  </section>
+</main>
+</body>
+</html>

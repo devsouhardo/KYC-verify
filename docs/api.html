@@ -46,7 +46,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 3 of 6</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 3 of 7</p>
   <h1>API reference</h1>
   <p class="sub">The customer-facing REST API: everything a business integrates against. Base URL <code>https://api.veritas.example/v1</code> (illustrative until the prod domain is finalized). The applicant journey's own endpoints (<code>/j/*</code>) and dashboard endpoints (<code>/d/*</code>) are internal and intentionally undocumented here; see the <a href="https://pp.tuiber.com/veritas">architecture spec</a> for those.</p>
   <nav class="suite">
@@ -56,6 +56,7 @@
     <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
   </nav>
 
   <section>
@@ -147,6 +148,9 @@
 
     <h3><span class="verb post">POST</span>/v1/sessions/{id}/cancel</h3>
     <p class="sub">Invalidates an un-terminal session and its link. <code>409</code> if already terminal.</p>
+
+    <h3><span class="verb patch">DELETE</span>/v1/sessions/{id}/data</h3>
+    <p class="sub">Erases the applicant's PII for this session — evidence images, raw uploads, extracted fields, embeddings — keeping a tombstone (id, outcome, deletion timestamp) so the audit trail proves both the verification and the erasure. Returns <code>202</code>; a <code>verification.data_deleted</code> webhook confirms completion. The subject-rights mechanics live in the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a>.</p>
   </section>
 
   <section>

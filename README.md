@@ -14,6 +14,7 @@ Six-doc suite in `docs/`, published at pp.tuiber.com:
 | 4 · Webhooks | `docs/webhooks.html` | pp.tuiber.com/veritas-webhooks |
 | 5 · Integration guide | `docs/integration.html` | pp.tuiber.com/veritas-integration |
 | 6 · Runtime pipeline | `docs/pipeline.html` | pp.tuiber.com/veritas-pipeline |
+| 7 · Data protection | `docs/privacy.html` | pp.tuiber.com/veritas-privacy |
 
 ## Spec
 
