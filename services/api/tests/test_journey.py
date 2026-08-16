@@ -45,8 +45,13 @@ def test_full_journey_approved(key):
     assert client.post("/j/consent", json={"token": token}).json()["status"] == "doc_captured"
 
     for kind in ("doc-front", "doc-back"):
-        r = client.post("/j/upload-url", json={"token": token, "kind": kind, "doc_type": "bd_nid_smart"})
+        r = client.post(
+            "/j/upload-url",
+            json={"token": token, "kind": kind, "doc_type": "bd_nid_smart", "corners": [[10, 10], [500, 10], [500, 300], [10, 300]]},
+        )
         assert "url" in r.json()
+    # Corners persist flat (Firestore can't nest arrays) per side.
+    assert store().get("sessions", sid)["corners"]["doc-back"] == [10, 10, 500, 10, 500, 300, 10, 300]
 
     r = client.post("/j/extract", json={"token": token})
     assert r.json()["status"] == "face_pending"
