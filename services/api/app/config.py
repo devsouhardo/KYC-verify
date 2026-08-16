@@ -1,0 +1,42 @@
+"""Environment-driven settings. Wiring lives in env vars set by Terraform,
+behavioral thresholds live in Firestore level config, secrets in Secret Manager
+(mounted as env). VERITAS_LOCAL=1 swaps every cloud dependency for in-memory
+fakes so the service and its tests run hermetically."""
+
+import os
+from functools import lru_cache
+
+from pydantic import BaseModel
+
+
+class Settings(BaseModel):
+    local: bool = os.getenv("VERITAS_LOCAL", "0") == "1"
+    project: str = os.getenv("GCP_PROJECT", "")
+    region: str = os.getenv("GCP_REGION", "asia-southeast1")
+
+    uploads_bucket: str = os.getenv("UPLOADS_BUCKET", "veritas-uploads")
+    evidence_bucket: str = os.getenv("EVIDENCE_BUCKET", "veritas-evidence")
+
+    api_key_pepper: str = os.getenv("API_KEY_PEPPER", "dev-pepper")
+    verify_base_url: str = os.getenv("VERIFY_BASE_URL", "http://localhost:5173")
+
+    face_service_url: str = os.getenv("FACE_SERVICE_URL", "")
+    webhook_queue: str = os.getenv("WEBHOOK_QUEUE", "")  # full Cloud Tasks queue path
+
+    ocr_provider: str = os.getenv("OCR_PROVIDER", "stub")  # stub | docai
+    docai_location: str = os.getenv("DOCAI_LOCATION", "us")
+    docai_processor_ocr: str = os.getenv("DOCAI_PROCESSOR_OCR", "")
+    docai_processor_passport: str = os.getenv("DOCAI_PROCESSOR_PASSPORT", "")
+    docai_processor_dl: str = os.getenv("DOCAI_PROCESSOR_DL", "")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "")  # pinned id, never "latest"
+
+    session_expiry_default_s: int = int(os.getenv("SESSION_EXPIRY_DEFAULT_S", "86400"))
+    session_expiry_max_s: int = int(os.getenv("SESSION_EXPIRY_MAX_S", str(7 * 86400)))
+    max_attempts_per_stage: int = 3
+    upload_max_bytes: int = 8 * 1024 * 1024
+    signed_url_ttl_s: int = 600
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()

@@ -1,6 +1,19 @@
 # veritas-serverless
 
-Veritas KYC rebuilt on a fully serverless Google Cloud stack. Replaces the VPS deployment (Dokploy, Traefik, Supabase, R2, cloudflared) with scale-to-zero GCP services, Google OCR for text extraction, and the existing InsightFace pipeline for ID-portrait vs live-camera match with liveness.
+Veritas KYC rebuilt on a fully serverless Google Cloud stack.
+
+## Dev quickstart
+
+```bash
+python3 -m venv .venv && ./.venv/bin/pip install fastapi httpx pydantic pytest uvicorn
+cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q   # hermetic, no cloud creds
+VERITAS_LOCAL=1 ../../.venv/bin/uvicorn app.main:app --reload                   # local API on :8000
+```
+
+`VERITAS_LOCAL=1` swaps Firestore/GCS/Tasks/face-service for in-memory fakes and
+stub scores; the full journey (session → consent → uploads → extract → confirm →
+face → decision → webhook outbox) runs end to end locally. Cloud deploys go
+through `cloudbuild.yaml` → Terraform in `infra/terraform`. Replaces the VPS deployment (Dokploy, Traefik, Supabase, R2, cloudflared) with scale-to-zero GCP services, Google OCR for text extraction, and the existing InsightFace pipeline for ID-portrait vs live-camera match with liveness.
 
 ## Docs
 

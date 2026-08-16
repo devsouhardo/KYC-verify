@@ -1,0 +1,174 @@
+"""Applicant journey endpoints (/j/*), session-token authed. This is the
+orchestration described in the runtime-pipeline doc: signed uploads, the
+extraction ladder, portrait prefetch, liveness + match, decision, webhook."""
+
+import time
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from app import state
+from app.auth import require_session_token
+from app.config import settings
+from app.db import store
+from app.decisions import decide
+from app.extraction import extractor, gate, ExtractionFailed, WrongDocument
+from app.face import face_client
+from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
+from app.webhooks import emit
+
+router = APIRouter(prefix="/j")
+
+
+class TokenBody(BaseModel):
+    token: str
+
+
+def _session(token: str) -> dict:
+    doc = require_session_token(token)
+    if doc["status"] not in state.TERMINAL and time.time() > doc["expires_at_epoch"]:
+        doc = state.transition(store(), doc["id"], state.EXPIRED)
+        emit(doc["customer_id"], "verification.expired", _thin(doc))
+    return doc
+
+
+def _thin(doc: dict) -> dict:
+    return {"session_id": doc["id"], "reference": doc["reference"], "status": doc["status"]}
+
+
+def _attempt(doc: dict, stage: str) -> int:
+    """Bump and return the attempt count for a stage; caller enforces the cap."""
+    def apply(d: dict) -> dict:
+        d["attempts"][stage] = d["attempts"].get(stage, 0) + 1
+        return d
+    return store().update_session(doc["id"], apply)["attempts"][stage]
+
+
+@router.get("/session")
+def bootstrap(token: str):
+    doc = _session(token)
+    level = store().get("levels", doc["level"]) or {}
+    return {
+        "status": doc["status"],
+        "locale": doc["locale"],
+        "documents": level.get("documents", []),
+        "steps": level.get("steps", ["document", "face"]),
+        "redirect_url": doc["redirect_url"],
+    }
+
+
+@router.post("/consent")
+def consent(body: TokenBody):
+    doc = _session(body.token)
+    store().append_event(doc["id"], {"type": "consent", "text_version": "v1"})
+    doc = state.transition(store(), doc["id"], state.DOC_CAPTURED, expect=state.CREATED)
+    emit(doc["customer_id"], "verification.started", _thin(doc))
+    return {"status": doc["status"]}
+
+
+class UploadUrlBody(TokenBody):
+    kind: str  # doc-front | doc-back | selfie
+    frame: int = 0
+    doc_type: str = ""
+    corners: list[list[float]] | None = None
+
+
+@router.post("/upload-url")
+def upload_url(body: UploadUrlBody):
+    doc = _session(body.token)
+    path = {"doc-front": DOC_FRONT, "doc-back": DOC_BACK, "selfie": selfie_frame(body.frame)}.get(body.kind)
+    if not path:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "kind must be doc-front, doc-back, or selfie"}})
+    if body.doc_type:
+        store().update_session(doc["id"], lambda d: {**d, "doc_type": body.doc_type})
+    if body.corners:
+        store().update_session(doc["id"], lambda d: {**d, "corners": {**d.get("corners", {}), body.kind: body.corners}})
+    return {"url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"), "path": path}
+
+
+@router.post("/extract")
+def extract(body: TokenBody):
+    doc = _session(body.token)
+    if doc["status"] == state.DOC_CAPTURED:
+        doc = state.transition(store(), doc["id"], state.EXTRACTING, expect=state.DOC_CAPTURED)
+    elif doc["status"] != state.EXTRACTING:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot extract from {doc['status']}."}})
+
+    level = store().get("levels", doc["level"]) or {}
+    thresholds = level.get("thresholds", {})
+    try:
+        result = extractor().extract(doc.get("doc_type", "bd_nid_smart"), [])
+        if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
+            raise ExtractionFailed("all tiers below gate")
+    except WrongDocument:
+        attempts = _attempt(doc, "extract")
+        doc = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
+        return _extract_failed(doc, attempts, "wrong_document")
+    except ExtractionFailed:
+        attempts = _attempt(doc, "extract")
+        doc = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
+        return _extract_failed(doc, attempts, "unreadable")
+
+    store().update_session(doc["id"], lambda d: {**d, "extraction": result})
+    doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.EXTRACTING)
+    return {"status": doc["status"], "fields": result["fields"]}
+
+
+def _extract_failed(doc: dict, attempts: int, reason: str) -> dict:
+    if attempts >= settings().max_attempts_per_stage:
+        doc = state.transition(store(), doc["id"], state.REVIEW)
+        emit(doc["customer_id"], "verification.review.opened", _thin(doc))
+        return {"status": doc["status"], "reason": reason}
+    # Back to capture for another try.
+    doc = state.transition(store(), doc["id"], state.DOC_CAPTURED)
+    return {"status": doc["status"], "reason": reason, "attempts_left": settings().max_attempts_per_stage - attempts}
+
+
+class ConfirmBody(TokenBody):
+    edits: dict[str, str] = {}
+
+
+@router.post("/confirm")
+def confirm(body: ConfirmBody):
+    doc = _session(body.token)
+    if doc["status"] != state.FACE_PENDING:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot confirm from {doc['status']}."}})
+
+    def apply(d: dict) -> dict:
+        for field, value in body.edits.items():
+            if field in d["extraction"]["fields"]:
+                # Edits are honest input, not trusted truth (UX flow S5).
+                d["extraction"]["fields"][field] = {"value": value, "confidence": 0.0, "edited": True}
+        return d
+
+    store().update_session(doc["id"], apply)
+    face_client().portrait(doc["id"])  # embed-A prefetch, cached server-side
+    return {"status": state.FACE_PENDING}
+
+
+class FaceBody(TokenBody):
+    frame_count: int = 8
+
+
+@router.post("/face")
+def face(body: FaceBody):
+    doc = _session(body.token)
+    if doc["status"] != state.FACE_PENDING:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot run face from {doc['status']}."}})
+    doc = state.transition(store(), doc["id"], state.DECIDING, expect=state.FACE_PENDING)
+
+    scores = face_client().liveness_match(doc["id"], body.frame_count)
+    level = store().get("levels", doc["level"]) or {}
+    edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
+    outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited)
+    if not level.get("auto_approve", True) and outcome == "approved":
+        outcome, reasons = "review", ["auto_approve_disabled"]
+
+    decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    store().update_session(doc["id"], lambda d: {**d, "face": scores, "decision": decision})
+    doc = state.transition(store(), doc["id"], {"approved": state.APPROVED, "review": state.REVIEW, "declined": state.DECLINED}[outcome])
+
+    store().bump_usage(doc["customer_id"], f"decisions_{outcome}")
+    event = "verification.review.opened" if outcome == "review" else "verification.completed"
+    emit(doc["customer_id"], event, {**_thin(doc), "outcome": outcome, "decided_by": "auto"})
+    return {"status": doc["status"], "redirect_url": doc["redirect_url"]}

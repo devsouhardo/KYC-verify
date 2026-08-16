@@ -1,0 +1,112 @@
+"""Hermetic end-to-end test of the core loop: key auth -> session -> consent ->
+upload URLs -> extraction -> confirm (with an edit) -> face -> decision ->
+result + webhook. Plus the state machine's refusal to double-complete a step
+and webhook signature verification."""
+
+import os
+
+os.environ["VERITAS_LOCAL"] = "1"
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.auth import mint_key
+from app.db import store
+from app.main import app
+from app.state import BadTransition, DECIDING, FACE_PENDING, transition
+from app.webhooks import sign, verify
+
+client = TestClient(app)
+
+
+@pytest.fixture(scope="module")
+def key() -> str:
+    store().put("customers", "cus_test", {"name": "Acme"})
+    store().put("levels", "lv_default", {
+        "id": "lv_default", "customer_id": "cus_test",
+        "documents": ["bd_nid_smart"], "steps": ["document", "face"],
+        "thresholds": {}, "auto_approve": True,
+    })
+    store().put("webhookConfig", "cus_test", {"url": "https://acme.example/hooks", "secret": "whsec_test"})
+    return mint_key("cus_test", live=False)
+
+
+def auth(key: str) -> dict:
+    return {"Authorization": f"Bearer {key}"}
+
+
+def test_full_journey_approved(key):
+    r = client.post("/v1/sessions", json={"level": "lv_default", "reference": "user-1"}, headers=auth(key))
+    assert r.status_code == 201, r.text
+    sid, url = r.json()["id"], r.json()["url"]
+    token = url.rsplit("/s/", 1)[1]
+
+    assert client.get(f"/j/session?token={token}").json()["documents"] == ["bd_nid_smart"]
+    assert client.post("/j/consent", json={"token": token}).json()["status"] == "doc_captured"
+
+    for kind in ("doc-front", "doc-back"):
+        r = client.post("/j/upload-url", json={"token": token, "kind": kind, "doc_type": "bd_nid_smart"})
+        assert "url" in r.json()
+
+    r = client.post("/j/extract", json={"token": token})
+    assert r.json()["status"] == "face_pending"
+    assert r.json()["fields"]["full_name"]["value"]
+
+    r = client.post("/j/confirm", json={"token": token, "edits": {"full_name": "Md. Edited Name"}})
+    assert r.status_code == 200
+
+    r = client.post("/j/face", json={"token": token})
+    # An edited field biases to review, never silent auto-approve.
+    assert r.json()["status"] == "review"
+
+    r = client.get(f"/v1/sessions/{sid}/result", headers=auth(key))
+    assert r.status_code == 200
+    body = r.json()
+    assert body["decision"]["reasons"] == ["fields_edited"]
+    assert body["document"]["fields"]["full_name"]["edited"] is True
+
+    outbox = [v for k, v in store()._data.get("outbox", {}).items()]
+    assert any("review.opened" in o["body"] for o in outbox)
+
+
+def test_clean_journey_auto_approves(key):
+    r = client.post("/v1/sessions", json={"level": "lv_default", "reference": "user-2"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    client.post("/j/consent", json={"token": token})
+    client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"})
+    client.post("/j/extract", json={"token": token})
+    client.post("/j/confirm", json={"token": token})
+    assert client.post("/j/face", json={"token": token}).json()["status"] == "approved"
+
+
+def test_result_not_ready_and_key_isolation(key):
+    r = client.post("/v1/sessions", json={"level": "lv_default"}, headers=auth(key))
+    sid = r.json()["id"]
+    assert client.get(f"/v1/sessions/{sid}/result", headers=auth(key)).status_code == 409
+    other = mint_key("cus_other", live=False)
+    # Foreign key sees a 404 indistinguishable from nonexistence.
+    assert client.get(f"/v1/sessions/{sid}", headers=auth(other)).status_code == 404
+    assert client.get(f"/v1/sessions/{sid}", headers={"Authorization": "Bearer vk_test_bogus"}).status_code == 401
+
+
+def test_cas_blocks_double_completion(key):
+    r = client.post("/v1/sessions", json={"level": "lv_default"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    sid = r.json()["id"]
+    client.post("/j/consent", json={"token": token})
+    client.post("/j/extract", json={"token": token})
+    transition(store(), sid, DECIDING, expect=FACE_PENDING)
+    # Second device attempting the same step loses the CAS cleanly.
+    with pytest.raises(BadTransition):
+        transition(store(), sid, DECIDING, expect=FACE_PENDING)
+    assert client.post("/j/face", json={"token": token}).status_code == 409
+
+
+def test_webhook_signature_roundtrip():
+    body = b'{"id":"ev_x","type":"test.ping"}'
+    header = sign("whsec_test", 1_755_000_000, body)
+    import time
+    good = sign("whsec_test", int(time.time()), body)
+    assert verify("whsec_test", good, body)
+    assert not verify("whsec_test", good, body + b" ")   # tampered body
+    assert not verify("whsec_test", header, body)         # stale timestamp

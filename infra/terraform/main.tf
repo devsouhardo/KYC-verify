@@ -1,0 +1,274 @@
+# Veritas serverless — all GCP resources. Flat by design (ponytail: modules
+# when a second consumer exists). One file per concern would also work; kept
+# together while the resource count is small.
+
+terraform {
+  required_version = ">= 1.7"
+  required_providers {
+    google = { source = "hashicorp/google", version = "~> 6.0" }
+  }
+  backend "gcs" {} # bucket via -backend-config, see README
+}
+
+provider "google" {
+  project = var.project
+  region  = var.region
+}
+
+# ---------- APIs ----------
+resource "google_project_service" "apis" {
+  for_each = toset([
+    "run.googleapis.com", "documentai.googleapis.com", "firestore.googleapis.com",
+    "storage.googleapis.com", "cloudtasks.googleapis.com", "cloudscheduler.googleapis.com",
+    "secretmanager.googleapis.com", "cloudbuild.googleapis.com",
+    "artifactregistry.googleapis.com", "identitytoolkit.googleapis.com",
+    "aiplatform.googleapis.com",
+  ])
+  service            = each.key
+  disable_on_destroy = false
+}
+
+# ---------- Service accounts ----------
+resource "google_service_account" "api" {
+  account_id   = "sa-veritas-api"
+  display_name = "veritas-api runtime"
+}
+
+resource "google_service_account" "face" {
+  account_id   = "sa-veritas-face"
+  display_name = "veritas-face runtime"
+}
+
+resource "google_service_account" "scheduler" {
+  account_id   = "sa-veritas-scheduler"
+  display_name = "Cloud Scheduler cron caller"
+}
+
+resource "google_project_iam_member" "api_roles" {
+  for_each = toset([
+    "roles/datastore.user",
+    "roles/documentai.apiUser",
+    "roles/cloudtasks.enqueuer",
+    "roles/secretmanager.secretAccessor",
+    "roles/aiplatform.user",
+    "roles/iam.serviceAccountTokenCreator", # self-sign for V4 signed URLs
+  ])
+  project = var.project
+  role    = each.key
+  member  = "serviceAccount:${google_service_account.api.email}"
+}
+
+# ---------- Buckets ----------
+resource "google_storage_bucket" "uploads" {
+  name                        = "${var.project}-veritas-uploads"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  lifecycle_rule {
+    condition { age = 30 } # data-protection doc: raw uploads 30d, non-negotiable
+    action { type = "Delete" }
+  }
+  cors {
+    origin          = [var.verify_origin]
+    method          = ["PUT"]
+    response_header = ["Content-Type"]
+    max_age_seconds = 3600
+  }
+}
+
+resource "google_storage_bucket" "evidence" {
+  name                        = "${var.project}-veritas-evidence"
+  location                    = var.region
+  uniform_bucket_level_access = true
+  soft_delete_policy {
+    retention_duration_seconds = 604800 # 7d: audit evidence survives bad deploys
+  }
+}
+
+resource "google_storage_bucket_iam_member" "bucket_access" {
+  for_each = {
+    api_uploads   = { bucket = google_storage_bucket.uploads.name, sa = google_service_account.api.email }
+    api_evidence  = { bucket = google_storage_bucket.evidence.name, sa = google_service_account.api.email }
+    face_uploads  = { bucket = google_storage_bucket.uploads.name, sa = google_service_account.face.email }
+    face_evidence = { bucket = google_storage_bucket.evidence.name, sa = google_service_account.face.email }
+  }
+  bucket = each.value.bucket
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${each.value.sa}"
+}
+
+# ---------- Firestore ----------
+resource "google_firestore_database" "db" {
+  name                              = "(default)"
+  location_id                       = var.region
+  type                              = "FIRESTORE_NATIVE"
+  point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
+}
+
+# ---------- Document AI ----------
+resource "google_document_ai_processor" "ocr" {
+  location     = var.docai_location
+  display_name = "veritas-ocr"
+  type         = "OCR_PROCESSOR"
+}
+
+# Identity processors (passport / DL parsers) are created here too once the
+# processor types are enabled on the project; ids flow into the api env.
+
+# ---------- Artifact Registry ----------
+resource "google_artifact_registry_repository" "images" {
+  location      = var.region
+  repository_id = "veritas"
+  format        = "DOCKER"
+}
+
+# ---------- Cloud Run ----------
+locals {
+  image_api  = "${var.region}-docker.pkg.dev/${var.project}/veritas/api:${var.image_tag}"
+  image_face = "${var.region}-docker.pkg.dev/${var.project}/veritas/face:${var.image_tag}"
+}
+
+resource "google_cloud_run_v2_service" "api" {
+  name     = "veritas-api"
+  location = var.region
+  template {
+    service_account = google_service_account.api.email
+    scaling {
+      min_instance_count = var.api_min_instances
+      max_instance_count = 20
+    }
+    containers {
+      image = local.image_api
+      resources {
+        limits = { cpu = "1", memory = "512Mi" }
+      }
+      env {
+        name  = "GCP_PROJECT"
+        value = var.project
+      }
+      env {
+        name  = "UPLOADS_BUCKET"
+        value = google_storage_bucket.uploads.name
+      }
+      env {
+        name  = "EVIDENCE_BUCKET"
+        value = google_storage_bucket.evidence.name
+      }
+      env {
+        name  = "FACE_SERVICE_URL"
+        value = google_cloud_run_v2_service.face.uri
+      }
+      env {
+        name  = "DOCAI_LOCATION"
+        value = var.docai_location
+      }
+      env {
+        name  = "DOCAI_PROCESSOR_OCR"
+        value = google_document_ai_processor.ocr.id
+      }
+      env {
+        name = "API_KEY_PEPPER"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.pepper.secret_id
+            version = "latest"
+          }
+        }
+      }
+    }
+    max_instance_request_concurrency = 80
+    timeout                          = "60s"
+  }
+}
+
+resource "google_cloud_run_v2_service" "face" {
+  name     = "veritas-face"
+  location = var.region
+  ingress  = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  template {
+    service_account = google_service_account.face.email
+    scaling {
+      min_instance_count = 0
+      max_instance_count = 10
+    }
+    containers {
+      image = local.image_face
+      resources {
+        limits = { cpu = "4", memory = "4Gi" }
+      }
+      env {
+        name  = "GCP_PROJECT"
+        value = var.project
+      }
+      env {
+        name  = "UPLOADS_BUCKET"
+        value = google_storage_bucket.uploads.name
+      }
+      env {
+        name  = "EVIDENCE_BUCKET"
+        value = google_storage_bucket.evidence.name
+      }
+      startup_probe {
+        http_get { path = "/health" }
+        period_seconds    = 5
+        failure_threshold = 24
+      }
+    }
+    max_instance_request_concurrency = 4
+    timeout                          = "120s"
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "api_public" {
+  name     = google_cloud_run_v2_service.api.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "allUsers" # behind Firebase Hosting rewrite; key/token auth in-app
+}
+
+resource "google_cloud_run_v2_service_iam_member" "face_from_api" {
+  name     = google_cloud_run_v2_service.face.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.api.email}"
+}
+
+# ---------- Cloud Tasks (webhooks) ----------
+resource "google_cloud_tasks_queue" "webhooks" {
+  name     = "veritas-webhooks"
+  location = var.region
+  retry_config {
+    max_attempts  = 7
+    min_backoff   = "60s"
+    max_backoff   = "86400s"
+    max_doublings = 5
+  }
+}
+
+# ---------- Cloud Scheduler ----------
+resource "google_cloud_scheduler_job" "expire" {
+  name     = "veritas-expire-sweep"
+  schedule = "*/15 * * * *"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/expire"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "scheduler_invokes_api" {
+  name     = google_cloud_run_v2_service.api.name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${google_service_account.scheduler.email}"
+}
+
+# ---------- Secrets ----------
+resource "google_secret_manager_secret" "pepper" {
+  secret_id = "api-key-pepper"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band: gcloud secrets versions add api-key-pepper --data-file=-
+}

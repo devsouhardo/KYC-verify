@@ -1,0 +1,59 @@
+"""Client for the veritas-face service (portrait crop + embed, liveness +
+match). Local mode returns deterministic scores so the journey and tests run
+without models; the real client calls the Cloud Run service with an OIDC
+identity token."""
+
+from typing import Protocol
+
+import httpx
+
+from app.config import settings
+
+
+class FaceClient(Protocol):
+    def portrait(self, session_id: str) -> dict: ...
+    def liveness_match(self, session_id: str, frame_count: int) -> dict: ...
+
+
+class StubFaceClient:
+    def portrait(self, session_id: str) -> dict:
+        return {"found": True, "cached": True}
+
+    def liveness_match(self, session_id: str, frame_count: int) -> dict:
+        return {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
+
+
+class HttpFaceClient:
+    def _headers(self) -> dict:
+        import google.auth.transport.requests
+        import google.oauth2.id_token
+
+        req = google.auth.transport.requests.Request()
+        token = google.oauth2.id_token.fetch_id_token(req, settings().face_service_url)
+        return {"Authorization": f"Bearer {token}"}
+
+    def portrait(self, session_id: str) -> dict:
+        r = httpx.post(
+            f"{settings().face_service_url}/portrait",
+            json={"session_id": session_id},
+            headers=self._headers(),
+            timeout=30,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    def liveness_match(self, session_id: str, frame_count: int) -> dict:
+        r = httpx.post(
+            f"{settings().face_service_url}/liveness-match",
+            json={"session_id": session_id, "frame_count": frame_count},
+            headers=self._headers(),
+            timeout=60,
+        )
+        r.raise_for_status()
+        return r.json()
+
+
+def face_client() -> FaceClient:
+    if settings().local or not settings().face_service_url:
+        return StubFaceClient()
+    return HttpFaceClient()

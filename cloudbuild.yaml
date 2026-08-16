@@ -1,0 +1,48 @@
+# CI: test -> build both images -> push -> terraform apply (dev) -> e2e smoke.
+# Prod promote is a separate manually-approved trigger running the same steps
+# with envs/prod.tfvars and a --no-traffic deploy + gradual traffic shift.
+steps:
+  - id: test-api
+    name: python:3.12-slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        cd services/api && pip install -q -r requirements.txt \
+        && VERITAS_LOCAL=1 python -m pytest tests/ -q
+
+  - id: build-api
+    name: gcr.io/cloud-builders/docker
+    args: [build, -t, "$_REGION-docker.pkg.dev/$PROJECT_ID/veritas/api:$SHORT_SHA", services/api]
+
+  - id: build-face
+    name: gcr.io/cloud-builders/docker
+    args: [build, -t, "$_REGION-docker.pkg.dev/$PROJECT_ID/veritas/face:$SHORT_SHA", services/face]
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/api:$SHORT_SHA
+        docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/face:$SHORT_SHA
+
+  - id: apply
+    name: hashicorp/terraform:1.9
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        cd infra/terraform && terraform init -backend-config="bucket=$PROJECT_ID-tfstate" \
+        && terraform apply -auto-approve -var-file=envs/$_ENV.tfvars -var image_tag=$SHORT_SHA
+
+  # e2e smoke lands with the frontend (phase 4/5): create session with a test
+  # key, run the fixture journey against the dev URL, assert result + webhook.
+
+substitutions:
+  _REGION: asia-southeast1
+  _ENV: dev
+
+options:
+  logging: CLOUD_LOGGING_ONLY
