@@ -114,3 +114,30 @@ def test_erasure_tombstone(key):
     # Result endpoint still answers, without PII.
     result = client.get(f"/v1/sessions/{sid}/result", headers=auth(key)).json()
     assert result["document"] == {}
+
+
+def test_age_aware_decision_bands():
+    from app.decisions import decide, portrait_age_years
+
+    # Expiry 2028 on a 10-year NID => issued ~2018 => ~8 years old portrait.
+    old_fields = {"expires": {"value": "2028-01-01", "confidence": 0.99, "edited": False},
+                  "full_name": {"value": "X", "confidence": 0.99, "edited": False}}
+    new_fields = {"expires": {"value": "2035-01-01", "confidence": 0.99, "edited": False},
+                  "full_name": {"value": "X", "confidence": 0.99, "edited": False}}
+    assert portrait_age_years(old_fields) > 7
+    assert portrait_age_years(new_fields) < 7
+
+    face = {"liveness": 0.95, "match": 0.82}  # below the 0.85 default
+    checks = {"doc_expiry": "pass"}
+    # New doc at 0.82: borderline -> review.
+    outcome, reasons = decide({"fields": new_fields, "checks": checks}, face, {}, 0)
+    assert outcome == "review" and "face_match_borderline" in reasons
+    # Old doc at 0.82: within the relaxed old-doc band -> approved.
+    outcome, reasons = decide({"fields": old_fields, "checks": checks}, face, {}, 0)
+    assert outcome == "approved", reasons
+    # Old doc below even the relaxed band: review with the old-doc reason.
+    outcome, reasons = decide({"fields": old_fields, "checks": checks}, {"liveness": 0.95, "match": 0.75}, {}, 0)
+    assert outcome == "review" and "old_document_portrait" in reasons
+    # Decline floor never moves, old doc or not.
+    outcome, _ = decide({"fields": old_fields, "checks": checks}, {"liveness": 0.95, "match": 0.40}, {}, 0)
+    assert outcome == "declined"

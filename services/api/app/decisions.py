@@ -1,16 +1,57 @@
 """Decision engine: level thresholds + checks -> approved | review | declined.
 Bands, not a single cutoff (UX flow S9): clear pass approves, clear fail
-declines, everything in between goes to a human."""
+declines, everything in between goes to a human.
 
-DEFAULT_THRESHOLDS = {"match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85}
+Age-aware matching (spec: hard cases): a 10+ year old NID portrait inflates
+false rejects, so for old documents the approve threshold relaxes by
+old_doc_match_delta and borderline cases carry an old_document_portrait
+reason so reviewers see why. The decline floor never moves."""
+
+import datetime
+
+DEFAULT_THRESHOLDS = {
+    "match_min": 0.85,
+    "liveness_min": 0.90,
+    "ocr_conf_min": 0.85,
+    "old_doc_years": 7,        # portrait older than this counts as old
+    "old_doc_match_delta": 0.05,  # approve-threshold relaxation for old docs
+}
 # Below the decline floor a match is a clear mismatch, not a borderline case.
 MATCH_DECLINE_FLOOR = 0.55
 LIVENESS_DECLINE_FLOOR = 0.50
+
+# BD smart NID validity: portrait age ~ expiry minus 10 years when no issue date.
+NID_VALIDITY_YEARS = 10
+
+
+def portrait_age_years(fields: dict) -> float | None:
+    """Estimate how old the document portrait is from issue date, falling back
+    to expiry minus validity. None when neither is readable."""
+    def _parse(name: str):
+        v = (fields.get(name) or {}).get("value")
+        try:
+            return datetime.date.fromisoformat(str(v))
+        except (TypeError, ValueError):
+            return None
+
+    today = datetime.date.today()
+    issued = _parse("issue_date")
+    if issued:
+        return max(0.0, (today - issued).days / 365.25)
+    expires = _parse("expires")
+    if expires:
+        issued_est = expires.replace(year=expires.year - NID_VALIDITY_YEARS)
+        return max(0.0, (today - issued_est).days / 365.25)
+    return None
 
 
 def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -> tuple[str, list[str]]:
     t = {**DEFAULT_THRESHOLDS, **thresholds}
     reasons: list[str] = []
+
+    age = portrait_age_years(extraction.get("fields", {}))
+    is_old_doc = age is not None and age >= t["old_doc_years"]
+    match_min = t["match_min"] - (t["old_doc_match_delta"] if is_old_doc else 0.0)
 
     if extraction["checks"].get("doc_expiry") == "fail":
         return "declined", ["document_expired"]
@@ -21,8 +62,10 @@ def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -
 
     if face["liveness"] < t["liveness_min"]:
         reasons.append("liveness_borderline")
-    if face["match"] < t["match_min"]:
+    if face["match"] < match_min:
         reasons.append("face_match_borderline")
+        if is_old_doc:
+            reasons.append("old_document_portrait")
     if extraction["checks"].get("cross_zone") == "fail":
         reasons.append("cross_zone_mismatch")
     if edited_fields:

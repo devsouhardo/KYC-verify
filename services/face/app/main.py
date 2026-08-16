@@ -52,6 +52,22 @@ def _largest_face(faces):
     return max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
 
 
+def _adaface_active() -> bool:
+    from app import adaface
+
+    return settings().face_embedder == "adaface" and adaface.available(settings().adaface_onnx_path)
+
+
+def _embedding(image_rgb: np.ndarray, face) -> np.ndarray:
+    """Active embedder's vector for a detected face. AdaFace re-embeds from
+    landmarks (its own alignment); ArcFace ships with the detection."""
+    if _adaface_active() and face.landmarks:
+        from app import adaface
+
+        return adaface.embed(image_rgb, face.landmarks, settings().adaface_onnx_path)
+    return face.embedding
+
+
 class RectifyBody(BaseModel):
     session_id: str
     corners: dict  # {"doc-front": [[x,y]x4], "doc-back": ...} from auto-capture
@@ -103,8 +119,9 @@ def portrait(body: PortraitBody):
     face = _largest_face(faces)
     if face is None:
         return {"found": False}
+    name = "adaface" if _adaface_active() else "arcface"
     with _cache_lock:
-        _embed_cache[body.session_id] = face.embedding
+        _embed_cache[body.session_id] = (name, _embedding(image, face))
     return {"found": True, "cached": True}
 
 
@@ -116,13 +133,17 @@ class LivenessMatchBody(BaseModel):
 @app.post("/liveness-match")
 def liveness_match(body: LivenessMatchBody):
     try:
-        embed_a = _embed_cache.get(body.session_id)
-        if embed_a is None:  # cache miss (new instance): recompute doc side
+        active = "adaface" if _adaface_active() else "arcface"
+        cached = _embed_cache.get(body.session_id)
+        # Cache is only valid if it came from the active embedder — comparing
+        # vectors across embedding models is meaningless.
+        embed_a = cached[1] if cached and cached[0] == active else None
+        if embed_a is None:  # miss or embedder changed: recompute doc side
             doc = _load_image(settings().uploads_bucket, f"{body.session_id}/doc-front.jpg")
             face = _largest_face(_adapter.detect_faces(doc))
             if face is None:
                 raise HTTPException(422, {"error": {"code": "no_face_on_document"}})
-            embed_a = face.embedding
+            embed_a = _embedding(doc, face)
 
         best_match, best_liveness = 0.0, 0.0
         for n in range(body.frame_count):
@@ -135,7 +156,7 @@ def liveness_match(body: LivenessMatchBody):
             if face is None:
                 continue
             liveness = _pad_score(frame, face)
-            match = cosine_similarity(embed_a, face.embedding)
+            match = cosine_similarity(embed_a, _embedding(frame, face))
             best_liveness = max(best_liveness, liveness)
             best_match = max(best_match, match)
         if best_liveness == 0.0:
@@ -175,4 +196,9 @@ def _pad_score(frame_rgb: np.ndarray, face) -> float:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "model": settings().face_model_pack, "pad": _pad_available()}
+    return {
+        "ok": True,
+        "model": settings().face_model_pack,
+        "embedder": "adaface" if _adaface_active() else "arcface",
+        "pad": _pad_available(),
+    }

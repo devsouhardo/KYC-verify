@@ -24,6 +24,10 @@ class Settings(BaseModel):
     face_min_detection_confidence: float = float(os.getenv("FACE_MIN_DET_CONF", "0.5"))
     face_min_size_ratio: float = float(os.getenv("FACE_MIN_SIZE_RATIO", "0.05"))
 
+    # arcface (buffalo_l embedding) | adaface (old/grainy-portrait specialist)
+    face_embedder: str = os.getenv("FACE_EMBEDDER", "arcface")
+    adaface_onnx_path: str = os.getenv("ADAFACE_ONNX_PATH", "/models/adaface.onnx")
+
     enable_passive_pad: bool = os.getenv("ENABLE_PASSIVE_PAD", "1") == "1"
     passive_pad_model_path: str = os.getenv("PASSIVE_PAD_MODEL_PATH", "/models/pad.onnx")
     passive_pad_provider: str = os.getenv("PASSIVE_PAD_PROVIDER", "CPUExecutionProvider")
