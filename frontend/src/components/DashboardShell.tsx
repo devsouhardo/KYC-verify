@@ -3,8 +3,13 @@ import { NavLink } from "react-router-dom";
 import { Logo } from "./Logo";
 
 const NAV = [
-  { to: "/app", label: "Sessions", end: true },
-  { to: "/app/review", label: "Review queue", end: false },
+  { to: "/dashboard", label: "Overview", end: true },
+  { to: "/dashboard/sessions", label: "Sessions", end: false },
+  { to: "/dashboard/review", label: "Review", end: false },
+  { to: "/dashboard/create", label: "Create link", end: false },
+  { to: "/dashboard/keys", label: "API keys", end: false },
+  { to: "/dashboard/levels", label: "Levels", end: false },
+  { to: "/dashboard/webhooks", label: "Webhooks", end: false },
 ];
 
 /** Ops dashboard frame: sidebar + top bar + content. Sidebar collapses to a
@@ -29,8 +34,13 @@ export function DashboardShell({
     <div className={["dash", open ? "dash--drawer-open" : ""].filter(Boolean).join(" ")}>
       <aside className="dash__side">
         <div className="dash__brand">
-          <Logo />
+          <NavLink to="/" aria-label="Veritas home">
+            <Logo />
+          </NavLink>
         </div>
+        <NavLink to="/dashboard/create" onClick={() => setOpen(false)} className="dash__new">
+          + Create link
+        </NavLink>
         <nav className="dash__nav" aria-label="Dashboard">
           {NAV.map((n) => (
             <NavLink

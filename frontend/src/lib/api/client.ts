@@ -9,16 +9,22 @@
 import { journey } from "../journey";
 import type {
   ApiError,
+  ApiKeyRow,
+  CreateLinkInput,
+  CreatedLink,
   DocumentType,
   ExtractResult,
   FaceResult,
   Insights,
+  Level,
+  MintedKey,
   SessionBootstrap,
   SessionDetail,
   SessionRow,
   SessionStatus,
   UploadKind,
   UploadTarget,
+  WebhookConfig,
 } from "./types";
 
 interface ReqInit {
@@ -161,6 +167,37 @@ export const api = {
 
   insights(): Promise<Insights> {
     return req<Insights>("/d/insights", { dashboard: true });
+  },
+
+  async levels(): Promise<Level[]> {
+    const res = await req<{ data: Level[] }>("/d/levels", { dashboard: true });
+    return res.data;
+  },
+
+  /** Mint a hosted verification link. Dashboard-created sessions are live. */
+  createLink(input: CreateLinkInput): Promise<CreatedLink> {
+    return req<CreatedLink>("/d/sessions/create", { method: "POST", json: input, dashboard: true });
+  },
+
+  async keys(): Promise<ApiKeyRow[]> {
+    const res = await req<{ data: ApiKeyRow[] }>("/d/keys", { dashboard: true });
+    return res.data;
+  },
+
+  /** The response carries the raw key — show it once, never persist it. */
+  createKey(live: boolean): Promise<MintedKey> {
+    return req<MintedKey>("/d/keys", { method: "POST", json: { live }, dashboard: true });
+  },
+
+  revokeKey(prefix: string): Promise<{ prefix: string; revoked: boolean }> {
+    return req<{ prefix: string; revoked: boolean }>(`/d/keys/${encodeURIComponent(prefix)}/revoke`, {
+      method: "POST",
+      dashboard: true,
+    });
+  },
+
+  webhook(): Promise<WebhookConfig> {
+    return req<WebhookConfig>("/d/webhook", { dashboard: true });
   },
 };
 

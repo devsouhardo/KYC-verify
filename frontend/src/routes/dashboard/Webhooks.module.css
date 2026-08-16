@@ -1,0 +1,75 @@
+.stack {
+  display: grid;
+  gap: var(--space-lg);
+  max-width: 72ch;
+}
+
+.endpoint {
+  padding: var(--space-xl);
+  display: grid;
+  gap: var(--space-sm);
+}
+.url {
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+}
+
+.events {
+  padding: var(--space-xl);
+}
+.eventList {
+  list-style: none;
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  display: grid;
+}
+.event {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-md) 0;
+}
+.event + .event {
+  border-top: 1px solid rgba(14, 15, 12, 0.07);
+}
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+}
+.dotOn {
+  background: var(--positive);
+}
+.dotOff {
+  background: var(--mute);
+}
+.eventText {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.eventName {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.eventWhen {
+  color: var(--body);
+}
+
+.note {
+  color: var(--mute);
+  margin: var(--space-md) 0 0;
+}
+
+.help {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+  color: var(--body);
+}
+.help svg {
+  flex: none;
+  margin-top: 2px;
+}

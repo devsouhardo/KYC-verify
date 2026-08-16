@@ -64,12 +64,12 @@ export function SessionDetail() {
 
   if (error && !detail) {
     return (
-      <DashboardShell title="Session" back={{ label: "Sessions", to: "/app" }}>
+      <DashboardShell title="Session" back={{ label: "Sessions", to: "/dashboard/sessions" }}>
         <EmptyState
           icon="linkOff"
           title="Couldn't load this session"
           body={error}
-          action={<Button onClick={() => navigate("/app")}>Back to sessions</Button>}
+          action={<Button onClick={() => navigate("/dashboard/sessions")}>Back to sessions</Button>}
         />
       </DashboardShell>
     );
@@ -77,7 +77,7 @@ export function SessionDetail() {
 
   if (!detail) {
     return (
-      <DashboardShell title="Session" back={{ label: "Sessions", to: "/app" }}>
+      <DashboardShell title="Session" back={{ label: "Sessions", to: "/dashboard/sessions" }}>
         <SkeletonTable />
       </DashboardShell>
     );
@@ -92,7 +92,7 @@ export function SessionDetail() {
   return (
     <DashboardShell
       title={detail.reference || "Session"}
-      back={{ label: "Sessions", to: "/app" }}
+      back={{ label: "Sessions", to: "/dashboard/sessions" }}
       actions={<StatusPill status={statusToPill(detail.status)} label={statusLabel(detail.status)} />}
     >
       <div className={s.meta}>
@@ -113,13 +113,13 @@ export function SessionDetail() {
       <Bento>
         {detail.face ? (
           <>
-            <Cell span={4} tone="sage">
+            <Cell span={4}>
               <StatTile
                 label="Face match"
                 value={<span className={scoreClass(detail.face.match, 0.8)}>{formatPercent(detail.face.match)}</span>}
               />
             </Cell>
-            <Cell span={4} tone="sage">
+            <Cell span={4}>
               <StatTile
                 label="Liveness"
                 value={<span className={scoreClass(detail.face.liveness, 0.9)}>{formatPercent(detail.face.liveness)}</span>}
@@ -129,7 +129,7 @@ export function SessionDetail() {
           </>
         ) : null}
         {detail.decision ? (
-          <Cell span={4} tone="sage">
+          <Cell span={4}>
             <StatTile
               label="Decision"
               value={statusLabel(detail.status)}

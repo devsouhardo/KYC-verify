@@ -1,0 +1,104 @@
+/* Form on the left, the thing you came for on the right. On a narrow screen the
+   result stacks first-after-form so the new link is the next thing you see. */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: var(--space-xl);
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.form {
+  padding: var(--space-xl);
+}
+.fields {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--negative-deep);
+  margin: 0;
+}
+.note {
+  color: var(--mute);
+  margin: 0;
+}
+
+.results {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.newest {
+  padding: var(--space-xl);
+  display: grid;
+  gap: var(--space-sm);
+}
+.newestMeta {
+  color: var(--body);
+  margin: 0;
+}
+
+.urlRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md);
+  margin-top: var(--space-sm);
+}
+.url {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-md);
+  border-radius: var(--r-md);
+  background: var(--canvas);
+  border: 1px solid rgba(14, 15, 12, 0.1);
+  font-size: 0.8125rem;
+}
+.urlActions {
+  display: flex;
+  gap: var(--space-sm);
+  flex: none;
+}
+.copyInner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.placeholder {
+  padding: var(--space-xl);
+  display: grid;
+  gap: var(--space-md);
+  justify-items: start;
+}
+
+.recent {
+  padding: var(--space-xl);
+}
+.recentList {
+  list-style: none;
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-lg);
+}
+.recentItem + .recentItem {
+  border-top: 1px solid rgba(14, 15, 12, 0.07);
+  padding-top: var(--space-lg);
+}
+.recentHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+}

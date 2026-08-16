@@ -128,6 +128,54 @@ export interface Insights {
   usage: Record<string, number>;
 }
 
+/** A verification level: which documents are accepted, which steps run, and the
+    score floors the decision engine applies. Managed through the API, read-only
+    in the dashboard. */
+export interface Level {
+  id: string;
+  name: string;
+  documents: string[];
+  steps: string[];
+  thresholds: Record<string, number>;
+  auto_approve: boolean;
+}
+
+/** An API key as the dashboard may see it — never the secret, only its prefix. */
+export interface ApiKeyRow {
+  prefix: string;
+  live: boolean;
+  revoked: boolean;
+}
+
+/** POST /d/keys — the only moment the raw key exists outside the customer's hands. */
+export interface MintedKey {
+  key: string;
+  prefix: string;
+}
+
+export interface WebhookConfig {
+  url: string | null;
+  events: string[];
+}
+
+export interface CreateLinkInput {
+  level: string;
+  reference?: string;
+  locale?: string;
+  /** Seconds until the link dies; the API clamps it to its own maximum. */
+  expires_in?: number;
+}
+
+/** POST /d/sessions/create — a hosted link ready to send to an applicant. */
+export interface CreatedLink {
+  id: string;
+  status: SessionStatus;
+  url: string;
+  reference: string;
+  level: string;
+  created_at: string;
+}
+
 export interface ApiError {
   kind: "network" | "http";
   status?: number;

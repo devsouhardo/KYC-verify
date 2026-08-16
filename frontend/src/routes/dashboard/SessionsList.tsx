@@ -122,7 +122,7 @@ export function SessionsList({ initialFilter = "all", title = "Sessions" }: { in
       ) : (
         <>
           <Bento className={s.summary}>
-            <Cell span={4} tone="sage">
+            <Cell span={4}>
               <StatTile label="Sessions" value={rows.length} foot={`${decided} decided`} />
             </Cell>
             <Cell span={8} title="Outcome mix" className={s.mix}>
@@ -166,7 +166,7 @@ export function SessionsList({ initialFilter = "all", title = "Sessions" }: { in
               columns={columns}
               rows={rows}
               rowKey={(r) => r.id}
-              onRowClick={(r) => navigate(`/app/sessions/${r.id}`)}
+              onRowClick={(r) => navigate(`/dashboard/sessions/${r.id}`)}
               empty={<EmptyState icon="doc" title="No sessions yet" body="Verifications appear here as soon as they start." />}
             />
           )}

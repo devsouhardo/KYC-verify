@@ -1,0 +1,95 @@
+/* Product root. Calm and quiet: one claim, one path forward, three steps. No
+   decorative chrome — the journey screens are the product's real showpiece. */
+.page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4xl);
+  padding: var(--space-xl) var(--space-xl) var(--space-2xl);
+  max-width: 1080px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-lg);
+  max-width: 46rem;
+}
+.eyebrow {
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.title {
+  margin: 0;
+  text-wrap: balance;
+}
+.lede {
+  margin: 0;
+  color: var(--body);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  margin-top: var(--space-sm);
+}
+
+.how {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+.howTitle {
+  margin: 0;
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: var(--space-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* White cards on the sage page ground — the same figure/ground relationship the
+   journey and dashboard use, so the three surfaces read as one product. */
+.step {
+  display: grid;
+  gap: var(--space-sm);
+  justify-items: start;
+  padding: var(--space-xl);
+  border-radius: var(--r-xl);
+  background: var(--canvas);
+}
+.stepNum {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--mute);
+}
+.stepTitle {
+  color: var(--ink);
+}
+.stepBody {
+  color: var(--body);
+}
+
+.foot {
+  margin-top: auto;
+  color: var(--mute);
+}
+.foot p {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+}

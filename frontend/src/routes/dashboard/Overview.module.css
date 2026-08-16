@@ -1,0 +1,15 @@
+.period {
+  color: var(--mute);
+  margin: 0 0 var(--space-lg);
+}
+
+.links {
+  display: grid;
+  gap: var(--space-md);
+}
+
+/* Stacked bento blocks need the same rhythm as the grid inside them. */
+.blocks {
+  display: grid;
+  gap: var(--space-xl);
+}

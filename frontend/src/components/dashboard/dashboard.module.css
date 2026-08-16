@@ -102,6 +102,8 @@
   font-size: 0.8125rem;
 }
 .cellForest .tileFoot { color: color-mix(in srgb, var(--on-forest) 78%, transparent); }
+/* The tile label inherits the muted grey, which is unreadable on forest. */
+.cellForest .tileTop { color: color-mix(in srgb, var(--on-forest) 80%, transparent); }
 
 /* ---- Donut (outcome mix) ---- */
 .donutWrap {

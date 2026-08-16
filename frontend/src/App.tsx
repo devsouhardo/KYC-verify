@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { createBrowserRouter, Navigate, RouterProvider, useRouteError } from "react-router-dom";
 import { useIsDesktop } from "./lib/device";
+import { journey } from "./lib/journey";
+
+// Product landing (root)
+import { Landing } from "./routes/marketing/Landing";
 
 // Journey (end-user verification flow)
 import { ResolveSession } from "./routes/journey/ResolveSession";
@@ -18,8 +22,21 @@ import { SessionUnavailable } from "./routes/journey/SessionUnavailable";
 import { UnsupportedBrowser } from "./routes/journey/UnsupportedBrowser";
 
 // Dashboard (ops)
+import { Overview } from "./routes/dashboard/Overview";
 import { ReviewQueue, SessionsList } from "./routes/dashboard/SessionsList";
 import { SessionDetail } from "./routes/dashboard/SessionDetail";
+import { CreateLink } from "./routes/dashboard/CreateLink";
+import { ApiKeys } from "./routes/dashboard/ApiKeys";
+import { Levels } from "./routes/dashboard/Levels";
+import { Webhooks } from "./routes/dashboard/Webhooks";
+
+/** Root is the product landing — unless this tab is carrying a session token,
+    in which case the visitor is an applicant and the journey bootstrap owns the
+    screen. Same rule for any unknown path, so a static host that serves
+    /index.html for everything still resumes a verification. */
+function Root() {
+  return journey.token ? <ResolveSession /> : <Landing />;
+}
 
 /** Camera-dependent steps: on a desktop, redirect to the phone hand-off. */
 function PhoneOnly({ children }: { children: ReactNode }) {
@@ -48,9 +65,9 @@ const router = createBrowserRouter([
     path: "/",
     errorElement: <RouteError />,
     children: [
-      // Every entry point lands on the bootstrap, which reads the session's
-      // real status and routes to the first incomplete step.
-      { index: true, element: <ResolveSession /> },
+      { index: true, element: <Root /> },
+      // The hosted link: always the journey bootstrap, which reads the
+      // session's real status and routes to the first incomplete step.
       { path: "s/:token", element: <ResolveSession /> },
 
       { path: "welcome", element: <Welcome /> },
@@ -67,11 +84,22 @@ const router = createBrowserRouter([
       { path: "unsupported", element: <UnsupportedBrowser /> },
 
       // Dashboard
-      { path: "app", element: <SessionsList /> },
-      { path: "app/review", element: <ReviewQueue /> },
-      { path: "app/sessions/:id", element: <SessionDetail /> },
+      { path: "dashboard", element: <Overview /> },
+      { path: "dashboard/sessions", element: <SessionsList /> },
+      { path: "dashboard/sessions/:id", element: <SessionDetail /> },
+      { path: "dashboard/review", element: <ReviewQueue /> },
+      { path: "dashboard/create", element: <CreateLink /> },
+      { path: "dashboard/keys", element: <ApiKeys /> },
+      { path: "dashboard/levels", element: <Levels /> },
+      { path: "dashboard/webhooks", element: <Webhooks /> },
 
-      // Unknown paths (including a static-host /index.html entry) re-bootstrap.
+      // The dashboard used to live under /app; keep those links working.
+      { path: "app", element: <Navigate to="/dashboard/sessions" replace /> },
+      { path: "app/review", element: <Navigate to="/dashboard/review" replace /> },
+      { path: "app/*", element: <Navigate to="/dashboard" replace /> },
+
+      // Unknown paths (including a static-host /index.html entry) fall back to
+      // the root, which is the landing page or the journey depending on token.
       { path: "*", element: <Navigate to="/" replace /> },
     ],
   },

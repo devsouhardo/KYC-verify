@@ -1,0 +1,68 @@
+.lede {
+  color: var(--body);
+  max-width: 56ch;
+  margin: 0 0 var(--space-xl);
+}
+
+.actions {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+/* Environment and state read as words, never colour alone. */
+.env {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--r-pill);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.envLive {
+  background: var(--positive-pale);
+  color: var(--positive-deep);
+}
+.envTest {
+  background: var(--canvas-soft);
+  color: var(--body);
+}
+
+.active {
+  color: var(--ink);
+}
+.revoked {
+  color: var(--mute);
+  text-decoration: line-through;
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--negative-deep);
+  margin: 0 0 var(--space-lg);
+}
+
+/* The one-time secret: big enough to read, selectable, wraps rather than clips. */
+.secret {
+  display: block;
+  margin: var(--space-lg) 0;
+  padding: var(--space-lg);
+  border-radius: var(--r-md);
+  background: var(--canvas-soft);
+  overflow-wrap: anywhere;
+  user-select: all;
+  font-size: 0.875rem;
+}
+
+.copyInner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.confirmActions {
+  display: flex;
+  gap: var(--space-sm);
+  justify-content: flex-end;
+}
