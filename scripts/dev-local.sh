@@ -16,7 +16,11 @@ up() {
   command -v tmux >/dev/null || { echo "tmux required"; exit 1; }
   tmux has-session -t $S 2>/dev/null && { echo "already up (scripts/dev-local.sh status)"; exit 0; }
   [ -d .venv ] || { python3 -m venv .venv && ./.venv/bin/pip -q install fastapi httpx pydantic pytest uvicorn; }
-  tmux new-session -d -s $S -n gui "cd frontend && python3 -m http.server $GUI_PORT"
+  # The GUI is a Vite app: serve the built bundle, never raw src (a static
+  # server can't run /src/main.tsx). Rebuild each up — it's sub-second.
+  [ -d frontend/node_modules ] || (cd frontend && npm ci)
+  (cd frontend && npm run build >/dev/null)
+  tmux new-session -d -s $S -n gui "cd frontend/dist && python3 -m http.server $GUI_PORT"
   if [ "$mode" = full ]; then
     tmux new-window -t $S -n stack "docker compose up --build"
     api_note="API :$API_PORT (compose, real face + emulators; first build takes minutes)"
@@ -28,7 +32,7 @@ up() {
 up ($mode).
   $api_note
   GUI journey:   http://localhost:$GUI_PORT/index.html?api=http://localhost:$API_PORT&token=<tok>
-  GUI dashboard: http://localhost:$GUI_PORT/dashboard.html?api=http://localhost:$API_PORT&cust=cus_local
+  GUI dashboard: http://localhost:$GUI_PORT/index.html?api=http://localhost:$API_PORT&cust=cus_local (then /dashboard)
   create a session:
     curl -s -X POST http://localhost:$API_PORT/v1/sessions -H 'Authorization: Bearer vk_test_localdevlocaldevlocal000' \\
       -H 'Content-Type: application/json' -d '{"level":"lv_local","reference":"me"}'
