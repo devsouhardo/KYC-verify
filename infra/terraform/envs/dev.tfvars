@@ -1,3 +1,4 @@
-project           = "veritas-dev"
+project           = "veritas-serverless"
 api_min_instances = 0
-verify_origin     = "https://veritas-dev.web.app"
+verify_origin     = "https://veritas-serverless.web.app"
+alert_email       = "mdehaquesiam@gmail.com"

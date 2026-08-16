@@ -176,6 +176,10 @@ resource "google_cloud_run_v2_service" "api" {
         value = google_cloud_run_v2_service.face.uri
       }
       env {
+        name  = "VERIFY_BASE_URL"
+        value = var.verify_origin
+      }
+      env {
         name  = "DOCAI_LOCATION"
         value = var.docai_location
       }
