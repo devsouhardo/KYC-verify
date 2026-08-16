@@ -6,6 +6,7 @@ Identity Platform user. One-time per dashboard user; runs with ADC.
 """
 
 import json
+import os
 import sys
 
 import google.auth
@@ -16,9 +17,10 @@ import httpx
 def main() -> None:
     email, customer_id, role = sys.argv[1], sys.argv[2], sys.argv[3]
     assert role in ("admin", "reviewer", "viewer"), "role must be admin|reviewer|viewer"
-    creds, project = google.auth.default(scopes=["https://www.googleapis.com/auth/identitytoolkit"])
+    creds, project = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    project = os.environ.get("GOOGLE_CLOUD_PROJECT", project)
     creds.refresh(google.auth.transport.requests.Request())
-    headers = {"Authorization": f"Bearer {creds.token}"}
+    headers = {"Authorization": f"Bearer {creds.token}", "x-goog-user-project": project}
     base = "https://identitytoolkit.googleapis.com/v1"
 
     r = httpx.post(f"{base}/projects/{project}/accounts:lookup", headers=headers, json={"email": [email]})
