@@ -147,7 +147,7 @@
       <tr><td>6-7</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT doc-back.jpg</code></td><td>S4 capture, parallel with 5 still in flight</td><td>~350 KB</td></tr>
       <tr><td>8</td><td>Browser → API</td><td><code>POST /j/extract</code></td><td>Both PUTs confirmed; server runs rectify + ladder</td><td>&lt; 1 KB</td></tr>
       <tr><td>9</td><td>API → Document AI</td><td><code>process_document</code> ×1-2 pages</td><td>Inside 8 (tier 1; tiers 2-3 conditional)</td><td>server-side</td></tr>
-      <tr><td>10</td><td>Browser ↔ Firestore</td><td>session state listener</td><td>Opened at S1, drives the S5 skeleton and every status flip through S9</td><td>streaming</td></tr>
+      <tr><td>10</td><td>Browser → API</td><td><code>GET /j/session</code> polling</td><td>Journey status source (applicants are unauthenticated, so Firestore listeners are dashboard-only); drives the S5 skeleton and status flips</td><td>&lt; 2 KB/poll</td></tr>
       <tr><td>11</td><td>Browser → API</td><td><code>POST /j/portrait</code></td><td>Extraction result rendered (S5); fires the embed-A prefetch</td><td>&lt; 1 KB</td></tr>
       <tr><td>12</td><td>API → face service</td><td>portrait crop + embed (OIDC, internal)</td><td>Inside 11, hidden under confirm dwell</td><td>server-side</td></tr>
       <tr><td>13</td><td>Browser → API</td><td><code>POST /j/confirm</code></td><td>Applicant confirms (possibly edited) fields</td><td>&lt; 2 KB</td></tr>

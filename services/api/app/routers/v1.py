@@ -34,8 +34,21 @@ def create_session(body: CreateSession, key=Depends(require_key)):
     level = store().get("levels", body.level)
     if not level or level.get("customer_id") not in (key["customer_id"], None):
         raise HTTPException(400, {"error": {"code": "invalid_level", "message": "Level missing or not yours."}})
-    if body.redirect_url and not body.redirect_url.startswith("https://"):
-        raise HTTPException(400, {"error": {"code": "redirect_domain_not_allowed", "message": "redirect_url must be https and on your allowlist."}})
+    if body.redirect_url:
+        customer = store().get("customers", key["customer_id"]) or {}
+        allowed = customer.get("redirect_domains", [])
+        host = body.redirect_url.split("//", 1)[-1].split("/", 1)[0].split(":")[0]
+        domain_ok = any(host == d or host.endswith("." + d) for d in allowed)
+        if not body.redirect_url.startswith("https://") or not domain_ok:
+            raise HTTPException(400, {"error": {"code": "redirect_domain_not_allowed", "message": "redirect_url must be https and its domain pre-registered in your dashboard allowlist."}})
+
+    # Per-customer monthly cap (hardening: a leaked key cannot run unbounded spend).
+    customer = store().get("customers", key["customer_id"]) or {}
+    cap = customer.get("monthly_cap")
+    if cap:
+        usage = store().get("usage", f"{key['customer_id']}_{time.strftime('%Y%m')}") or {}
+        if usage.get("sessions_created", 0) >= cap:
+            raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "Monthly verification cap reached; raise it in the dashboard."}})
 
     if body.cancel_existing and body.reference:
         for s in store().list_sessions(key["customer_id"], None, 100):
@@ -76,6 +89,8 @@ def _own_session(session_id: str, key: dict) -> dict:
     doc = store().get("sessions", session_id)
     if not doc or doc["customer_id"] != key["customer_id"]:
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such session."}})
+    if doc.get("live", True) != key["live"]:
+        raise HTTPException(403, {"error": {"code": "forbidden_environment", "message": "This session belongs to the other environment (test vs live)."}})
     return doc
 
 
@@ -108,8 +123,11 @@ def get_result(session_id: str, key=Depends(require_key)):
 
 
 @router.get("/sessions")
-def list_sessions(status: str | None = None, limit: int = 50, key=Depends(require_key)):
+def list_sessions(status: str | None = None, created_after: str | None = None, limit: int = 50, key=Depends(require_key)):
     rows = store().list_sessions(key["customer_id"], status, min(limit, 100))
+    rows = [s for s in rows if s.get("live", True) == key["live"]]
+    if created_after:
+        rows = [s for s in rows if s["created_at"] > created_after]
     return {"data": [{k: s[k] for k in ("id", "status", "reference", "level", "created_at")} for s in rows], "next_cursor": None}
 
 
@@ -125,23 +143,10 @@ def cancel(session_id: str, key=Depends(require_key)):
 @router.delete("/sessions/{session_id}/data", status_code=202)
 def erase_session_data(session_id: str, key=Depends(require_key)):
     """Erasure with tombstone (data-protection doc): PII gone, audit intact."""
-    doc = _own_session(session_id, key)
-    deleted = objects().delete_prefix(settings().uploads_bucket, f"{session_id}/") if hasattr(objects(), "delete_prefix") else 0
-    deleted += objects().delete_prefix(settings().evidence_bucket, f"{session_id}/")
+    from app.erasure import erase_session
 
-    def tombstone(d: dict) -> dict:
-        return {
-            "id": d["id"], "customer_id": d["customer_id"], "reference": d["reference"],
-            "level": d["level"], "status": d["status"], "created_at": d["created_at"],
-            "expires_at_epoch": d["expires_at_epoch"], "live": d.get("live", True),
-            "attempts": {}, "redirect_url": "", "locale": d["locale"],
-            "decision": {"outcome": d.get("decision", {}).get("outcome")},
-            "erased": True,
-        }
-
-    store().update_session(session_id, tombstone)
-    store().append_event(session_id, {"type": "erasure", "objects_deleted": deleted, "actor": "api_key"})
-    emit(key["customer_id"], "verification.data_deleted", {"session_id": session_id, "reference": doc["reference"]})
+    _own_session(session_id, key)
+    erase_session(session_id, actor="api_key")
     return {"id": session_id, "erased": True}
 
 
@@ -226,6 +231,20 @@ def list_events(limit: int = 50, key=Depends(require_key)):
     ]
     rows.sort(key=lambda e: e["created_at"], reverse=True)
     return {"data": rows[: min(limit, 100)], "next_cursor": None}
+
+
+@router.post("/events/{event_id}/redeliver")
+def redeliver_event(event_id: str, key=Depends(require_key)):
+    """Replay a stored event through the delivery path (webhooks doc: DLQ
+    recovery). Same signature scheme, fresh timestamp."""
+    from app.webhooks import deliver
+
+    rec = store().get("events", event_id)
+    if not rec or rec["customer_id"] != key["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such event."}})
+    event = {k: v for k, v in rec.items() if k != "customer_id"}
+    delivered = deliver(key["customer_id"], event)
+    return {"id": event_id, "redelivered": delivered}
 
 
 @router.get("/files/{file_id}")

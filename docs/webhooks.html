@@ -131,7 +131,7 @@ def verify(raw_body: bytes, header: str, secret: str) -> bool:
       <tr><th>Property</th><th>Behavior</th></tr>
       <tr><td>Success criterion</td><td>Any 2xx within 10 s. Everything else (timeouts, 3xx, 4xx, 5xx) schedules a retry.</td></tr>
       <tr><td>Retry schedule</td><td>1 min → 5 min → 30 min → 2 h → 8 h → 24 h → 24 h (7 attempts over ~2.5 days), exponential with jitter, via Cloud Tasks.</td></tr>
-      <tr><td>Dead-letter</td><td>After the last attempt the event parks in the DLQ, an alert fires on our side, and the delivery shows as failed in your dashboard with a replay button.</td></tr>
+      <tr><td>Dead-letter</td><td>After the last attempt the event parks in the DLQ, an alert fires on our side, and the delivery shows as failed in your dashboard, and any stored event can be replayed with <code>POST /v1/events/{id}/redeliver</code>.</td></tr>
       <tr><td>Ordering</td><td><b>Not guaranteed.</b> Use <code>created_at</code> and the session status; a <code>review.resolved</code> can arrive before a delayed <code>review.opened</code> retry.</td></tr>
       <tr><td>Duplicates</td><td>At-least-once delivery: retried events can double-deliver. Deduplicate on <code>ev_</code> id — process each id exactly once.</td></tr>
       <tr><td>Recovery</td><td>Missed a window entirely? Page <code>GET /v1/events?cursor=…</code> from your last processed id — the log is the source of truth, webhooks are just the push.</td></tr>

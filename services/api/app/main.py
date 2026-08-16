@@ -1,18 +1,33 @@
 """veritas-api: sessions, journey, developer API, decisions, webhooks.
 Docs routes are disabled outside local mode (hardening checklist)."""
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import HTTPException
+from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.middleware import ApiGuards
 from app.routers import dashboard, internal, journey, v1
 
 docs_kwargs = {} if settings().local else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title="veritas-api", **docs_kwargs)
+app.add_middleware(ApiGuards)
 
 app.include_router(v1.router)
 app.include_router(journey.router)
 app.include_router(dashboard.router)
 app.include_router(internal.router)
+
+DOCS_URL = "https://pp.tuiber.com/veritas-api"
+
+
+@app.exception_handler(HTTPException)
+async def error_shape(request: Request, exc: HTTPException):
+    """Every error body carries the documented {error: {code, message, doc_url}}."""
+    detail = exc.detail if isinstance(exc.detail, dict) else {"error": {"code": "error", "message": str(exc.detail)}}
+    if "error" in detail and "doc_url" not in detail["error"]:
+        detail["error"]["doc_url"] = DOCS_URL
+    return JSONResponse(detail, status_code=exc.status_code, headers=exc.headers or {})
 
 
 @app.get("/health")

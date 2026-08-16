@@ -52,6 +52,31 @@ def _largest_face(faces):
     return max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
 
 
+PORTRAIT_MIN_PX = 112  # spec face chain: reject smaller portrait crops
+
+
+def _detect_with_fallback(image_rgb: np.ndarray):
+    """RetinaFace first; on zero detections, Haar locates a candidate region
+    and RetinaFace re-runs on the zoomed crop (the doc-portrait fallback —
+    small laminated portraits often detect once magnified)."""
+    faces = _adapter.detect_faces(image_rgb)
+    if faces:
+        return _largest_face(faces), image_rgb
+    import cv2
+
+    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
+    boxes = cascade.detectMultiScale(gray, 1.1, 4, minSize=(40, 40))
+    if len(boxes) == 0:
+        return None, image_rgb
+    x, y, w, h = max(boxes, key=lambda b: b[2] * b[3])
+    m = int(0.4 * max(w, h))  # margin so alignment landmarks fit
+    crop = image_rgb[max(0, y - m):y + h + m, max(0, x - m):x + w + m]
+    zoomed = cv2.resize(crop, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC) if max(crop.shape[:2]) < 300 else crop
+    faces = _adapter.detect_faces(zoomed)
+    return (_largest_face(faces), zoomed) if faces else (None, image_rgb)
+
+
 def _adaface_active() -> bool:
     from app import adaface
 
@@ -184,12 +209,13 @@ class PortraitBody(BaseModel):
 def portrait(body: PortraitBody):
     try:
         image = _doc_image(body.session_id)
-        faces = _adapter.detect_faces(image)
+        face, image = _detect_with_fallback(image)
     except FaceModelUnavailable as exc:
         raise HTTPException(503, {"error": {"code": "face_model_unavailable", "message": str(exc)}})
-    face = _largest_face(faces)
     if face is None:
         return {"found": False}
+    if min(face.crop_rgb.shape[:2]) < PORTRAIT_MIN_PX:
+        return {"found": False, "reason": "portrait_too_small"}
     name = "adaface" if _adaface_active() else "arcface"
     with _cache_lock:
         _embed_cache[body.session_id] = (name, _embedding(image, face))
@@ -219,27 +245,30 @@ def liveness_match(body: LivenessMatchBody):
         embed_a = cached[1] if cached and cached[0] == active else None
         if embed_a is None:  # miss or embedder changed: recompute doc side
             doc = _doc_image(body.session_id)
-            face = _largest_face(_adapter.detect_faces(doc))
+            face, doc = _detect_with_fallback(doc)
             if face is None:
                 raise HTTPException(422, {"error": {"code": "no_face_on_document"}})
             embed_a = _embedding(doc, face)
 
-        best_match, best_liveness = 0.0, 0.0
+        # Security ordering (spec): score liveness first; only frames that pass
+        # the PAD review floor are eligible to contribute a match score. A
+        # spoofed frame can therefore never supply the winning similarity.
+        scored: list[tuple[float, float]] = []
         for n in range(body.frame_count):
             try:
                 frame = _load_image(settings().uploads_bucket, f"{body.session_id}/selfie-{n:03d}.jpg")
             except Exception:
                 continue  # missing frames tolerated; >=1 required below
-            faces = _adapter.detect_faces(frame)
-            face = _largest_face(faces)
+            face = _largest_face(_adapter.detect_faces(frame))
             if face is None:
                 continue
             liveness = _pad_score(frame, face)
-            match = cosine_similarity(embed_a, _embedding(frame, face))
-            best_liveness = max(best_liveness, liveness)
-            best_match = max(best_match, match)
-        if best_liveness == 0.0:
+            match = cosine_similarity(embed_a, _embedding(frame, face)) if liveness >= settings().liveness_review_threshold else 0.0
+            scored.append((liveness, match))
+        if not scored:
             raise HTTPException(422, {"error": {"code": "no_usable_frames"}})
+        best_liveness = max(l for l, _ in scored)
+        best_match = max(m for _, m in scored)
         return {"liveness": round(best_liveness, 4), "match": round(best_match, 4), "liveness_mode": "passive"}
     except FaceModelUnavailable as exc:
         raise HTTPException(503, {"error": {"code": "face_model_unavailable", "message": str(exc)}})

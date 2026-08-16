@@ -4,7 +4,7 @@ extraction ladder, portrait prefetch, liveness + match, decision, webhook."""
 
 import time
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app import state
@@ -58,11 +58,26 @@ def bootstrap(token: str):
 
 
 @router.post("/consent")
-def consent(body: TokenBody):
+def consent(body: TokenBody, request: Request):
     doc = _session(body.token)
-    store().append_event(doc["id"], {"type": "consent", "text_version": "v1"})
+    ip = request.client.host if request.client else ""
+    store().append_event(doc["id"], {"type": "consent", "text_version": "v1", "ip": ip})
     doc = state.transition(store(), doc["id"], state.DOC_CAPTURED, expect=state.CREATED)
     emit(doc["customer_id"], "verification.started", _thin(doc))
+    return {"status": doc["status"]}
+
+
+@router.post("/abandon")
+def abandon(body: TokenBody):
+    """Consent declined (from S1) or explicit exit later in the flow. Either
+    way the customer learns via verification.abandoned; nothing more is
+    collected."""
+    doc = _session(body.token)
+    if doc["status"] in state.TERMINAL:
+        return {"status": doc["status"]}
+    to = state.ABANDONED_CONSENT if doc["status"] == state.CREATED else state.CANCELED
+    doc = state.transition(store(), doc["id"], to)
+    emit(doc["customer_id"], "verification.abandoned", _thin(doc))
     return {"status": doc["status"]}
 
 
@@ -108,6 +123,10 @@ def extract(body: TokenBody):
         # detection otherwise (the docaligner fallback).
         face_client().rectify(doc["id"], doc.get("corners", {}))
         images = _load_doc_images(doc["id"])
+        # Magic-byte validation (hardening ph2): the signed PUT pins the
+        # content-type header, but only the bytes themselves prove JPEG.
+        if any(not img.startswith(b"\xff\xd8\xff") for img in images):
+            raise ExtractionFailed("not a JPEG")
         result = extractor().extract(doc.get("doc_type", "bd_nid_smart"), images)
         if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
             raise ExtractionFailed("all tiers below gate")
@@ -121,6 +140,7 @@ def extract(body: TokenBody):
         return _extract_failed(doc, attempts, "unreadable")
 
     store().update_session(doc["id"], lambda d: {**d, "extraction": result})
+    store().bump_usage(doc["customer_id"], f"extraction_{result['path']}")  # tier-rate metric
     doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.EXTRACTING)
     return {"status": doc["status"], "fields": result["fields"]}
 

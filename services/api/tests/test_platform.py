@@ -158,3 +158,76 @@ def test_active_liveness_challenge_loop(key):
     # Fresh burst after the challenge decides normally; no second challenge possible.
     second = client.post("/j/face", json={"token": token}).json()
     assert second["status"] == "approved"
+
+
+def test_idempotency_key_replay_and_conflict(key):
+    h = {**auth(key), "Idempotency-Key": "idem-abc-1"}
+    body = {"level": "lv_p", "reference": "idem-user"}
+    first = client.post("/v1/sessions", json=body, headers=h)
+    second = client.post("/v1/sessions", json=body, headers=h)
+    assert first.json()["id"] == second.json()["id"]  # replayed, not duplicated
+    conflict = client.post("/v1/sessions", json={**body, "reference": "other"}, headers=h)
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "idempotency_conflict"
+
+
+def test_rate_limit_headers_present(key):
+    r = client.get("/v1/sessions", headers=auth(key))
+    assert "ratelimit-remaining" in {k.lower() for k in r.headers}
+
+
+def test_error_bodies_carry_doc_url(key):
+    r = client.get("/v1/sessions/vs_nonexistent00", headers=auth(key))
+    assert r.json()["error"]["doc_url"].startswith("https://pp.tuiber.com")
+
+
+def test_environment_isolation(key):
+    r = client.post("/v1/sessions", json={"level": "lv_p", "reference": "env-user"}, headers=auth(key))
+    sid = r.json()["id"]
+    live_key = mint_key("cus_p", live=True)  # same customer, live env
+    r = client.get(f"/v1/sessions/{sid}", headers=auth(live_key))
+    assert r.status_code == 403
+    assert r.json()["error"]["code"] == "forbidden_environment"
+
+
+def test_redirect_allowlist(key):
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90, "redirect_domains": ["acme.example"]})
+    ok = client.post("/v1/sessions", json={"level": "lv_p", "redirect_url": "https://app.acme.example/done"}, headers=auth(key))
+    assert ok.status_code == 201
+    bad = client.post("/v1/sessions", json={"level": "lv_p", "redirect_url": "https://evil.example/x"}, headers=auth(key))
+    assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "redirect_domain_not_allowed"
+
+
+def test_monthly_cap_blocks(key):
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90, "monthly_cap": 1})
+    import time as _t
+    usage_key = f"cus_p_{_t.strftime('%Y%m')}"
+    usage = store().get("usage", usage_key) or {}
+    usage["sessions_created"] = 999
+    store().put("usage", usage_key, usage)
+    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
+    assert r.status_code == 429
+    assert r.json()["error"]["code"] == "usage_cap_exceeded"
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})  # reset for other tests
+
+
+def test_abandon_fires_webhook(key):
+    r = client.post("/v1/sessions", json={"level": "lv_p", "reference": "quitter"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    out = client.post("/j/abandon", json={"token": token}).json()
+    assert out["status"] == "abandoned_consent"
+    outbox = store()._data.get("outbox", {})
+    assert any("verification.abandoned" in o["body"] for o in outbox.values())
+
+
+def test_event_filter_and_redeliver(key):
+    store().put("webhookConfig", "cus_p", {"url": "https://acme.example/h", "secret": "s", "events": ["verification.completed"]})
+    from app.webhooks import emit
+    ev = emit("cus_p", "verification.started", {"session_id": "vs_x"})
+    assert store().get("outbox", ev["id"]) is None          # filtered out
+    ev2 = emit("cus_p", "verification.completed", {"session_id": "vs_x"})
+    assert store().get("outbox", ev2["id"]) is not None     # wanted
+    r = client.post(f"/v1/events/{ev2['id']}/redeliver", headers=auth(key))
+    assert r.json()["redelivered"] is True
+    store().put("webhookConfig", "cus_p", {"url": "https://acme.example/h", "secret": "whsec_p"})

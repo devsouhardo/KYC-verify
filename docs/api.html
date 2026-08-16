@@ -137,9 +137,9 @@
   },
   "face": { "match_score": 0.87, "liveness_score": 0.96, "liveness_mode": "passive" },
   "checks": { "mrz_checksum": "pass", "cross_zone": "pass", "doc_expiry": "pass", "age_over_18": "pass" },
-  "evidence": {                        // short-lived signed URLs, re-fetch for fresh ones
-    "doc_front": "https://storage.googleapis.com/…sig…",
-    "doc_back": "https://…", "portrait": "https://…", "selfie": "https://…"
+  "evidence": {                        // short-lived signed URLs + stable file ids
+    "doc_front": { "url": "https://storage.googleapis.com/…sig…", "file_id": "fl_9a…" },
+    "selfie":    { "url": "https://…", "file_id": "fl_4c…" }
   },
   "reference": "user-8812",
   "completed_at": "2026-08-15T14:03:41Z"
@@ -204,7 +204,7 @@
       <tr><td>review</td><td>Lands in review; resolve it from the sandbox dashboard to receive <code>review.opened</code> then <code>review.resolved</code></td></tr>
       <tr><td>expire</td><td>Session expires after 60 s regardless of <code>expires_in</code>; webhook <code>verification.expired</code></td></tr>
       <tr><td>wrongdoc</td><td>Extraction fails as <code>wrong_document</code>; journey shows the recapture path</td></tr>
-      <tr><td>slow</td><td>Decision delayed 30 s: exercises your pending-state UI</td></tr>
+      <tr><td>slow</td><td>Decision delayed (~5 s sandbox): exercises your pending-state UI</td></tr>
     </table>
     </div>
     <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly.</p>

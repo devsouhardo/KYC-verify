@@ -178,7 +178,7 @@
       <tr><td>Cloud Tasks</td><td>in-process webhook loop</td>
         <td>Webhook delivery queue: HMAC-signed POST to the customer, exponential backoff, dead-letter after N attempts. Survives deploys and crashes.</td></tr>
       <tr><td>Cloud Scheduler</td><td>cron on VPS</td>
-        <td>Session expiry sweep, retention cleanup, daily usage rollups. Hits internal Cloud Run endpoints with OIDC auth.</td></tr>
+        <td>Session expiry sweep, retention cleanup, nightly sandbox purge. Usage counters increment live at decision time, so no rollup job exists. Hits internal Cloud Run endpoints with OIDC auth.</td></tr>
       <tr><td>Secret Manager</td><td>.env on disk</td>
         <td>API-key pepper, webhook signing secrets, third-party keys. Mounted into Cloud Run as env vars or volumes.</td></tr>
       <tr><td>Artifact Registry</td><td>Dokploy image store</td>

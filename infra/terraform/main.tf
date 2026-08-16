@@ -111,8 +111,26 @@ resource "google_document_ai_processor" "ocr" {
   type         = "OCR_PROCESSOR"
 }
 
-# Identity processors (passport / DL parsers) are created here too once the
-# processor types are enabled on the project; ids flow into the api env.
+# Identity processors need one-time type enablement in the console; flip the
+# var after that and their ids flow into the api env via outputs.
+variable "enable_identity_processors" {
+  type    = bool
+  default = false
+}
+
+resource "google_document_ai_processor" "passport" {
+  count        = var.enable_identity_processors ? 1 : 0
+  location     = var.docai_location
+  display_name = "veritas-passport"
+  type         = "US_PASSPORT_PROCESSOR"
+}
+
+resource "google_document_ai_processor" "dl" {
+  count        = var.enable_identity_processors ? 1 : 0
+  location     = var.docai_location
+  display_name = "veritas-dl"
+  type         = "US_DRIVER_LICENSE_PROCESSOR"
+}
 
 # ---------- Artifact Registry ----------
 resource "google_artifact_registry_repository" "images" {
@@ -250,6 +268,30 @@ resource "google_cloud_scheduler_job" "expire" {
   schedule = "*/15 * * * *"
   http_target {
     uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/expire"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+resource "google_cloud_scheduler_job" "retention" {
+  name     = "veritas-retention-sweep"
+  schedule = "0 3 * * *"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/retention"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+resource "google_cloud_scheduler_job" "purge_sandbox" {
+  name     = "veritas-purge-sandbox"
+  schedule = "30 3 * * *"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/purge-sandbox"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email

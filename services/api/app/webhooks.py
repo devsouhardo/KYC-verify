@@ -27,6 +27,8 @@ def verify(secret: str, header: str, body: bytes, *, window_s: int = 300) -> boo
 
 
 def emit(customer_id: str, event_type: str, data: dict) -> dict:
+    """Store the event (always — the log is the source of truth), then deliver
+    if the customer's config wants this type."""
     event = {
         "id": new_id("ev"),
         "type": event_type,
@@ -34,16 +36,26 @@ def emit(customer_id: str, event_type: str, data: dict) -> dict:
         "data": data,
     }
     store().put("events", event["id"], {"customer_id": customer_id, **event})
+    deliver(customer_id, event)
+    return event
 
+
+def deliver(customer_id: str, event: dict) -> bool:
+    """Push one event at the customer's endpoint (used by emit and by
+    /v1/events/{id}/redeliver). Honors the config's events filter; test.ping
+    always delivers so the test endpoint works regardless of filters."""
     config = store().get("webhookConfig", customer_id)
     if not config or not config.get("url"):
-        return event
+        return False
+    wanted = config.get("events") or []
+    if wanted and event["type"] not in wanted and event["type"] != "test.ping":
+        return False
     body = json.dumps(event).encode()
     header = sign(config["secret"], int(time.time()), body)
 
     if settings().local or not settings().webhook_queue:
         store().put("outbox", event["id"], {"url": config["url"], "signature": header, "body": body.decode()})
-        return event
+        return True
 
     from google.cloud import tasks_v2  # lazy
 
@@ -59,4 +71,4 @@ def emit(customer_id: str, event_type: str, data: dict) -> dict:
             }
         },
     )
-    return event
+    return True

@@ -47,6 +47,21 @@ def expire_stale(authorization: str = Header(default="")):
     return {"expired": expired}
 
 
+@router.post("/purge-sandbox")
+def purge_sandbox(authorization: str = Header(default="")):
+    """Nightly: sandbox (test-key) sessions are purged after 24 h (API doc)."""
+    from app.erasure import erase_session
+
+    _require_scheduler(authorization)
+    purged = 0
+    data = getattr(store(), "_data", {}).get("sessions", {})
+    for sid, doc in list(data.items()):
+        if not doc.get("live", True) and not doc.get("erased") and time.time() - doc["expires_at_epoch"] > 0:
+            erase_session(sid, actor="sandbox_purge", notify=False)
+            purged += 1
+    return {"purged": purged}
+
+
 @router.post("/retention")
 def retention_sweep(authorization: str = Header(default="")):
     """Delete evidence past each customer's retentionDays (data-protection

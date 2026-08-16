@@ -1,0 +1,34 @@
+# Prod promote (manually-approved trigger): deploy with no traffic, then shift
+# 10 -> 50 -> 100 with health checks between steps (spec: CI/CD). Rollback is
+# retargeting the previous revision, instant.
+steps:
+  - id: apply-no-traffic
+    name: hashicorp/terraform:1.9
+    entrypoint: sh
+    args:
+      - -c
+      - |
+        cd infra/terraform && terraform init -backend-config="bucket=$PROJECT_ID-tfstate" \
+        && terraform apply -auto-approve -var-file=envs/prod.tfvars \
+             -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
+
+  - id: shift-traffic
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        for pct in 10 50 100; do
+          gcloud run services update-traffic veritas-api --region=$_REGION --to-latest=$$pct --quiet
+          gcloud run services update-traffic veritas-face --region=$_REGION --to-latest=$$pct --quiet
+          sleep 120
+          URL=$(gcloud run services describe veritas-api --region=$_REGION --format='value(status.url)')
+          curl -sf "$$URL/health" >/dev/null || { echo "health failed at $$pct%"; exit 1; }
+        done
+
+substitutions:
+  _REGION: asia-southeast1
+
+options:
+  logging: CLOUD_LOGGING_ONLY

@@ -91,6 +91,23 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
     return {"id": session_id, "status": doc["status"]}
 
 
+@router.post("/offboard")
+def offboard(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Account offboarding (data-protection doc): bulk-erase every session's
+    PII for this customer, tombstones retained. Admin only, irreversible."""
+    from app.erasure import erase_session
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    erased = sum(
+        1 for s in store().list_by_customer("sessions", user["customer_id"])
+        if erase_session(s["id"], actor=f"offboard:{user['customer_id']}", notify=False)
+    )
+    store().append_event("offboard", {"type": "offboard", "customer_id": user["customer_id"], "sessions": erased})
+    return {"erased_sessions": erased}
+
+
 @router.get("/insights")
 def insights(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     user = _dashboard_auth(authorization, x_dev_customer)

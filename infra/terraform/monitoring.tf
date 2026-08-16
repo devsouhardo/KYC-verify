@@ -59,6 +59,29 @@ resource "google_monitoring_alert_policy" "journey_latency" {
   }
 }
 
+resource "google_monitoring_alert_policy" "docai_failures" {
+  display_name          = "docai-failures: Document AI error rate (10m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "non-OK Document AI responses"
+    condition_threshold {
+      filter          = "resource.type = \"consumed_api\" AND resource.labels.service = \"documentai.googleapis.com\" AND metric.type = \"serviceruntime.googleapis.com/api/request_count\" AND metric.labels.response_code_class != \"2xx\""
+      aggregations {
+        alignment_period   = "600s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 20
+      duration        = "600s"
+    }
+  }
+}
+
+# fallback-spike (tier-rate) alerting reads the usage counters in Firestore;
+# it ships with the dashboard insights rather than as an infra metric.
+# Budget alerts: billing-account level, created once by hand (see deploy.sh).
+
 resource "google_monitoring_alert_policy" "webhook_dlq" {
   display_name          = "webhook-dlq: task attempts exhausted"
   combiner              = "OR"
