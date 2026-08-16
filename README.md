@@ -12,8 +12,26 @@ VERITAS_LOCAL=1 ../../.venv/bin/uvicorn app.main:app --reload                   
 
 `VERITAS_LOCAL=1` swaps Firestore/GCS/Tasks/face-service for in-memory fakes and
 stub scores; the full journey (session → consent → uploads → extract → confirm →
-face → decision → webhook outbox) runs end to end locally. Cloud deploys go
-through `cloudbuild.yaml` → Terraform in `infra/terraform`. Replaces the VPS deployment (Dokploy, Traefik, Supabase, R2, cloudflared) with scale-to-zero GCP services, Google OCR for text extraction, and the existing InsightFace pipeline for ID-portrait vs live-camera match with liveness.
+face → decision → webhook outbox) runs end to end locally, seeded with test key
+`vk_test_localdevlocaldevlocal000`.
+
+## Deploy
+
+```bash
+gcloud auth login && gcloud auth application-default login
+PROJECT=veritas-dev ./scripts/deploy.sh          # bootstrap + build + terraform + smoke
+PROJECT=veritas-prod ENV=prod ./scripts/deploy.sh
+```
+
+CI (`cloudbuild.yaml`) runs the same pipeline on push once the Cloud Build
+trigger is connected to the repo. Runtime is Cloud Run only — no Kubernetes,
+no VMs (see the architecture spec's scalability section).
+
+Note on PAD weights: the passive-liveness adapter (MiniFASNet ONNX) activates
+when `PASSIVE_PAD_MODEL_PATH` points at baked weights; until then detection
+confidence stands in and borderline scores route through the randomized active
+challenge. AdaFace likewise activates via `FACE_EMBEDDER=adaface` +
+`ADAFACE_ONNX_PATH` once licensed weights ship in the image. Replaces the VPS deployment (Dokploy, Traefik, Supabase, R2, cloudflared) with scale-to-zero GCP services, Google OCR for text extraction, and the existing InsightFace pipeline for ID-portrait vs live-camera match with liveness.
 
 ## Docs
 

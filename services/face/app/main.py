@@ -70,33 +70,104 @@ def _embedding(image_rgb: np.ndarray, face) -> np.ndarray:
 
 class RectifyBody(BaseModel):
     session_id: str
-    corners: dict  # {"doc-front": [[x,y]x4], "doc-back": ...} from auto-capture
+    corners: dict = {}  # {"doc-front": [[x,y]x4], ...}; empty = detect server-side
+
+
+def _order_quad(quad: np.ndarray) -> np.ndarray:
+    """Order arbitrary 4 points as tl, tr, br, bl — browser quads and detected
+    contours arrive in any winding."""
+    s = quad.sum(axis=1)
+    d = np.diff(quad, axis=1).ravel()
+    return np.array(
+        [quad[np.argmin(s)], quad[np.argmin(d)], quad[np.argmax(s)], quad[np.argmax(d)]],
+        dtype=np.float32,
+    )
+
+
+def _detect_document_quad(image_rgb: np.ndarray) -> np.ndarray | None:
+    """Classical corner detection: the docaligner-fallback for uploads without
+    a capture-time quad (spec: where docaligner went). Largest 4-point contour
+    covering enough of the frame, else None."""
+    import cv2
+
+    gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
+    blur = cv2.GaussianBlur(gray, (5, 5), 0)
+    edges = cv2.Canny(blur, 50, 150)
+    edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=2)
+    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    area_min = 0.25 * image_rgb.shape[0] * image_rgb.shape[1]
+    best = None
+    for c in sorted(contours, key=cv2.contourArea, reverse=True)[:5]:
+        if cv2.contourArea(c) < area_min:
+            break
+        approx = cv2.approxPolyDP(c, 0.02 * cv2.arcLength(c, True), True)
+        if len(approx) == 4:
+            best = approx.reshape(4, 2).astype(np.float32)
+            break
+    return best
+
+
+def _warp(image_rgb: np.ndarray, quad) -> np.ndarray | None:
+    import cv2
+
+    src = _order_quad(np.array(quad, dtype=np.float32))
+    w = int(max(np.linalg.norm(src[1] - src[0]), np.linalg.norm(src[2] - src[3])))
+    h = int(max(np.linalg.norm(src[3] - src[0]), np.linalg.norm(src[2] - src[1])))
+    if w < 100 or h < 100:
+        return None  # degenerate quad: raw image is the safer input
+    dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
+    return cv2.warpPerspective(image_rgb, cv2.getPerspectiveTransform(src, dst), (w, h))
+
+
+def _rectify_side(session_id: str, side: str, quad) -> bool:
+    import cv2
+
+    image = _load_image(settings().uploads_bucket, f"{session_id}/{side}.jpg")
+    if quad is None or len(quad) != 4:
+        quad = _detect_document_quad(image)
+        if quad is None:
+            return False
+    warped = _warp(image, quad)
+    if warped is None:
+        return False
+    ok, jpeg = cv2.imencode(".jpg", cv2.cvtColor(warped, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
+    if ok:
+        _write_object(settings().evidence_bucket, f"{session_id}/{side}-rect.jpg", jpeg.tobytes())
+        return True
+    return False
 
 
 @app.post("/rectify")
 def rectify(body: RectifyBody):
-    """Homography-warp each doc side flat using the browser's corner quad
-    (spec: where docaligner went). Writes <side>-rect.jpg to evidence; the
-    API's extraction ladder prefers the rectified object."""
-    import cv2
-
+    """Perspective-crop each doc side flat: browser corner quad when supplied,
+    server-side corner detection otherwise. Writes <side>-rect.jpg to evidence;
+    extraction and the portrait crop both prefer the rectified object."""
     done = {}
-    for side, quad in body.corners.items():
-        if side not in ("doc-front", "doc-back") or not quad or len(quad) != 4:
-            continue
-        image = _load_image(settings().uploads_bucket, f"{body.session_id}/{side}.jpg")
-        src = np.array(quad, dtype=np.float32)
-        w = int(max(np.linalg.norm(src[1] - src[0]), np.linalg.norm(src[2] - src[3])))
-        h = int(max(np.linalg.norm(src[3] - src[0]), np.linalg.norm(src[2] - src[1])))
-        if w < 100 or h < 100:
-            continue  # degenerate quad: fall back to the raw image downstream
-        dst = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
-        warped = cv2.warpPerspective(image, cv2.getPerspectiveTransform(src, dst), (w, h))
-        ok, jpeg = cv2.imencode(".jpg", cv2.cvtColor(warped, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 92])
-        if ok:
-            _write_object(settings().evidence_bucket, f"{body.session_id}/{side}-rect.jpg", jpeg.tobytes())
-            done[side] = True
+    for side in ("doc-front", "doc-back"):
+        try:
+            if _rectify_side(body.session_id, side, body.corners.get(side)):
+                done[side] = True
+        except Exception:
+            continue  # side not uploaded or unreadable: downstream uses raw
     return {"rectified": done}
+
+
+def _doc_image(session_id: str) -> np.ndarray:
+    """The portrait's input: rectified front if present (rectifying on demand
+    when possible), raw front otherwise. Matching against a flat, perspective-
+    corrected portrait is the whole point of the aligner."""
+    from google.cloud import storage
+
+    client = storage.Client(project=settings().project or None)
+    rect = client.bucket(settings().evidence_bucket).blob(f"{session_id}/doc-front-rect.jpg")
+    if not rect.exists():
+        try:
+            _rectify_side(session_id, "doc-front", None)
+        except Exception:
+            pass
+    if rect.exists():
+        return _load_image(settings().evidence_bucket, f"{session_id}/doc-front-rect.jpg")
+    return _load_image(settings().uploads_bucket, f"{session_id}/doc-front.jpg")
 
 
 def _write_object(bucket: str, path: str, data: bytes) -> None:
@@ -112,7 +183,7 @@ class PortraitBody(BaseModel):
 @app.post("/portrait")
 def portrait(body: PortraitBody):
     try:
-        image = _load_image(settings().uploads_bucket, f"{body.session_id}/doc-front.jpg")
+        image = _doc_image(body.session_id)
         faces = _adapter.detect_faces(image)
     except FaceModelUnavailable as exc:
         raise HTTPException(503, {"error": {"code": "face_model_unavailable", "message": str(exc)}})
@@ -122,6 +193,14 @@ def portrait(body: PortraitBody):
     name = "adaface" if _adaface_active() else "arcface"
     with _cache_lock:
         _embed_cache[body.session_id] = (name, _embedding(image, face))
+    try:
+        import cv2
+
+        ok, jpeg = cv2.imencode(".jpg", cv2.cvtColor(face.crop_rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 95])
+        if ok:
+            _write_object(settings().evidence_bucket, f"{body.session_id}/portrait.jpg", jpeg.tobytes())
+    except Exception:
+        pass  # evidence nicety; never fail the prefetch over it
     return {"found": True, "cached": True}
 
 
@@ -139,7 +218,7 @@ def liveness_match(body: LivenessMatchBody):
         # vectors across embedding models is meaningless.
         embed_a = cached[1] if cached and cached[0] == active else None
         if embed_a is None:  # miss or embedder changed: recompute doc side
-            doc = _load_image(settings().uploads_bucket, f"{body.session_id}/doc-front.jpg")
+            doc = _doc_image(body.session_id)
             face = _largest_face(_adapter.detect_faces(doc))
             if face is None:
                 raise HTTPException(422, {"error": {"code": "no_face_on_document"}})

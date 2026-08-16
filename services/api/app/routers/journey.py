@@ -104,8 +104,9 @@ def extract(body: TokenBody):
             return fixture
 
     try:
-        if doc.get("corners"):
-            face_client().rectify(doc["id"], doc["corners"])
+        # Always rectify: browser quad when captured, server-side corner
+        # detection otherwise (the docaligner fallback).
+        face_client().rectify(doc["id"], doc.get("corners", {}))
         images = _load_doc_images(doc["id"])
         result = extractor().extract(doc.get("doc_type", "bd_nid_smart"), images)
         if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
@@ -197,6 +198,9 @@ def confirm(body: ConfirmBody):
     return {"status": state.FACE_PENDING}
 
 
+CHALLENGE_PROMPTS = ("blink_twice", "turn_left", "turn_right")
+
+
 class FaceBody(TokenBody):
     frame_count: int = 8
 
@@ -215,8 +219,28 @@ def face(body: FaceBody):
             scores = {"liveness": 0.95, "match": 0.20, "liveness_mode": "passive"}
         elif "review" in ref:
             scores = {"liveness": 0.95, "match": 0.70, "liveness_mode": "passive"}
+        elif "challenge" in ref and not doc.get("face_challenge"):
+            scores = {"liveness": 0.65, "match": 0.92, "liveness_mode": "passive"}
         if "slow" in ref:
             time.sleep(min(30, 5))  # ponytail: 5 s locally; enough to exercise pending UI
+
+    # Borderline passive liveness -> one randomized active challenge (UX flow
+    # S7): a fresh burst under an unpredictable prompt, then decide regardless.
+    level_t = (store().get("levels", doc["level"]) or {}).get("thresholds", {})
+    liveness_min = level_t.get("liveness_min", 0.90)
+    from app.decisions import LIVENESS_DECLINE_FLOOR
+
+    if (
+        LIVENESS_DECLINE_FLOOR <= scores["liveness"] < liveness_min
+        and not doc.get("face_challenge")
+    ):
+        import secrets as _secrets
+
+        prompt = _secrets.choice(CHALLENGE_PROMPTS)
+        store().update_session(doc["id"], lambda d: {**d, "face_challenge": {"prompt": prompt}})
+        store().append_event(doc["id"], {"type": "liveness_challenge", "prompt": prompt})
+        doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
+        return {"status": "challenge", "prompt": prompt}
     level = store().get("levels", doc["level"]) or {}
     edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
     outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited)

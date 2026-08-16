@@ -141,3 +141,20 @@ def test_age_aware_decision_bands():
     # Decline floor never moves, old doc or not.
     outcome, _ = decide({"fields": old_fields, "checks": checks}, {"liveness": 0.95, "match": 0.40}, {}, 0)
     assert outcome == "declined"
+
+
+def test_active_liveness_challenge_loop(key):
+    r = client.post("/v1/sessions", json={"level": "lv_p", "reference": "user-challenge-1"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    sid = r.json()["id"]
+    client.post("/j/consent", json={"token": token})
+    client.post("/j/extract", json={"token": token})
+    client.post("/j/confirm", json={"token": token})
+    # Borderline passive liveness -> one randomized challenge, session back to face_pending.
+    first = client.post("/j/face", json={"token": token}).json()
+    assert first["status"] == "challenge"
+    assert first["prompt"] in ("blink_twice", "turn_left", "turn_right")
+    assert store().get("sessions", sid)["status"] == "face_pending"
+    # Fresh burst after the challenge decides normally; no second challenge possible.
+    second = client.post("/j/face", json={"token": token}).json()
+    assert second["status"] == "approved"
