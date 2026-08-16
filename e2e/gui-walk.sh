@@ -5,6 +5,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${API_URL:?}" "${TEST_KEY:?}" "${GUI_URL:?}"
+# Base the GUI's own fetches on this. Defaults to API_URL (dev-local, where the
+# API sends CORS headers); hosted runs pass GUI_API=/api to go same-origin
+# through the Firebase rewrite, since the deployed API sends no CORS headers.
+GUI_API="${GUI_API:-$API_URL}"
 mkdir -p artifacts
 
 S=$(curl -sf -X POST "$API_URL/v1/sessions" -H "Authorization: Bearer $TEST_KEY" \
@@ -12,8 +16,10 @@ S=$(curl -sf -X POST "$API_URL/v1/sessions" -H "Authorization: Bearer $TEST_KEY"
   || curl -sf -X POST "$API_URL/v1/sessions" -H "Authorization: Bearer $TEST_KEY" \
   -H 'Content-Type: application/json' -d "{\"level\":\"$(curl -sf "$API_URL/v1/levels" -H "Authorization: Bearer $TEST_KEY" | jq -r '.data[0].id')\",\"reference\":\"e2e-gui\"}")
 TOK=$(jq -r .url <<<"$S" | sed 's|.*/s/||')
-G="$GUI_URL/index.html?api=$API_URL&token=$TOK"
-shot() { playwright screenshot --viewport-size=390,760 "$G" "artifacts/gui-$1.png" >/dev/null 2>&1; }
+G="$GUI_URL/index.html?api=$GUI_API&token=$TOK"
+# The wait is load-bearing: without it the shot lands on the boot spinner and
+# every screen looks identical, so the -s check below passes on nothing.
+shot() { playwright screenshot --viewport-size=390,760 --wait-for-timeout="${SHOT_WAIT_MS:-5000}" "$G" "artifacts/gui-$1.png" >/dev/null 2>&1; }
 j() { curl -sf -X POST "$API_URL/j/$1" -H 'Content-Type: application/json' -d "{\"token\":\"$TOK\"}" >/dev/null; }
 
 shot 1-consent
@@ -23,4 +29,8 @@ j confirm; j face; shot 4-result
 for f in 1-consent 2-capture 3-selfie 4-result; do
   [ -s "artifacts/gui-$f.png" ] || { echo "FAIL: screenshot gui-$f missing"; exit 1; }
 done
+# Non-empty is not enough: a boot spinner or error screen is a valid PNG. Four
+# identical shots mean the GUI never advanced, so demand they actually differ.
+[ "$(md5sum artifacts/gui-*.png | cut -d' ' -f1 | sort -u | wc -l)" -gt 1 ] \
+  || { echo "FAIL: all 4 screenshots identical — GUI never rendered past boot"; exit 1; }
 echo "gui-walk OK: 4 screens captured in e2e/artifacts/"
