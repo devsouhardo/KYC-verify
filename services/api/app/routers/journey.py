@@ -98,7 +98,27 @@ def upload_url(body: UploadUrlBody):
         store().update_session(doc["id"], lambda d: {**d, "doc_type": body.doc_type})
     if body.corners:
         store().update_session(doc["id"], lambda d: {**d, "corners": {**d.get("corners", {}), body.kind: body.corners}})
+    if settings().local:
+        # Browser PUTs to the API stand-in instead of GCS (see upload-local).
+        return {"url": f"/j/upload-local/{body.kind}?token={body.token}&frame={body.frame}", "path": path}
     return {"url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"), "path": path}
+
+
+@router.put("/upload-local/{kind}")
+async def upload_local(kind: str, token: str, request: Request, frame: int = 0):
+    """Local-mode stand-in for the direct-to-GCS PUT so the browser journey
+    works end to end without cloud credentials. Cloud uploads never touch the
+    API (pipeline doc); this route 404s outside VERITAS_LOCAL."""
+    if not settings().local:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "Local mode only."}})
+    doc = _session(token)
+    from app.storage import DOC_BACK, DOC_FRONT, selfie_frame as _sf
+
+    path = {"doc-front": DOC_FRONT, "doc-back": DOC_BACK, "selfie": _sf(frame)}.get(kind)
+    if not path:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "bad kind"}})
+    objects().write(settings().uploads_bucket, f"{doc['id']}/{path}", await request.body())
+    return {"ok": True}
 
 
 @router.post("/extract")

@@ -15,6 +15,23 @@ stub scores; the full journey (session → consent → uploads → extract → c
 face → decision → webhook outbox) runs end to end locally, seeded with test key
 `vk_test_localdevlocaldevlocal000`.
 
+## GUI
+
+`frontend/` is a build-free static GUI wired to the real API contract: the
+applicant journey (`index.html`, mobile-first: consent, capture with EXIF/HEIC
+normalization, extraction confirm, selfie burst + active challenge, results)
+and the ops dashboard (`dashboard.html`: review queue, session detail,
+approve/decline, usage). Served by Firebase Hosting in the cloud; locally:
+
+```bash
+cd frontend && python3 -m http.server 8088   # then open
+# http://localhost:8088/index.html?api=http://localhost:8000&token=<from create-session>
+# http://localhost:8088/dashboard.html?api=http://localhost:8000&cust=cus_local
+```
+
+This is the test-grade GUI; the polished Wise-look product frontend replaces
+these files without touching the backend contract.
+
 ## Deploy
 
 ```bash

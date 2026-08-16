@@ -11,7 +11,24 @@ from app.routers import dashboard, internal, journey, v1
 
 docs_kwargs = {} if settings().local else {"docs_url": None, "redoc_url": None, "openapi_url": None}
 app = FastAPI(title="veritas-api", **docs_kwargs)
+
+
+@app.middleware("http")
+async def strip_hosting_prefix(request, call_next):
+    """Firebase Hosting's /api/** rewrite forwards the full original path;
+    routes are defined without the prefix, so strip it here."""
+    if request.scope["path"].startswith("/api/"):
+        request.scope["path"] = request.scope["path"][4:]
+    return await call_next(request)
+
+
 app.add_middleware(ApiGuards)
+
+if settings().local:
+    from fastapi.middleware.cors import CORSMiddleware
+
+    # Local GUI dev serves the static frontend from another port.
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 app.include_router(v1.router)
 app.include_router(journey.router)

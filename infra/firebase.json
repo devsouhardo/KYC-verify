@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "public": "../frontend/dist",
+    "public": "../frontend",
     "ignore": ["firebase.json", "**/.*"],
     "rewrites": [
       { "source": "/api/**", "run": { "serviceId": "veritas-api", "region": "asia-southeast1" } },

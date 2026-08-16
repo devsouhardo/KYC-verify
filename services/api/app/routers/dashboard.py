@@ -44,6 +44,15 @@ def _auth(authorization: str = Header(default=""), x_dev_customer: str = Header(
     return _dashboard_auth(authorization, x_dev_customer)
 
 
+@router.get("/sessions")
+def list_sessions(status: str | None = None, limit: int = 50, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """List for the ops GUI. The production dashboard upgrades to Firestore
+    listeners for live updates; this endpoint is the plain-HTTP equivalent."""
+    user = _dashboard_auth(authorization, x_dev_customer)
+    rows = store().list_sessions(user["customer_id"], status, min(limit, 100))
+    return {"data": [{k: s.get(k) for k in ("id", "status", "reference", "level", "created_at", "decision")} for s in rows]}
+
+
 @router.get("/sessions/{session_id}")
 def session_detail(session_id: str, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     user = _dashboard_auth(authorization, x_dev_customer)

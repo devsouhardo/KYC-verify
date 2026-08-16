@@ -231,3 +231,26 @@ def test_event_filter_and_redeliver(key):
     r = client.post(f"/v1/events/{ev2['id']}/redeliver", headers=auth(key))
     assert r.json()["redelivered"] is True
     store().put("webhookConfig", "cus_p", {"url": "https://acme.example/h", "secret": "whsec_p"})
+
+
+def test_hosting_prefix_stripped(key):
+    # Firebase Hosting forwards the /api prefix; both forms must work.
+    assert client.get("/api/health").json()["ok"] is True
+    r = client.get("/api/v1/sessions", headers=auth(key))
+    assert r.status_code == 200
+
+
+def test_local_upload_and_magic_bytes(key):
+    r = client.post("/v1/sessions", json={"level": "lv_p", "reference": "gui-user"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    client.post("/j/consent", json={"token": token})
+    up = client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"}).json()
+    assert up["url"].startswith("/j/upload-local/")
+    # Non-JPEG bytes are rejected by the magic-byte gate at extract.
+    client.put(up["url"], content=b"GIF89a not a jpeg")
+    out = client.post("/j/extract", json={"token": token}).json()
+    assert out["reason"] == "unreadable"
+    # Real JPEG magic passes through to the (stub) ladder.
+    client.put(up["url"], content=b"\xff\xd8\xff\xe0fakejpegbody")
+    out = client.post("/j/extract", json={"token": token}).json()
+    assert out["status"] == "face_pending"

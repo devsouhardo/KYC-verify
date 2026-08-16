@@ -63,11 +63,12 @@ curl -sf "$API_URL/health" && echo
 cat <<NEXT
 
 Done. Remaining manual steps (once):
-  1. Firebase Hosting (frontend): firebase deploy --only hosting  (config: infra/firebase.json)
+  1. Firebase Hosting (GUI): cd infra && firebase deploy --only hosting
+     (serves frontend/ + rewrites /api/** to Cloud Run; open /index.html?token=<tok>)
   2. Firestore rules/indexes:     firebase deploy --only firestore (or gcloud firestore indexes)
   3. Identity processors (passport/DL) need type enablement in the console once,
      then set DOCAI_PROCESSOR_PASSPORT/_DL on the api service.
-  4. Mint the first real API key from the dashboard (or a one-off script using
-     app.auth.mint_key against prod Firestore).
+  4. Mint the first key + customer + level:
+       GCP_PROJECT=$PROJECT python scripts/mint-key.py "First Customer"
   5. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./scripts/e2e-smoke.sh
 NEXT
