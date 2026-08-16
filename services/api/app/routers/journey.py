@@ -96,8 +96,18 @@ def extract(body: TokenBody):
 
     level = store().get("levels", doc["level"]) or {}
     thresholds = level.get("thresholds", {})
+
+    # Sandbox fixtures (API doc): test-key sessions short-circuit by reference.
+    if not doc.get("live", True):
+        fixture = _sandbox_extract(doc)
+        if fixture is not None:
+            return fixture
+
     try:
-        result = extractor().extract(doc.get("doc_type", "bd_nid_smart"), [])
+        if doc.get("corners"):
+            face_client().rectify(doc["id"], doc["corners"])
+        images = _load_doc_images(doc["id"])
+        result = extractor().extract(doc.get("doc_type", "bd_nid_smart"), images)
         if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
             raise ExtractionFailed("all tiers below gate")
     except WrongDocument:
@@ -112,6 +122,27 @@ def extract(body: TokenBody):
     store().update_session(doc["id"], lambda d: {**d, "extraction": result})
     doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.EXTRACTING)
     return {"status": doc["status"], "fields": result["fields"]}
+
+
+def _load_doc_images(session_id: str) -> list[bytes]:
+    """Rectified evidence first, raw upload as fallback, per side."""
+    images: list[bytes] = []
+    for name in (DOC_FRONT, DOC_BACK):
+        rect = f"{session_id}/{name.replace('.jpg', '-rect.jpg')}"
+        if objects().exists(settings().evidence_bucket, rect):
+            images.append(objects().read(settings().evidence_bucket, rect))
+        elif objects().exists(settings().uploads_bucket, f"{session_id}/{name}"):
+            images.append(objects().read(settings().uploads_bucket, f"{session_id}/{name}"))
+    return images
+
+
+def _sandbox_extract(doc: dict) -> dict | None:
+    ref = doc.get("reference", "")
+    if "wrongdoc" in ref:
+        attempts = _attempt(doc, "extract")
+        d = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
+        return _extract_failed(d, attempts, "wrong_document")
+    return None  # every other fixture behaves at the face step
 
 
 def _extract_failed(doc: dict, attempts: int, reason: str) -> dict:
@@ -158,6 +189,14 @@ def face(body: FaceBody):
     doc = state.transition(store(), doc["id"], state.DECIDING, expect=state.FACE_PENDING)
 
     scores = face_client().liveness_match(doc["id"], body.frame_count)
+    if not doc.get("live", True):
+        ref = doc.get("reference", "")
+        if "decline" in ref:
+            scores = {"liveness": 0.95, "match": 0.20, "liveness_mode": "passive"}
+        elif "review" in ref:
+            scores = {"liveness": 0.95, "match": 0.70, "liveness_mode": "passive"}
+        if "slow" in ref:
+            time.sleep(min(30, 5))  # ponytail: 5 s locally; enough to exercise pending UI
     level = store().get("levels", doc["level"]) or {}
     edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
     outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited)

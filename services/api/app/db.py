@@ -16,6 +16,7 @@ class Store(Protocol):
     def update_session(self, session_id: str, fn: Callable[[dict], dict]) -> dict: ...
     def append_event(self, session_id: str, event: dict) -> None: ...
     def list_sessions(self, customer_id: str, status: str | None, limit: int) -> list[dict]: ...
+    def list_by_customer(self, collection: str, customer_id: str) -> list[dict]: ...
     def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None: ...
 
 
@@ -55,6 +56,9 @@ class MemoryStore:
         ]
         rows.sort(key=lambda s: s["created_at"], reverse=True)
         return rows[:limit]
+
+    def list_by_customer(self, collection: str, customer_id: str) -> list[dict]:
+        return [dict(v) for v in self._data.get(collection, {}).values() if v.get("customer_id") == customer_id]
 
     def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None:
         key = f"{customer_id}_{time.strftime('%Y%m')}"
@@ -99,6 +103,10 @@ class FirestoreStore:
         if status:
             q = q.where("status", "==", status)
         q = q.order_by("created_at", direction=self._fs.Query.DESCENDING).limit(limit)
+        return [d.to_dict() for d in q.stream()]
+
+    def list_by_customer(self, collection: str, customer_id: str) -> list[dict]:
+        q = self._db.collection(collection).where("customer_id", "==", customer_id)
         return [d.to_dict() for d in q.stream()]
 
     def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None:

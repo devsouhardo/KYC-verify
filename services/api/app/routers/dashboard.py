@@ -1,0 +1,98 @@
+"""Dashboard endpoints (/d/*), Identity Platform ID-token authed. Lists come
+from Firestore listeners client-side; these endpoints cover what listeners
+cannot do: evidence URLs, reviewer decisions, insights aggregates."""
+
+import time
+
+from fastapi import APIRouter, Header, HTTPException
+
+from app import state
+from app.config import settings
+from app.db import store
+from app.storage import objects
+from app.webhooks import emit
+
+router = APIRouter(prefix="/d")
+
+
+def _dashboard_auth(authorization: str = "", dev_customer: str = "") -> dict:
+    """-> {customer_id, role}. Local mode trusts X-Dev-Customer; cloud verifies
+    the Firebase/Identity Platform ID token and reads custom claims."""
+    if settings().local:
+        if not dev_customer:
+            raise HTTPException(401, {"error": {"code": "unauthorized", "message": "X-Dev-Customer required locally."}})
+        return {"customer_id": dev_customer, "role": "admin"}
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
+    import google.auth.transport.requests
+    import google.oauth2.id_token
+
+    try:
+        claims = google.oauth2.id_token.verify_firebase_token(
+            authorization.removeprefix("Bearer "),
+            google.auth.transport.requests.Request(),
+            audience=settings().project,
+        )
+    except Exception:
+        raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
+    if not claims or "customerId" not in claims:
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "No customer claim on this account."}})
+    return {"customer_id": claims["customerId"], "role": claims.get("role", "viewer")}
+
+
+def _auth(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")) -> dict:
+    return _dashboard_auth(authorization, x_dev_customer)
+
+
+@router.get("/sessions/{session_id}")
+def session_detail(session_id: str, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    doc = store().get("sessions", session_id)
+    if not doc or doc["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such session."}})
+    evidence = {}
+    if not doc.get("erased"):
+        for name, path in {
+            "doc_front": "doc-front.jpg", "doc_back": "doc-back.jpg",
+        }.items():
+            if objects().exists(settings().uploads_bucket, f"{session_id}/{path}"):
+                store().append_event(session_id, {"type": "evidence_url_issued", "file": name, "actor": user["customer_id"]})
+                evidence[name] = objects().signed_get_url(settings().uploads_bucket, f"{session_id}/{path}")
+    return {**{k: doc.get(k) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "created_at", "erased")}, "evidence": evidence}
+
+
+@router.post("/sessions/{session_id}/decision")
+def reviewer_decision(session_id: str, body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] not in ("admin", "reviewer"):
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Reviewer role required."}})
+    outcome = body.get("outcome")
+    if outcome not in ("approved", "declined"):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "outcome must be approved or declined."}})
+    doc = store().get("sessions", session_id)
+    if not doc or doc["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such session."}})
+    if doc["status"] != state.REVIEW:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Session is {doc['status']}, not review."}})
+
+    decision = {
+        "outcome": outcome,
+        "reasons": doc.get("decision", {}).get("reasons", []),
+        "decided_by": "reviewer",
+        "reviewer_note": body.get("note", ""),
+        "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    store().update_session(session_id, lambda d: {**d, "decision": decision})
+    doc = state.transition(store(), session_id, state.APPROVED if outcome == "approved" else state.DECLINED, expect=state.REVIEW)
+    emit(doc["customer_id"], "verification.review.resolved", {
+        "session_id": session_id, "reference": doc["reference"], "status": doc["status"],
+        "outcome": outcome, "decided_by": "reviewer",
+    })
+    return {"id": session_id, "status": doc["status"]}
+
+
+@router.get("/insights")
+def insights(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    key = f"{user['customer_id']}_{time.strftime('%Y%m')}"
+    return {"usage": store().get("usage", key) or {}}

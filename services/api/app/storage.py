@@ -25,8 +25,17 @@ class MemoryObjects:
     def write(self, bucket: str, path: str, data: bytes) -> None:
         self.objects[f"{bucket}/{path}"] = data
 
+    def read(self, bucket: str, path: str) -> bytes:
+        return self.objects[f"{bucket}/{path}"]
+
     def exists(self, bucket: str, path: str) -> bool:
         return f"{bucket}/{path}" in self.objects
+
+    def delete_prefix(self, bucket: str, prefix: str) -> int:
+        keys = [k for k in self.objects if k.startswith(f"{bucket}/{prefix}")]
+        for k in keys:
+            del self.objects[k]
+        return len(keys)
 
 
 class GcsObjects:
@@ -61,8 +70,17 @@ class GcsObjects:
     def write(self, bucket: str, path: str, data: bytes) -> None:
         self._blob(bucket, path).upload_from_string(data)
 
+    def read(self, bucket: str, path: str) -> bytes:
+        return self._blob(bucket, path).download_as_bytes()
+
     def exists(self, bucket: str, path: str) -> bool:
         return self._blob(bucket, path).exists()
+
+    def delete_prefix(self, bucket: str, prefix: str) -> int:
+        blobs = list(self._client.list_blobs(bucket, prefix=prefix))
+        for b in blobs:
+            b.delete()
+        return len(blobs)
 
 
 _objects = None

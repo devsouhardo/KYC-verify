@@ -11,11 +11,15 @@ from app.config import settings
 
 
 class FaceClient(Protocol):
+    def rectify(self, session_id: str, corners: dict) -> dict: ...
     def portrait(self, session_id: str) -> dict: ...
     def liveness_match(self, session_id: str, frame_count: int) -> dict: ...
 
 
 class StubFaceClient:
+    def rectify(self, session_id: str, corners: dict) -> dict:
+        return {"rectified": bool(corners)}
+
     def portrait(self, session_id: str) -> dict:
         return {"found": True, "cached": True}
 
@@ -31,6 +35,16 @@ class HttpFaceClient:
         req = google.auth.transport.requests.Request()
         token = google.oauth2.id_token.fetch_id_token(req, settings().face_service_url)
         return {"Authorization": f"Bearer {token}"}
+
+    def rectify(self, session_id: str, corners: dict) -> dict:
+        r = httpx.post(
+            f"{settings().face_service_url}/rectify",
+            json={"session_id": session_id, "corners": corners},
+            headers=self._headers(),
+            timeout=30,
+        )
+        r.raise_for_status()
+        return r.json()
 
     def portrait(self, session_id: str) -> dict:
         r = httpx.post(

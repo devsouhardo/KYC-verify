@@ -1,0 +1,116 @@
+"""Coverage for the platform surface beyond the core journey: MRZ checksums,
+webhook config guards, erasure tombstones, sandbox fixtures, reviewer
+decisions."""
+
+import os
+
+os.environ["VERITAS_LOCAL"] = "1"
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import mrz
+from app.auth import mint_key
+from app.db import store
+from app.main import app
+
+client = TestClient(app)
+
+
+@pytest.fixture(scope="module")
+def key() -> str:
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})
+    store().put("levels", "lv_p", {
+        "id": "lv_p", "customer_id": "cus_p", "documents": ["bd_nid_smart"],
+        "steps": ["document", "face"], "thresholds": {}, "auto_approve": True,
+    })
+    store().put("webhookConfig", "cus_p", {"url": "https://acme.example/h", "secret": "whsec_p"})
+    return mint_key("cus_p", live=False)
+
+
+def auth(key: str) -> dict:
+    return {"Authorization": f"Bearer {key}"}
+
+
+def _run_journey(key: str, reference: str) -> tuple[str, dict]:
+    r = client.post("/v1/sessions", json={"level": "lv_p", "reference": reference}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    sid = r.json()["id"]
+    client.post("/j/consent", json={"token": token})
+    ex = client.post("/j/extract", json={"token": token}).json()
+    if ex["status"] != "face_pending":
+        return sid, ex
+    client.post("/j/confirm", json={"token": token})
+    return sid, client.post("/j/face", json={"token": token}).json()
+
+
+def test_mrz_td3_roundtrip():
+    # Build a TD3 with self-consistent check digits, then parse it.
+    doc_no, dob, exp = "L898902C3", "740812", "120415"
+    l1 = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<"
+    l2 = (
+        doc_no + mrz.check_digit(doc_no) + "UTO"
+        + dob + mrz.check_digit(dob) + "F"
+        + exp + mrz.check_digit(exp) + "ZE184226B<<<<<1"
+    )
+    l2 = l2 + mrz.check_digit(l2[0:10] + l2[13:20] + l2[21:43]) if len(l2) == 43 else l2
+    parsed = mrz.parse(l1 + "\n" + l2[:44])
+    assert parsed is not None
+    assert parsed["checks"]["mrz_checksum"] == "pass"
+    assert parsed["fields"]["id_number"] == "L898902C3"
+    assert parsed["fields"]["date_of_birth"] == "1974-08-12"
+    assert parsed["fields"]["full_name"] == "ANNA MARIA ERIKSSON"
+    # Corrupt one digit of the document number: checksum must fail.
+    bad = parsed and mrz.parse(l1 + "\n" + ("L898902C4" + l2[9:])[:44])
+    assert bad["checks"]["mrz_checksum"] == "fail"
+
+
+def test_cross_zone_script_compatibility():
+    m = {"id_number": "1990123456789", "date_of_birth": "1990-01-31"}
+    ok = {"id_number": {"value": "1990123456789"}, "name_bn": {"value": "মোঃ নাম"}}
+    assert mrz.cross_zone(m, ok) == "pass"  # Bangla field never compared
+    assert mrz.cross_zone(m, {"id_number": {"value": "999"}}) == "fail"
+    assert mrz.cross_zone({}, ok) == "not_applicable"
+
+
+def test_webhook_config_guards(key):
+    r = client.patch("/v1/webhook", json={"url": "http://acme.example/h"}, headers=auth(key))
+    assert r.status_code == 400
+    r = client.patch("/v1/webhook", json={"url": "https://127.0.0.1/h"}, headers=auth(key))
+    assert r.status_code == 400  # SSRF: loopback rejected
+    r = client.patch("/v1/webhook", json={"url": "https://acme.example/hooks"}, headers=auth(key))
+    # acme.example does not resolve -> 400; a resolving public host -> 200 with secret
+    assert r.status_code in (200, 400)
+
+
+def test_sandbox_fixtures(key):
+    assert _run_journey(key, "user-decline-1")[1]["status"] == "declined"
+    assert _run_journey(key, "user-review-1")[1]["status"] == "review"
+    sid, out = _run_journey(key, "user-wrongdoc-1")
+    assert out["reason"] == "wrong_document"
+
+
+def test_reviewer_resolves_review(key):
+    sid, out = _run_journey(key, "user-review-2")
+    assert out["status"] == "review"
+    r = client.post(f"/d/sessions/{sid}/decision", json={"outcome": "approved", "note": "checked manually"},
+                    headers={"X-Dev-Customer": "cus_p"})
+    assert r.json()["status"] == "approved", r.text
+    result = client.get(f"/v1/sessions/{sid}/result", headers=auth(key)).json()
+    assert result["decision"]["decided_by"] == "reviewer"
+    outbox = store()._data.get("outbox", {})
+    assert any("review.resolved" in o["body"] for o in outbox.values())
+
+
+def test_erasure_tombstone(key):
+    sid, out = _run_journey(key, "user-erase-1")
+    assert out["status"] == "approved"
+    r = client.delete(f"/v1/sessions/{sid}/data", headers=auth(key))
+    assert r.status_code == 202
+    doc = store().get("sessions", sid)
+    assert doc["erased"] is True
+    assert "extraction" not in doc          # PII gone
+    assert doc["decision"]["outcome"] == "approved"  # audit outcome survives
+    # Result endpoint still answers, without PII.
+    result = client.get(f"/v1/sessions/{sid}/result", headers=auth(key)).json()
+    assert result["document"] == {}

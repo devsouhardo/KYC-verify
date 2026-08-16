@@ -43,6 +43,8 @@ def create_session(body: CreateSession, key=Depends(require_key)):
                 state.transition(store(), s["id"], state.CANCELED)
 
     expires_in = min(body.expires_in or settings().session_expiry_default_s, settings().session_expiry_max_s)
+    if not key["live"] and "expire" in body.reference:
+        expires_in = 60  # sandbox fixture: forced fast expiry
     sid, token = new_id("vs"), new_session_token()
     doc = {
         "id": sid,
@@ -120,6 +122,29 @@ def cancel(session_id: str, key=Depends(require_key)):
     return {"id": session_id, "status": state.CANCELED}
 
 
+@router.delete("/sessions/{session_id}/data", status_code=202)
+def erase_session_data(session_id: str, key=Depends(require_key)):
+    """Erasure with tombstone (data-protection doc): PII gone, audit intact."""
+    doc = _own_session(session_id, key)
+    deleted = objects().delete_prefix(settings().uploads_bucket, f"{session_id}/") if hasattr(objects(), "delete_prefix") else 0
+    deleted += objects().delete_prefix(settings().evidence_bucket, f"{session_id}/")
+
+    def tombstone(d: dict) -> dict:
+        return {
+            "id": d["id"], "customer_id": d["customer_id"], "reference": d["reference"],
+            "level": d["level"], "status": d["status"], "created_at": d["created_at"],
+            "expires_at_epoch": d["expires_at_epoch"], "live": d.get("live", True),
+            "attempts": {}, "redirect_url": "", "locale": d["locale"],
+            "decision": {"outcome": d.get("decision", {}).get("outcome")},
+            "erased": True,
+        }
+
+    store().update_session(session_id, tombstone)
+    store().append_event(session_id, {"type": "erasure", "objects_deleted": deleted, "actor": "api_key"})
+    emit(key["customer_id"], "verification.data_deleted", {"session_id": session_id, "reference": doc["reference"]})
+    return {"id": session_id, "erased": True}
+
+
 class LevelBody(BaseModel):
     name: str
     documents: list[str]
@@ -136,6 +161,79 @@ def create_level(body: LevelBody, key=Depends(require_key)):
     return doc
 
 
+@router.get("/levels")
+def list_levels(key=Depends(require_key)):
+    rows = store().list_by_customer("levels", key["customer_id"])
+    return {"data": rows, "next_cursor": None}
+
+
+@router.patch("/levels/{level_id}")
+def patch_level(level_id: str, body: dict, key=Depends(require_key)):
+    doc = store().get("levels", level_id)
+    if not doc or doc["customer_id"] != key["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
+    allowed = {"name", "documents", "steps", "thresholds", "auto_approve"}
+    doc.update({k: v for k, v in body.items() if k in allowed})
+    store().put("levels", level_id, doc)
+    store().put("audit", new_id("ev"), {"type": "level_changed", "level": level_id, "customer_id": key["customer_id"], "at": _now()})
+    return doc
+
+
+class WebhookBody(BaseModel):
+    url: str
+    events: list[str] = []
+
+
+@router.get("/webhook")
+def get_webhook(key=Depends(require_key)):
+    doc = store().get("webhookConfig", key["customer_id"]) or {}
+    return {"url": doc.get("url"), "events": doc.get("events", [])}
+
+
+@router.patch("/webhook")
+def set_webhook(body: WebhookBody, key=Depends(require_key)):
+    if not body.url.startswith("https://"):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook URL must be https."}})
+    import ipaddress
+    import socket
+
+    try:
+        host = body.url.split("//", 1)[1].split("/", 1)[0].split(":")[0]
+        for info in socket.getaddrinfo(host, None):
+            ip = ipaddress.ip_address(info[4][0])
+            if ip.is_private or ip.is_loopback or ip.is_link_local:
+                raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook host must resolve to a public IP."}})
+    except (socket.gaierror, IndexError):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook host does not resolve."}})
+
+    import secrets
+
+    secret = "whsec_" + secrets.token_urlsafe(24)  # reissued on every URL change
+    store().put("webhookConfig", key["customer_id"], {"url": body.url, "events": body.events, "secret": secret})
+    return {"url": body.url, "events": body.events, "secret": secret}
+
+
 @router.post("/webhook/test")
 def webhook_test(key=Depends(require_key)):
     return emit(key["customer_id"], "test.ping", {})
+
+
+@router.get("/events")
+def list_events(limit: int = 50, key=Depends(require_key)):
+    rows = [
+        {k: v for k, v in e.items() if k != "customer_id"}
+        for e in store().list_by_customer("events", key["customer_id"])
+    ]
+    rows.sort(key=lambda e: e["created_at"], reverse=True)
+    return {"data": rows[: min(limit, 100)], "next_cursor": None}
+
+
+@router.get("/files/{file_id}")
+def get_file(file_id: str, key=Depends(require_key)):
+    from fastapi.responses import RedirectResponse
+
+    rec = store().get("files", file_id)
+    if not rec or rec["customer_id"] != key["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such file."}})
+    store().append_event(rec["session_id"], {"type": "evidence_url_issued", "file": file_id})
+    return RedirectResponse(objects().signed_get_url(rec["bucket"], rec["path"]), status_code=302)

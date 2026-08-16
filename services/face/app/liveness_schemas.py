@@ -8,7 +8,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel
 
-from app.face_match.schemas import DetectedFace, FaceQuality
+from app.schemas import DetectedFace, FaceQuality
 
 LIVENESS_VERSION = "liveness-v0.1"
 
