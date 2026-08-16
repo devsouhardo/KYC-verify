@@ -11,5 +11,6 @@ Run the whole stack locally with one command.
 - `down` / `status` / `logs [window]` / `restart`. tmux session `veritas-dev`.
 
 GUI: `http://localhost:8088/index.html?api=http://localhost:8000&token=<tok>`
-(create sessions with the seeded key), dashboard at `/dashboard.html?cust=cus_local`.
+(create sessions with the seeded key), dashboard at `/index.html?cust=cus_local`
+then navigate to `/dashboard`. `up` rebuilds and serves `frontend/dist`.
 Tests: `cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q`.

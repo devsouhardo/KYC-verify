@@ -97,14 +97,22 @@ def upload_url(body: UploadUrlBody):
     if body.doc_type:
         store().update_session(doc["id"], lambda d: {**d, "doc_type": body.doc_type})
     if body.corners:
-        store().update_session(doc["id"], lambda d: {**d, "corners": {**d.get("corners", {}), body.kind: body.corners}})
+        # Firestore rejects nested arrays: store the quad flat [x0,y0,x1,y1,...],
+        # re-paired in extract() before it reaches the face service.
+        flat = [c for point in body.corners for c in point]
+        store().update_session(doc["id"], lambda d: {**d, "corners": {**d.get("corners", {}), body.kind: flat}})
     from app.storage import emulated
 
     if settings().local or emulated():
         # Browser PUTs to the API stand-in instead of GCS (see upload-local):
         # in-memory locally, real (emulated) GCS via the server in compose mode.
         return {"url": f"/j/upload-local/{body.kind}?token={body.token}&frame={body.frame}", "path": path}
-    return {"url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"), "path": path}
+    return {
+        "url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"),
+        "path": path,
+        # V4-signed headers: the browser must send these on the PUT verbatim.
+        "headers": {"x-goog-content-length-range": f"0,{settings().upload_max_bytes}"},
+    }
 
 
 @router.put("/upload-local/{kind}")
@@ -146,8 +154,13 @@ def extract(body: TokenBody):
     try:
         if doc.get("live", True):
             # Always rectify: browser quad when captured, server-side corner
-            # detection otherwise (the docaligner fallback).
-            face_client().rectify(doc["id"], doc.get("corners", {}))
+            # detection otherwise (the docaligner fallback). Corners are stored
+            # flat (Firestore); the face service wants [[x,y]x4].
+            quads = {
+                kind: [flat[i : i + 2] for i in range(0, len(flat), 2)]
+                for kind, flat in doc.get("corners", {}).items()
+            }
+            face_client().rectify(doc["id"], quads)
         images = _load_doc_images(doc["id"])
         # Magic-byte validation (hardening ph2): the signed PUT pins the
         # content-type header, but only the bytes themselves prove JPEG.
