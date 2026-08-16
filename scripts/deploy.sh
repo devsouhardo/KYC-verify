@@ -32,7 +32,8 @@ gcloud services enable run.googleapis.com artifactregistry.googleapis.com \
   cloudscheduler.googleapis.com aiplatform.googleapis.com identitytoolkit.googleapis.com --quiet
 
 echo "==> terraform state bucket"
-gsutil ls -b "gs://$PROJECT-tfstate" >/dev/null 2>&1 || gsutil mb -l "$REGION" "gs://$PROJECT-tfstate"
+gcloud storage buckets describe "gs://$PROJECT-tfstate" >/dev/null 2>&1 \
+  || gcloud storage buckets create "gs://$PROJECT-tfstate" --location="$REGION"
 
 echo "==> artifact registry repo (Terraform also declares it; needed before first push)"
 gcloud artifacts repositories describe veritas --location="$REGION" >/dev/null 2>&1 \
@@ -63,12 +64,14 @@ curl -sf "$API_URL/health" && echo
 cat <<NEXT
 
 Done. Remaining manual steps (once):
-  1. Firebase Hosting (GUI): cd infra && firebase deploy --only hosting
+  1. Firebase (GUI + rules), from the repo root — firebase.json lives there so
+     frontend/ stays inside the config's directory (the CLI rejects ../ paths):
+       firebase deploy --project $PROJECT --only hosting,firestore
      (serves frontend/ + rewrites /api/** to Cloud Run; open /index.html?token=<tok>)
-  2. Firestore rules/indexes:     firebase deploy --only firestore (or gcloud firestore indexes)
-  3. Identity processors (passport/DL) need type enablement in the console once,
-     then set DOCAI_PROCESSOR_PASSPORT/_DL on the api service.
-  4. Mint the first key + customer + level:
+     One-time first: add the project at console.firebase.google.com.
+  2. Identity processors (passport/DL) need type enablement in the console once,
+     then re-apply with -var enable_identity_processors=true.
+  3. Mint the first key + customer + level:
        GCP_PROJECT=$PROJECT python scripts/mint-key.py "First Customer"
-  5. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./e2e/smoke.sh
+  4. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./e2e/run.sh
 NEXT
