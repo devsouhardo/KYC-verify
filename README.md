@@ -1,6 +1,6 @@
 # veritas-serverless
 
-Veritas KYC rebuilt on a fully serverless Google Cloud stack.
+Veritas KYC rebuilt on a fully serverless Google Cloud stack: scale-to-zero GCP services, Google OCR for text extraction, and the InsightFace pipeline for ID-portrait vs live-camera match with liveness.
 
 ## Dev quickstart
 
@@ -48,11 +48,11 @@ Note on PAD weights: the passive-liveness adapter (MiniFASNet ONNX) activates
 when `PASSIVE_PAD_MODEL_PATH` points at baked weights; until then detection
 confidence stands in and borderline scores route through the randomized active
 challenge. AdaFace likewise activates via `FACE_EMBEDDER=adaface` +
-`ADAFACE_ONNX_PATH` once licensed weights ship in the image. Replaces the VPS deployment (Dokploy, Traefik, Supabase, R2, cloudflared) with scale-to-zero GCP services, Google OCR for text extraction, and the existing InsightFace pipeline for ID-portrait vs live-camera match with liveness.
+`ADAFACE_ONNX_PATH` once licensed weights ship in the image.
 
 ## Docs
 
-Six-doc suite in `docs/`, published at pp.tuiber.com:
+Nine-doc suite in `docs/`, published at pp.tuiber.com:
 
 | Doc | File | URL |
 |---|---|---|
