@@ -144,15 +144,19 @@ def extract(body: TokenBody):
             return fixture
 
     try:
-        # Always rectify: browser quad when captured, server-side corner
-        # detection otherwise (the docaligner fallback).
-        face_client().rectify(doc["id"], doc.get("corners", {}))
+        if doc.get("live", True):
+            # Always rectify: browser quad when captured, server-side corner
+            # detection otherwise (the docaligner fallback).
+            face_client().rectify(doc["id"], doc.get("corners", {}))
         images = _load_doc_images(doc["id"])
         # Magic-byte validation (hardening ph2): the signed PUT pins the
         # content-type header, but only the bytes themselves prove JPEG.
         if any(not img.startswith(b"\xff\xd8\xff") for img in images):
             raise ExtractionFailed("not a JPEG")
-        result = extractor().extract(doc.get("doc_type", "bd_nid_smart"), images)
+        from app.extraction import StubExtractor
+
+        chosen = extractor() if doc.get("live", True) else StubExtractor()
+        result = chosen.extract(doc.get("doc_type", "bd_nid_smart"), images)
         if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
             raise ExtractionFailed("all tiers below gate")
     except WrongDocument:
@@ -239,7 +243,8 @@ def confirm(body: ConfirmBody):
         return d
 
     store().update_session(doc["id"], apply)
-    face_client().portrait(doc["id"])  # embed-A prefetch, cached server-side
+    if doc.get("live", True):
+        face_client().portrait(doc["id"])  # embed-A prefetch, cached server-side
     return {"status": state.FACE_PENDING}
 
 
@@ -257,8 +262,11 @@ def face(body: FaceBody):
         raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot run face from {doc['status']}."}})
     doc = state.transition(store(), doc["id"], state.DECIDING, expect=state.FACE_PENDING)
 
-    scores = face_client().liveness_match(doc["id"], body.frame_count)
-    if not doc.get("live", True):
+    if doc.get("live", True):
+        scores = face_client().liveness_match(doc["id"], body.frame_count)
+    else:
+        # Sandbox: canned scores, no face-service call (API doc: fixtures).
+        scores = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
         ref = doc.get("reference", "")
         if "decline" in ref:
             scores = {"liveness": 0.95, "match": 0.20, "liveness_mode": "passive"}

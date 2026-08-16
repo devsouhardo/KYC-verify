@@ -62,6 +62,17 @@ if settings().local or _os.getenv("VERITAS_SEED") == "1":
     _KEY = "vk_test_localdevlocaldevlocal000"
     store().put("customers", "cus_local", {"name": "Local Dev", "retentionDays": 90})
     store().put("apiKeys", _KEY[:16], {"customer_id": "cus_local", "hash": hash_key(_KEY), "live": False, "revoked": False})
+    from app.storage import emulated
+
+    if emulated():
+        # fake-gcs-server does not auto-create buckets.
+        from app.storage import objects as _objects
+
+        for b in (settings().uploads_bucket, settings().evidence_bucket):
+            try:
+                _objects()._client.create_bucket(b)
+            except Exception:
+                pass  # already exists
     store().put("levels", "lv_local", {
         "id": "lv_local", "customer_id": "cus_local", "name": "default",
         "documents": ["bd_nid_smart"], "steps": ["document", "face"],
