@@ -104,7 +104,12 @@ def upload_url(body: UploadUrlBody):
         # Browser PUTs to the API stand-in instead of GCS (see upload-local):
         # in-memory locally, real (emulated) GCS via the server in compose mode.
         return {"url": f"/j/upload-local/{body.kind}?token={body.token}&frame={body.frame}", "path": path}
-    return {"url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"), "path": path}
+    return {
+        "url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"),
+        "path": path,
+        # V4-signed headers: the browser must send these on the PUT verbatim.
+        "headers": {"x-goog-content-length-range": f"0,{settings().upload_max_bytes}"},
+    }
 
 
 @router.put("/upload-local/{kind}")

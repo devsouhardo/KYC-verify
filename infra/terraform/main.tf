@@ -70,7 +70,9 @@ resource "google_storage_bucket" "uploads" {
   cors {
     origin          = [var.verify_origin]
     method          = ["PUT"]
-    response_header = ["Content-Type"]
+    # responseHeader doubles as the request-header allowlist in GCS CORS; the
+    # PUT carries the V4-signed x-goog-content-length-range header.
+    response_header = ["Content-Type", "x-goog-content-length-range"]
     max_age_seconds = 3600
   }
 }

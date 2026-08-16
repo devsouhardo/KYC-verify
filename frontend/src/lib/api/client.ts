@@ -145,7 +145,7 @@ export const api = {
     const url = target.url.startsWith("/") ? journey.apiBase + target.url : target.url;
     const res = await fetch(url, {
       method: "PUT",
-      headers: { "Content-Type": "image/jpeg" },
+      headers: { "Content-Type": "image/jpeg", ...target.headers },
       body: blob,
     });
     if (!res.ok) throw { kind: "http", status: res.status, message: "Upload failed" } satisfies ApiError;

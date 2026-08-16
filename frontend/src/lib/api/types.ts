@@ -65,6 +65,8 @@ export interface SessionBootstrap {
 export interface UploadTarget {
   url: string;
   path: string;
+  /** Signed headers the PUT must carry verbatim (cloud mode only). */
+  headers?: Record<string, string>;
 }
 
 /** One extracted field. `confidence` is 0 and `edited` true once the applicant

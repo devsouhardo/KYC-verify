@@ -62,6 +62,20 @@ class GcsObjects:
     def _blob(self, bucket: str, path: str):
         return self._client.bucket(bucket).blob(path)
 
+    def _signing_kwargs(self) -> dict:
+        """Cloud Run/GCE credentials carry an access token but no private key,
+        so V4 signing must go through the IAM signBlob API (the api SA holds
+        roles/iam.serviceAccountTokenCreator for exactly this)."""
+        from google.auth import compute_engine
+        from google.auth.transport import requests as gauth_requests
+
+        creds = self._client._credentials
+        if not isinstance(creds, compute_engine.Credentials):
+            return {}  # key-file / emulator creds sign locally
+        if not creds.valid or creds.service_account_email == "default":
+            creds.refresh(gauth_requests.Request())
+        return {"service_account_email": creds.service_account_email, "access_token": creds.token}
+
     def signed_put_url(self, bucket: str, path: str) -> str:
         import datetime
 
@@ -71,6 +85,7 @@ class GcsObjects:
             expiration=datetime.timedelta(seconds=settings().signed_url_ttl_s),
             content_type="image/jpeg",
             headers={"x-goog-content-length-range": f"0,{settings().upload_max_bytes}"},
+            **self._signing_kwargs(),
         )
 
     def signed_get_url(self, bucket: str, path: str) -> str:
@@ -84,6 +99,7 @@ class GcsObjects:
             version="v4",
             method="GET",
             expiration=datetime.timedelta(seconds=settings().signed_url_ttl_s),
+            **self._signing_kwargs(),
         )
 
     def write(self, bucket: str, path: str, data: bytes) -> None:
