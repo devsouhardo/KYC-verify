@@ -52,8 +52,9 @@ def health():
     return {"ok": True, "local": settings().local}
 
 
-if settings().local:
-    # Local seed: fixed test key + default level so a fresh container is
+import os as _os
+if settings().local or _os.getenv("VERITAS_SEED") == "1":
+    # Local/compose seed: fixed test key + default level so a fresh container is
     # immediately usable (scripts/e2e-smoke.sh, frontend dev). Local only.
     from app.auth import hash_key
     from app.db import store

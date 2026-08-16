@@ -70,5 +70,5 @@ Done. Remaining manual steps (once):
      then set DOCAI_PROCESSOR_PASSPORT/_DL on the api service.
   4. Mint the first key + customer + level:
        GCP_PROJECT=$PROJECT python scripts/mint-key.py "First Customer"
-  5. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./scripts/e2e-smoke.sh
+  5. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./e2e/smoke.sh
 NEXT

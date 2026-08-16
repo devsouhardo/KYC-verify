@@ -29,12 +29,17 @@ class StubFaceClient:
 
 class HttpFaceClient:
     def _headers(self) -> dict:
-        import google.auth.transport.requests
-        import google.oauth2.id_token
+        try:
+            import google.auth.transport.requests
+            import google.oauth2.id_token
 
-        req = google.auth.transport.requests.Request()
-        token = google.oauth2.id_token.fetch_id_token(req, settings().face_service_url)
-        return {"Authorization": f"Bearer {token}"}
+            req = google.auth.transport.requests.Request()
+            token = google.oauth2.id_token.fetch_id_token(req, settings().face_service_url)
+            return {"Authorization": f"Bearer {token}"}
+        except Exception:
+            # No ADC (compose/dev-local): the face container has open ingress
+            # locally; in the cloud Cloud Run IAM enforces the OIDC identity.
+            return {}
 
     def rectify(self, session_id: str, corners: dict) -> dict:
         r = httpx.post(

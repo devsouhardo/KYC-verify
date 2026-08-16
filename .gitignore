@@ -6,3 +6,4 @@ infra/terraform/.terraform/
 infra/terraform/*.tfstate*
 frontend/node_modules/
 frontend/dist/
+e2e/artifacts/

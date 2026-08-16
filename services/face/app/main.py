@@ -35,11 +35,22 @@ def _pad_available() -> bool:
     return settings().enable_passive_pad and bool(p) and Path(p).is_file()
 
 
-def _load_image(bucket: str, path: str) -> np.ndarray:
+def _gcs():
+    import os
+
     from google.cloud import storage
+
+    if os.environ.get("STORAGE_EMULATOR_HOST"):
+        from google.auth.credentials import AnonymousCredentials
+
+        return storage.Client(project=settings().project or "local", credentials=AnonymousCredentials())
+    return storage.Client(project=settings().project or None)
+
+
+def _load_image(bucket: str, path: str) -> np.ndarray:
     from PIL import Image
 
-    blob = storage.Client(project=settings().project or None).bucket(bucket).blob(path)
+    blob = _gcs().bucket(bucket).blob(path)
     img = Image.open(io.BytesIO(blob.download_as_bytes())).convert("RGB")
     return np.asarray(img)
 
@@ -181,10 +192,7 @@ def _doc_image(session_id: str) -> np.ndarray:
     """The portrait's input: rectified front if present (rectifying on demand
     when possible), raw front otherwise. Matching against a flat, perspective-
     corrected portrait is the whole point of the aligner."""
-    from google.cloud import storage
-
-    client = storage.Client(project=settings().project or None)
-    rect = client.bucket(settings().evidence_bucket).blob(f"{session_id}/doc-front-rect.jpg")
+    rect = _gcs().bucket(settings().evidence_bucket).blob(f"{session_id}/doc-front-rect.jpg")
     if not rect.exists():
         try:
             _rectify_side(session_id, "doc-front", None)
@@ -196,9 +204,7 @@ def _doc_image(session_id: str) -> np.ndarray:
 
 
 def _write_object(bucket: str, path: str, data: bytes) -> None:
-    from google.cloud import storage
-
-    storage.Client(project=settings().project or None).bucket(bucket).blob(path).upload_from_string(data)
+    _gcs().bucket(bucket).blob(path).upload_from_string(data)
 
 
 class PortraitBody(BaseModel):

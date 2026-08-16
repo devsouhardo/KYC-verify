@@ -38,11 +38,26 @@ class MemoryObjects:
         return len(keys)
 
 
+import os
+
+
+def emulated() -> bool:
+    """fake-gcs-server via STORAGE_EMULATOR_HOST: real GCS client code, local
+    bytes. Signed URLs can't be minted anonymously, so URL flows fall back to
+    the local upload/media routes while reads/writes use the real client."""
+    return bool(os.environ.get("STORAGE_EMULATOR_HOST"))
+
+
 class GcsObjects:
     def __init__(self) -> None:
         from google.cloud import storage  # lazy for hermetic tests
 
-        self._client = storage.Client(project=settings().project or None)
+        if emulated():
+            from google.auth.credentials import AnonymousCredentials
+
+            self._client = storage.Client(project=settings().project or "local", credentials=AnonymousCredentials())
+        else:
+            self._client = storage.Client(project=settings().project or None)
 
     def _blob(self, bucket: str, path: str):
         return self._client.bucket(bucket).blob(path)
@@ -61,6 +76,10 @@ class GcsObjects:
     def signed_get_url(self, bucket: str, path: str) -> str:
         import datetime
 
+        if emulated():
+            from urllib.parse import quote
+
+            return f"{os.environ['STORAGE_EMULATOR_HOST']}/storage/v1/b/{bucket}/o/{quote(path, safe='')}?alt=media"
         return self._blob(bucket, path).generate_signed_url(
             version="v4",
             method="GET",

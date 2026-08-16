@@ -1,0 +1,38 @@
+# Full local stack: SAME code paths as the cloud (real Firestore + GCS client
+# code against emulators, the real face container with baked models). Works on
+# Linux and macOS. `scripts/dev-local.sh up` drives this.
+services:
+  firestore:
+    image: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    command: gcloud emulators firestore start --host-port=0.0.0.0:8200
+    ports: ["8200:8200"]
+
+  gcs:
+    image: fsouza/fake-gcs-server:1.49
+    command: -scheme http -port 8300 -external-url http://localhost:8300
+    ports: ["8300:8300"]
+
+  face:
+    build: services/face
+    environment:
+      GCP_PROJECT: local
+      UPLOADS_BUCKET: veritas-uploads
+      EVIDENCE_BUCKET: veritas-evidence
+      STORAGE_EMULATOR_HOST: http://gcs:8300
+    ports: ["8100:8080"]
+
+  api:
+    build: services/api
+    environment:
+      GCP_PROJECT: local
+      UPLOADS_BUCKET: veritas-uploads
+      EVIDENCE_BUCKET: veritas-evidence
+      FIRESTORE_EMULATOR_HOST: firestore:8200
+      STORAGE_EMULATOR_HOST: http://gcs:8300
+      FACE_SERVICE_URL: http://face:8080
+      VERIFY_BASE_URL: http://localhost:8088
+      # Real (non-local) code paths; only the endpoints are emulated.
+      VERITAS_LOCAL: "0"
+      VERITAS_SEED: "1"
+    ports: ["8000:8080"]
+    depends_on: [firestore, gcs, face]

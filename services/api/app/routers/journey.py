@@ -98,8 +98,11 @@ def upload_url(body: UploadUrlBody):
         store().update_session(doc["id"], lambda d: {**d, "doc_type": body.doc_type})
     if body.corners:
         store().update_session(doc["id"], lambda d: {**d, "corners": {**d.get("corners", {}), body.kind: body.corners}})
-    if settings().local:
-        # Browser PUTs to the API stand-in instead of GCS (see upload-local).
+    from app.storage import emulated
+
+    if settings().local or emulated():
+        # Browser PUTs to the API stand-in instead of GCS (see upload-local):
+        # in-memory locally, real (emulated) GCS via the server in compose mode.
         return {"url": f"/j/upload-local/{body.kind}?token={body.token}&frame={body.frame}", "path": path}
     return {"url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"), "path": path}
 
@@ -109,7 +112,9 @@ async def upload_local(kind: str, token: str, request: Request, frame: int = 0):
     """Local-mode stand-in for the direct-to-GCS PUT so the browser journey
     works end to end without cloud credentials. Cloud uploads never touch the
     API (pipeline doc); this route 404s outside VERITAS_LOCAL."""
-    if not settings().local:
+    from app.storage import emulated
+
+    if not (settings().local or emulated()):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "Local mode only."}})
     doc = _session(token)
     from app.storage import DOC_BACK, DOC_FRONT, selfie_frame as _sf
