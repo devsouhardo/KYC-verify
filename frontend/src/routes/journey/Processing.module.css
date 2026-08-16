@@ -1,0 +1,68 @@
+.wrap {
+  min-height: 58dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-lg);
+  padding-block: var(--space-2xl);
+}
+
+/* Security motif: a calm "we're securing this" focal, with one slow lime ring
+   breathing outward — the scan cue, not a spinner. Degrades to a static ring. */
+.motif {
+  position: relative;
+}
+.motif::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: inherit;
+  border: 2px solid var(--primary);
+  opacity: 0.5;
+  animation: motifPulse 2.6s var(--ease-out) infinite;
+}
+@keyframes motifPulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motif::after {
+    animation: none;
+    transform: none;
+    opacity: 0.4;
+  }
+}
+
+.title {
+  text-wrap: balance;
+  margin-top: var(--space-xs);
+}
+
+/* Hold the sweep + rotating label at a comfortable, centred measure. */
+.sweep {
+  width: 100%;
+  max-width: 260px;
+  margin-block: var(--space-xs);
+}
+
+.message {
+  max-width: 34ch;
+}
+
+.caption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.caption svg {
+  flex: none;
+}

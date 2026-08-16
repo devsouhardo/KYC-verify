@@ -1,0 +1,41 @@
+/* Full-screen brand splash for token resolution. The first frame the journey
+   paints — it lands on low-capability phones, so it stays tiny and self-
+   contained. Three zones: brand mark top, security hero centred, trust line
+   bottom. Entrance reuses the global screen-in keyframe (reduced-motion safe
+   via base.css). */
+.splash {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  gap: var(--space-xl);
+  padding: var(--space-2xl);
+  text-align: center;
+  background: var(--canvas-soft);
+  animation: screen-in var(--dur) var(--ease-out) both;
+}
+
+/* Security motif + headline + processing, vertically centred in the middle zone.
+   A wider gap under the motif than within the copy gives deliberate rhythm. */
+.hero {
+  align-self: center;
+  width: min(20rem, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xl);
+}
+
+/* Headline + processing sub as one tight block; fixes the sweep's width. */
+.copy {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.heading {
+  margin-inline: auto;
+  max-width: 18ch;
+  text-wrap: balance;
+}

@@ -1,227 +1,24 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Identity verification</title>
-<style>
-  :root { --bg:#000; --text:#fff; --muted:#9aa4b0; --line:#20242b; --panel:#0a0c0f; --accent:#9fe870; --bad:#f27878; }
-  * { box-sizing:border-box; }
-  body { background:var(--bg); color:var(--text); font-family:ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif; margin:0; line-height:1.5; }
-  main { max-width:480px; margin:0 auto; padding:28px 20px 60px; min-height:100vh; display:flex; flex-direction:column; }
-  h1 { font-size:22px; font-weight:700; letter-spacing:-.01em; margin:0 0 6px; }
-  p { margin:0 0 14px; color:var(--muted); font-size:15px; }
-  p.strong { color:var(--text); }
-  button { background:var(--accent); color:#08130a; border:0; border-radius:8px; padding:14px 18px; font-size:16px; font-weight:650; width:100%; cursor:pointer; }
-  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); margin-top:10px; }
-  button:disabled { opacity:.45; }
-  label.opt { display:flex; justify-content:space-between; align-items:center; border:1px solid var(--line); background:var(--panel); border-radius:8px; padding:14px; margin:0 0 10px; cursor:pointer; font-size:15px; }
-  label.opt small { color:var(--muted); }
-  label.opt.sel { border-color:var(--accent); }
-  .field { margin:0 0 12px; }
-  .field span { display:block; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:4px; }
-  .field input { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:6px; color:var(--text); padding:10px 12px; font-size:15px; }
-  .consent { display:flex; gap:10px; align-items:flex-start; margin:0 0 16px; font-size:14px; color:var(--muted); }
-  .consent input { margin-top:3px; accent-color:var(--accent); }
-  img.preview, video { width:100%; border-radius:10px; border:1px solid var(--line); background:var(--panel); margin:0 0 14px; }
-  .spin { border:3px solid var(--line); border-top-color:var(--accent); border-radius:50%; width:34px; height:34px; animation:r 1s linear infinite; margin:34px auto; }
-  @keyframes r { to { transform:rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin { animation:none; } }
-  .big { font-size:42px; margin:30px 0 10px; }
-  .err { color:var(--bad); font-size:14px; margin:0 0 12px; }
-  .grow { flex:1; }
-  .skel { height:16px; border-radius:4px; background:var(--panel); margin:10px 0; }
-  input[type=file] { display:none; }
-  footer { margin-top:auto; padding-top:28px; font-size:12px; color:#5b636e; text-align:center; }
-</style>
-</head>
-<body>
-<main id="root"><div class="spin" aria-label="Loading"></div></main>
-<footer>Secured by Veritas</footer>
-<script>
-"use strict";
-const qs = new URLSearchParams(location.search);
-const API = qs.get("api") || (location.origin + "/api");
-const token = location.pathname.startsWith("/s/") ? location.pathname.slice(3) : qs.get("token");
-const root = document.getElementById("root");
-let boot = null, docType = null, sides = [], sideIdx = 0, edits = {}, original = {};
-
-const call = async (path, opts = {}) => {
-  const r = await fetch(API + path, { headers: { "Content-Type": "application/json" }, ...opts });
-  if (!r.ok) throw Object.assign(new Error("api"), { status: r.status, body: await r.json().catch(() => ({})) });
-  return r.json();
-};
-const post = (path, body) => call(path, { method: "POST", body: JSON.stringify({ token, ...body }) });
-const el = (html) => { root.innerHTML = html; return root; };
-const on = (id, fn) => document.getElementById(id).addEventListener("click", fn);
-
-// --- capture helpers: canvas re-encode normalizes EXIF rotation and HEIC ---
-async function toJpeg(source, maxDim = 1600) {
-  const bmp = await createImageBitmap(source, { imageOrientation: "from-image" });
-  const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
-  const c = Object.assign(document.createElement("canvas"), { width: bmp.width * scale, height: bmp.height * scale });
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
-}
-async function put(kind, blob, frame = 0) {
-  const { url } = await post("/j/upload-url", { kind, frame, doc_type: docType });
-  const target = url.startsWith("/") ? API + url.replace(/^\/j/, "/j") : url;
-  const r = await fetch(target, { method: "PUT", headers: { "Content-Type": "image/jpeg" }, body: blob });
-  if (!r.ok) throw new Error("upload failed");
-}
-
-// --- screens ---
-function screenError(title, msg) {
-  el(`<h1>${title}</h1><p>${msg}</p>`);
-}
-async function start() {
-  if (!token) return screenError("Link missing", "Open the verification link you were sent.");
-  try { boot = await call(`/j/session?token=${encodeURIComponent(token)}`); }
-  catch { return screenError("This link is no longer valid", "Ask the company that sent it for a new link."); }
-  const s = boot.status;
-  if (["approved", "review", "declined", "expired", "canceled", "abandoned_consent"].includes(s)) return screenResult(s);
-  if (s === "created") return screenConsent();
-  if (["doc_captured", "extraction_failed"].includes(s)) return screenDocSelect();
-  if (s === "face_pending") return screenSelfieIntro();
-  screenConsent();
-}
-function screenConsent() {
-  el(`<h1>Verify your identity</h1>
-    <p>You'll photograph your ID and take a short selfie. It takes about 2 minutes.</p>
-    <div class="grow"></div>
-    <div class="consent"><input id="ck" type="checkbox"><span>I agree to the processing of my ID and face data for this verification.</span></div>
-    <button id="go" disabled>Start</button><button id="no" class="ghost">I don't want to continue</button>`);
-  document.getElementById("ck").onchange = (e) => (document.getElementById("go").disabled = !e.target.checked);
-  on("go", async () => { await post("/j/consent"); screenDocSelect(); });
-  on("no", async () => { await post("/j/abandon"); screenResult("abandoned_consent"); });
-}
-const DOC_LABELS = { bd_nid_smart: ["National ID (smart card)", "front and back"], bd_nid_old: ["National ID (laminated)", "front and back"], passport: ["Passport", "photo page"], bd_dl: ["Driving licence", "front and back"] };
-function screenDocSelect() {
-  const docs = boot.documents.length ? boot.documents : ["bd_nid_smart"];
-  if (docs.length === 1) return chooseDoc(docs[0]);
-  el(`<h1>Which ID will you use?</h1><div id="opts"></div><div class="grow"></div><button id="go" disabled>Continue</button>`);
-  const opts = document.getElementById("opts");
-  docs.forEach((d) => {
-    const [name, s] = DOC_LABELS[d] || [d, ""];
-    const l = document.createElement("label"); l.className = "opt"; l.innerHTML = `<span>${name}</span><small>${s}</small>`;
-    l.onclick = () => { [...opts.children].forEach((c) => c.classList.remove("sel")); l.classList.add("sel"); docType = d; document.getElementById("go").disabled = false; };
-    opts.appendChild(l);
-  });
-  on("go", () => chooseDoc(docType));
-}
-function chooseDoc(d) { docType = d; sides = d === "passport" ? ["doc-front"] : ["doc-front", "doc-back"]; sideIdx = 0; screenCapture(); }
-function screenCapture(err = "") {
-  const side = sides[sideIdx];
-  const label = side === "doc-front" ? (sides.length > 1 ? "front of your ID" : "photo page") : "back of your ID";
-  el(`<h1>Photograph the ${label}</h1>
-    <p>Use good light, hold the card flat, avoid glare.</p>
-    ${err ? `<p class="err">${err}</p>` : ""}
-    <img id="prev" class="preview" hidden alt="Document preview">
-    <div class="grow"></div>
-    <button id="snap">Take photo</button>
-    <button id="use" hidden>Use this photo</button><button id="retake" class="ghost" hidden>Retake</button>
-    <input id="file" type="file" accept="image/*" capture="environment">`);
-  const file = document.getElementById("file"); let blob = null;
-  on("snap", () => file.click());
-  file.onchange = async () => {
-    blob = await toJpeg(file.files[0]);
-    const prev = document.getElementById("prev");
-    prev.src = URL.createObjectURL(blob); prev.hidden = false;
-    document.getElementById("use").hidden = false; document.getElementById("retake").hidden = false;
-    document.getElementById("snap").hidden = true;
-  };
-  on("retake", () => screenCapture());
-  on("use", async () => {
-    el(`<h1>Uploading…</h1><div class="spin"></div>`);
-    try { await put(side, blob); } catch { return screenCapture("Upload failed. Check your connection and try again."); }
-    sideIdx += 1;
-    sideIdx < sides.length ? screenCapture() : runExtract();
-  });
-}
-async function runExtract() {
-  el(`<h1>Reading your ID…</h1><div class="skel"></div><div class="skel" style="width:70%"></div><div class="skel" style="width:80%"></div>`);
-  let out;
-  try { out = await post("/j/extract"); }
-  catch (e) { return screenError("Something went wrong", "Please reopen your link to try again."); }
-  if (out.status === "face_pending") return screenConfirm(out.fields);
-  if (out.status === "review") return screenResult("review");
-  const msg = out.reason === "wrong_document" ? "This doesn't look like the ID you selected. Photograph the ID you chose." : "We couldn't read your ID. Try again with less glare.";
-  sideIdx = 0; screenCapture(msg);
-}
-const FIELD_LABELS = { full_name: "Full name", name_bn: "নাম", date_of_birth: "Date of birth", id_number: "ID number", expires: "Expires", nationality: "Nationality" };
-function screenConfirm(fields) {
-  original = fields; edits = {};
-  el(`<h1>Check your details</h1><p>Make sure these match your ID exactly.</p><div id="ff"></div><div class="grow"></div><button id="go">Confirm</button>`);
-  const ff = document.getElementById("ff");
-  Object.entries(fields).forEach(([k, v]) => {
-    const w = document.createElement("div"); w.className = "field";
-    w.innerHTML = `<span>${FIELD_LABELS[k] || k}</span><input value="${v.value ?? ""}" data-k="${k}">`;
-    ff.appendChild(w);
-  });
-  on("go", async () => {
-    document.querySelectorAll("#ff input").forEach((i) => { if (i.value !== String(original[i.dataset.k].value ?? "")) edits[i.dataset.k] = i.value; });
-    await post("/j/confirm", { edits });
-    screenSelfieIntro();
-  });
-}
-function screenSelfieIntro() {
-  el(`<h1>Now a quick selfie</h1><p>This confirms your ID is really yours. Look straight at the camera in good light.</p>
-    <div class="grow"></div><button id="go">Open camera</button><button id="alt" class="ghost">Camera not working?</button>
-    <input id="file" type="file" accept="image/*" capture="user">`);
-  on("go", () => screenBurst());
-  const file = document.getElementById("file");
-  on("alt", () => file.click());
-  file.onchange = async () => {
-    el(`<h1>Uploading…</h1><div class="spin"></div>`);
-    const b = await toJpeg(file.files[0], 800);
-    for (let i = 0; i < 3; i++) await put("selfie", b, i);
-    runFace();
-  };
-}
-async function screenBurst(prompt) {
-  el(`<h1>${prompt ? ({ blink_twice: "Blink twice", turn_left: "Turn your head to the left", turn_right: "Turn your head to the right" })[prompt] : "Hold still…"}</h1>
-    <video id="v" autoplay playsinline muted></video><p id="st">Starting camera…</p>`);
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 720 } }); }
-  catch { return screenError("Camera unavailable", "Allow camera access in your browser settings, or reopen the link and use the photo upload option."); }
-  const v = document.getElementById("v"); v.srcObject = stream;
-  await new Promise((r) => (v.onloadedmetadata = r)); await v.play();
-  document.getElementById("st").textContent = "Hold still…";
-  const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
-  const frames = [];
-  for (let i = 0; i < 8; i++) {
-    c.getContext("2d").drawImage(v, 0, 0);
-    frames.push(new Promise((res) => c.toBlob((b) => put("selfie", b, i).then(res), "image/jpeg", 0.85)));
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  stream.getTracks().forEach((t) => t.stop());
-  await Promise.all(frames);
-  runFace();
-}
-async function runFace() {
-  el(`<h1>Checking your details…</h1><div class="spin"></div>`);
-  let out;
-  try { out = await post("/j/face"); }
-  catch (e) {
-    if (e.body?.error?.code === "bad_state") return screenResult("review");
-    return screenError("Something went wrong", "Please reopen your link to try again.");
-  }
-  if (out.status === "challenge") return screenBurst(out.prompt);
-  screenResult(out.status, out.redirect_url);
-}
-function screenResult(status, redirect) {
-  const R = {
-    approved: ["✓", "You're verified.", redirect ? "Taking you back…" : "You can return to the app that sent you here."],
-    review: ["…", "We're taking a closer look", "You'll hear back soon, usually within a few hours."],
-    declined: ["—", "We couldn't verify your identity this time", "Contact the company that sent you here if you think this is a mistake."],
-    expired: ["—", "This link has expired", "Ask the company that sent it for a new link."],
-    canceled: ["—", "This verification was cancelled", ""],
-    abandoned_consent: ["—", "Verification not started", "Nothing was collected. You can close this page."],
-  }[status] || ["—", status, ""];
-  el(`<div class="big">${R[0]}</div><h1>${R[1]}</h1><p>${R[2]}</p>`);
-  if (status === "approved" && redirect) setTimeout(() => (location.href = redirect), 2500);
-}
-start();
-</script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#9fe870" />
+    <meta
+      name="description"
+      content="Veritas — verify your identity quickly and securely."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%239fe870'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%23163300' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <title>Veritas — Verify your identity</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

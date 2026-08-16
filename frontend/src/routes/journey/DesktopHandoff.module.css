@@ -1,0 +1,99 @@
+/* Desktop → phone hand-off. Renders wide via .page (a centred ~464px card on
+   desktop); the phone motif anchors it, the QR panel is the target, the status
+   pill mirrors the live backend session. */
+
+/* Tight heading + lead so they read as one unit inside the 16px block rhythm. */
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.intro h1 {
+  text-wrap: balance;
+}
+.lead {
+  max-width: 42ch;
+  margin-inline: auto;
+}
+
+/* Premium white target panel — soft-shadowed 32px card floating on the surface.
+   Reserves its footprint so swapping the loading rule for the QR never jumps. */
+.qr {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 232px;
+  min-height: 232px;
+  padding: var(--space-xl);
+  background: var(--canvas);
+  border-radius: var(--r-2xl);
+  box-shadow: var(--shadow-card);
+  line-height: 0;
+}
+
+/* Left-aligned numbered sequence (global .steplist) stretched across the card. */
+.steps {
+  align-self: stretch;
+  text-align: left;
+}
+
+/* Live status region — the pill's shape carries the state, text + glyph the meaning. */
+.status {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+}
+.waiting,
+.done {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-lg);
+  border-radius: var(--r-pill);
+  background: var(--forest-wash);
+}
+/* Neutral, not positive: `settled` still spans rejected / review — no verdict yet. */
+.done {
+  color: var(--forest);
+}
+.doneLabel {
+  font-weight: 600;
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: var(--primary);
+  animation: pulse 1.4s var(--ease-out) infinite;
+}
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* Manual fallback for anyone who can't scan. */
+.fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xxs);
+}
+.url {
+  color: var(--mute);
+  word-break: break-all;
+  font-size: 0.6875rem;
+}

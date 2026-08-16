@@ -1,0 +1,80 @@
+.summary {
+  margin-bottom: var(--space-xl);
+}
+.mix {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.chip {
+  appearance: none;
+  border: 1px solid var(--forest);
+  background: var(--canvas);
+  color: var(--ink);
+  padding: 8px 16px;
+  border-radius: var(--r-pill);
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.chip:hover {
+  background: var(--canvas-soft);
+}
+.chipActive {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--forest);
+}
+.count {
+  color: var(--mute);
+  white-space: nowrap;
+}
+
+.subjectCell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ref {
+  color: var(--mute);
+}
+.country {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--body);
+}
+.flag {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--forest);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}

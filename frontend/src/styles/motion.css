@@ -1,0 +1,156 @@
+/* Motion layer — the brand moments. Timing/easing from tokens.css.
+   base.css neutralizes all of this under prefers-reduced-motion (durations → 0),
+   so every animation degrades to its final resting state. Transforms + opacity
+   only, to stay cheap on low-end Android. */
+
+/* ---- Screen entrance: each route mounts a fresh .journey / .page, so a mount
+   animation reads as a calm forward transition without router plumbing. ---- */
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.journey,
+.page,
+.auth {
+  animation: screen-in var(--dur) var(--ease-out) both;
+}
+
+/* ---- List stagger: opt in with class="stagger" on a flex/grid container. ---- */
+@keyframes item-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.stagger > * {
+  animation: item-in var(--dur) var(--ease-out) both;
+}
+.stagger > *:nth-child(1) {
+  animation-delay: 40ms;
+}
+.stagger > *:nth-child(2) {
+  animation-delay: 90ms;
+}
+.stagger > *:nth-child(3) {
+  animation-delay: 140ms;
+}
+.stagger > *:nth-child(4) {
+  animation-delay: 190ms;
+}
+.stagger > *:nth-child(5) {
+  animation-delay: 240ms;
+}
+.stagger > *:nth-child(6) {
+  animation-delay: 290ms;
+}
+.stagger > *:nth-child(n + 7) {
+  animation-delay: 330ms;
+}
+
+/* ---- Verified reveal ceremony (Result + shared seal). The card presses in, the
+   seal stamps, then one calm lime ring breathes out. Low-arousal, not confetti. ---- */
+@keyframes result-in {
+  from {
+    opacity: 0;
+    transform: scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.result {
+  animation: result-in var(--dur) var(--ease-out) both;
+}
+
+@keyframes seal-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  62% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.result__seal,
+.seal-hero {
+  position: relative;
+  animation: seal-pop 440ms var(--ease-out) 130ms both;
+}
+
+@keyframes ring-pulse {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.86);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+/* Approved outcome + the completion seal get the breathing lime ring. */
+.result--approved .result__seal::after,
+.seal-hero--ring::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: inherit;
+  border: 2px solid var(--positive);
+  animation: ring-pulse 1200ms var(--ease-out) 520ms both;
+  pointer-events: none;
+}
+
+/* Stroke-draw for a check glyph inside a seal (Icon renders one <path>). */
+@keyframes draw-check {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.seal-hero--draw path {
+  stroke-dasharray: 30;
+  animation: draw-check 420ms var(--ease-out) 300ms both;
+}
+
+/* ---- Reusable hero seal for the completion / verified moment. ---- */
+.seal-hero {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  border-radius: var(--r-2xl);
+  margin-inline: auto;
+  /* Verified = positive green, reserved for this moment (not the lime brand mark). */
+  background: var(--positive);
+  color: #fff;
+}
+
+/* ---- Processing shimmer: a slow wash over the track, on top of the sweep. ---- */
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+.pulse-soft {
+  animation: pulse-soft 2s var(--ease-out) infinite;
+}

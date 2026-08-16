@@ -1,0 +1,31 @@
+/* Shared look for the humane dead-end screens (session-unavailable / unsupported
+   browser). Calm, reassuring terminals — never alarms. Both render inside
+   .page.page--center (a centred hosted card on desktop). */
+
+/* Heading + body block: a comfortable measure with a balanced headline. */
+.copy {
+  max-width: 32ch;
+}
+.copy h1 {
+  text-wrap: balance;
+}
+
+/* Recovery steps sit in a sage card; keep them left-aligned and full-width
+   even though the terminal centres everything else. */
+.steps {
+  width: 100%;
+  text-align: left;
+}
+
+/* Icon + label inside a CTA. .btn is flex, but wraps children in a single
+   label span, so pair the glyph and text ourselves. */
+.btnInner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+/* Secondary fine print (safe-to-close note, copy confirmation). */
+.muted {
+  color: var(--mute);
+}

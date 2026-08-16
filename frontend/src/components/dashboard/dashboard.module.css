@@ -1,0 +1,247 @@
+/* Shared dashboard primitives: bento grid, stat tiles, mini charts, skeletons.
+   Product register — Restrained: white surfaces on the sage shell, semantic
+   colour only where it carries meaning (verification status). */
+
+/* ---- Bento ---- */
+.bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-lg);
+  align-items: stretch;
+}
+@media (max-width: 1100px) {
+  .bento { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+}
+
+/* A cell is a surface by default; `plain` opts out (for nested layouts). */
+.cell {
+  grid-column: span var(--span, 4);
+  grid-row: span var(--row, 1);
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-xl);
+}
+.cellPlain {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+.cellForest { background: var(--forest); color: var(--on-forest); }
+.cellSage { background: var(--canvas-soft); box-shadow: none; }
+.cellLime { background: var(--primary); color: var(--forest); box-shadow: none; }
+@media (max-width: 1100px) {
+  /* On the 6-col grid, clamp any wide cell so nothing exceeds the row. */
+  .cell { grid-column: span min(var(--span, 4), 6); }
+}
+@media (max-width: 640px) {
+  .cell { grid-column: span 2; grid-row: span 1; padding: var(--space-lg); }
+}
+
+.cellHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+.cellTitle {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.cellForest .cellTitle { color: var(--on-forest); }
+.cellHint { color: var(--mute); }
+
+/* ---- Stat tile ---- */
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  height: 100%;
+}
+.tileTop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--body);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.tileDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  flex: none;
+}
+.tileValue {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 2.5rem;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  margin-top: auto;
+}
+.tileValueSm { font-size: 1.875rem; }
+.cellForest .tileValue { color: var(--primary); }
+.cellLime .tileValue { color: var(--forest); }
+.tileFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--mute);
+  font-size: 0.8125rem;
+}
+.cellForest .tileFoot { color: color-mix(in srgb, var(--on-forest) 78%, transparent); }
+
+/* ---- Donut (outcome mix) ---- */
+.donutWrap {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xl);
+  flex-wrap: wrap;
+}
+.donut { position: relative; flex: none; }
+.donutCenter {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.donutBig {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.75rem;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.donutSmall { font-size: 0.75rem; color: var(--mute); margin-top: 2px; }
+.legend {
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 140px;
+  flex: 1;
+}
+.legendRow {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: 0.875rem;
+}
+.legendSwatch { width: 10px; height: 10px; border-radius: 3px; }
+.legendLabel { color: var(--body); }
+.legendVal { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---- Segmented bar ---- */
+.segbar {
+  display: flex;
+  height: 12px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--canvas-soft);
+  gap: 2px;
+}
+.segbarSeg { height: 100%; min-width: 3px; transition: width var(--dur) var(--ease-out); }
+.segLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+.segLegendItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--body);
+}
+
+/* ---- Sparkbars (volume over time) ---- */
+.spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 72px;
+}
+.sparkBar {
+  flex: 1;
+  min-height: 3px;
+  border-radius: 3px 3px 2px 2px;
+  background: var(--forest-wash);
+  transition: height var(--dur) var(--ease-out);
+}
+.sparkBarPeak { background: var(--primary); }
+.sparkAxis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-sm);
+  color: var(--mute);
+  font-size: 0.6875rem;
+}
+
+/* ---- Breakdown bars (by doc type / country) ---- */
+.breakdown { display: grid; gap: var(--space-md); }
+.breakRow { display: grid; gap: 6px; }
+.breakHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: 0.875rem;
+}
+.breakLabel { display: inline-flex; align-items: center; gap: var(--space-sm); color: var(--body); min-width: 0; }
+.breakLabel span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.breakFlag { font-size: 1.05rem; line-height: 1; flex: none; }
+.breakVal { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; flex: none; }
+.breakTrack { height: 6px; border-radius: var(--r-pill); background: var(--canvas-soft); overflow: hidden; }
+.breakFill { height: 100%; border-radius: var(--r-pill); background: var(--forest); opacity: 0.55; }
+
+/* ---- Skeletons ---- */
+.sk {
+  background: linear-gradient(100deg, var(--canvas-soft) 30%, color-mix(in srgb, var(--canvas-soft) 55%, #fff) 50%, var(--canvas-soft) 70%);
+  background-size: 200% 100%;
+  animation: skShimmer 1.4s linear infinite;
+  border-radius: var(--r-sm);
+}
+@keyframes skShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+}
+.skBentoRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-lg); }
+.skTile { height: 132px; border-radius: var(--r-xl); }
+.skTableRow { height: 52px; border-radius: var(--r-md); }
+.skTable { display: grid; gap: var(--space-sm); }
+
+/* ---- Pill-chip risk meter (list rows) ---- */
+.riskChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink);
+}
+.riskMeter {
+  width: 48px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--canvas-soft);
+  overflow: hidden;
+  flex: none;
+}
+.riskMeterFill { height: 100%; border-radius: var(--r-pill); }

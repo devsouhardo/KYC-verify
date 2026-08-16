@@ -1,0 +1,141 @@
+// Domain types for the serverless Veritas contract (/j/* applicant journey,
+// /d/* ops dashboard). Field names mirror the API's snake_case wire format so
+// the client stays a thin fetch with no per-field mapping.
+
+/** Session lifecycle (services/api/app/state.py). */
+export type SessionStatus =
+  | "created"
+  | "doc_captured"
+  | "extracting"
+  | "extraction_failed"
+  | "face_pending"
+  | "deciding"
+  | "approved"
+  | "review"
+  | "declined"
+  | "expired"
+  | "canceled"
+  | "abandoned_consent";
+
+export const TERMINAL_STATUSES = [
+  "approved",
+  "review",
+  "declined",
+  "expired",
+  "canceled",
+  "abandoned_consent",
+] as const satisfies readonly SessionStatus[];
+
+export type TerminalStatus = (typeof TERMINAL_STATUSES)[number];
+
+export function isTerminal(status: SessionStatus): status is TerminalStatus {
+  return (TERMINAL_STATUSES as readonly SessionStatus[]).includes(status);
+}
+
+/** Documents the levels config can require. */
+export const DOCUMENT_TYPES = ["bd_nid_smart", "bd_nid_old", "passport", "bd_dl"] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+
+export function isDocumentType(value: string): value is DocumentType {
+  return (DOCUMENT_TYPES as readonly string[]).includes(value);
+}
+
+/** Which sides the applicant must photograph. `passport` is single-sided. */
+export type DocumentSide = "doc-front" | "doc-back";
+
+export function sidesFor(doc: DocumentType): DocumentSide[] {
+  return doc === "passport" ? ["doc-front"] : ["doc-front", "doc-back"];
+}
+
+/** Upload kinds accepted by POST /j/upload-url. */
+export type UploadKind = DocumentSide | "selfie";
+
+/** GET /j/session — everything the client needs to render and resume. */
+export interface SessionBootstrap {
+  status: SessionStatus;
+  locale: string;
+  documents: string[];
+  /** Level step list (e.g. ["document","face"]). Informational for now: the API
+      has no path to a decision that skips /j/face, so the journey always runs
+      both steps. */
+  steps: string[];
+  redirect_url: string | null;
+}
+
+export interface UploadTarget {
+  url: string;
+  path: string;
+}
+
+/** One extracted field. `confidence` is 0 and `edited` true once the applicant
+    corrects it — an honest input, not trusted truth. */
+export interface ExtractedField {
+  value: string;
+  confidence: number;
+  edited?: boolean;
+}
+
+export type ExtractedFields = Record<string, ExtractedField>;
+
+export type ExtractFailureReason = "wrong_document" | "unreadable";
+
+/** POST /j/extract — success carries the fields, failure the retry budget. */
+export type ExtractResult =
+  | { status: "face_pending"; fields: ExtractedFields }
+  | { status: "doc_captured" | "review"; reason: ExtractFailureReason; attempts_left?: number };
+
+export type ChallengePrompt = "blink_twice" | "turn_left" | "turn_right";
+
+/** POST /j/face — either one randomized active-liveness challenge, or the verdict. */
+export type FaceResult =
+  | { status: "challenge"; prompt: ChallengePrompt }
+  | { status: "approved" | "review" | "declined"; redirect_url: string | null };
+
+// ---- Dashboard (/d/*) ----
+
+export interface Decision {
+  outcome: "approved" | "review" | "declined";
+  reasons: string[];
+  decided_by: "auto" | "reviewer";
+  reviewer_note?: string;
+  decided_at: string;
+}
+
+export interface SessionRow {
+  id: string;
+  status: SessionStatus;
+  reference: string | null;
+  level: string;
+  created_at: string | null;
+  decision: Decision | null;
+}
+
+export interface FaceScores {
+  liveness: number;
+  match: number;
+  liveness_mode: string;
+}
+
+export interface SessionDetail extends SessionRow {
+  extraction: { fields: ExtractedFields; path?: string } | null;
+  face: FaceScores | null;
+  erased?: boolean;
+  /** Signed, time-limited evidence URLs keyed by artifact name. */
+  evidence: Record<string, string>;
+}
+
+export interface Insights {
+  usage: Record<string, number>;
+}
+
+export interface ApiError {
+  kind: "network" | "http";
+  status?: number;
+  /** Machine-readable code from the API's `{error:{code,message}}` envelope. */
+  code?: string;
+  message: string;
+}
+
+export function isApiError(e: unknown): e is ApiError {
+  return typeof e === "object" && e !== null && "kind" in e && "message" in e;
+}

@@ -1,0 +1,81 @@
+/* Veritas design tokens — the Wise look. Source of truth: DESIGN.md.
+   Change values here, not in components. */
+
+:root {
+  /* ---- Brand & accent ---- */
+  --primary: #9fe870; /* lime CTA */
+  --primary-hover: #8ad85c;
+  --primary-active: #cdffad;
+  --primary-pale: #e2f6d5;
+  --forest: #163300; /* second brand colour + text-on-lime */
+  --forest-wash: rgba(22, 51, 0, 0.08);
+
+  /* ---- Surface ---- */
+  --canvas: #ffffff;
+  --canvas-soft: #e8ebe6; /* sage calm surface / journey bg */
+
+  /* ---- Text ---- */
+  --ink: #0e0f0c; /* headings */
+  --body: #454745; /* body copy */
+  --mute: #868685; /* fine print / placeholder */
+  --on-forest: #e8ebe6; /* text on forest bands */
+  --on-primary: #163300; /* text on lime */
+
+  /* ---- Semantic: verification status ---- */
+  --positive: #2ead4b; /* approved / verified */
+  --positive-deep: #054d28;
+  --positive-pale: #daf6e0;
+  --negative: #d03238; /* rejected */
+  --negative-deep: #a72027;
+  --negative-pale: #fbe4e4;
+  --negative-strong: #a7000d;
+  --warning: #ffd11a; /* in review */
+  --warning-deep: #b86700;
+  --warning-content: #4a3b1c; /* text on amber */
+  --warning-pale: #fff4cc;
+
+  /* ---- Tertiary (illustration only) ---- */
+  --accent-orange: #ffc091;
+  --accent-cyan: #38c8ff;
+
+  /* ---- Type ---- */
+  --font-display: "Manrope Variable", "Manrope", system-ui, sans-serif;
+  --font-ui: "Inter Variable", "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  /* ---- Spacing (4px base) ---- */
+  --space-xxs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+  --space-3xl: 48px;
+  --space-4xl: 64px;
+
+  /* ---- Radius ---- */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px; /* canonical card */
+  --r-2xl: 32px;
+  --r-pill: 9999px; /* buttons + status pills */
+  --r-full: 9999px; /* circular */
+
+  /* ---- Elevation ---- */
+  --shadow-card: 0 10px 32px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.04);
+  --shadow-overlay: 0 16px 40px rgba(0, 0, 0, 0.18);
+  --scrim: rgba(14, 15, 12, 0.45);
+
+  /* ---- Motion ---- */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+
+  /* ---- Layout ---- */
+  --journey-max: 440px;
+  --content-max: 1200px;
+  --dashboard-max: 1440px;
+  --focus-ring: 0 0 0 2px var(--canvas), 0 0 0 4px var(--forest);
+}

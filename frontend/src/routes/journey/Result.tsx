@@ -1,0 +1,108 @@
+import { useEffect, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Icon } from "../../components/Icon";
+import { Logo } from "../../components/Logo";
+import { ResultBanner } from "../../components/ResultBanner";
+import { isTerminal, type TerminalStatus } from "../../lib/api";
+import { journey } from "../../lib/journey";
+import s from "./Result.module.css";
+
+const REDIRECT_DELAY_MS = 2500;
+
+interface Copy {
+  banner: "approved" | "rejected" | "review";
+  title: string;
+  body: string;
+  /** Shown under the banner when there's nothing more for the applicant to do. */
+  note?: string;
+}
+
+const COPY: Record<TerminalStatus, Copy> = {
+  approved: {
+    banner: "approved",
+    title: "You're verified",
+    body: "Thanks — we've confirmed your identity.",
+    note: "You can head back to the company that sent you here.",
+  },
+  review: {
+    banner: "review",
+    title: "We're taking a closer look",
+    body: "A person is reviewing your details. You'll hear back from the company that sent you here, usually within a few hours.",
+    note: "Nothing more is needed from you right now.",
+  },
+  declined: {
+    banner: "rejected",
+    title: "We couldn't verify your identity this time",
+    body: "We weren't able to confirm your identity from the photos you shared.",
+    note: "If you think this is a mistake, contact the company that sent you here.",
+  },
+  expired: {
+    banner: "rejected",
+    title: "This link has expired",
+    body: "Verification links are short-lived for your security.",
+    note: "Ask the company that sent it for a new link.",
+  },
+  canceled: {
+    banner: "rejected",
+    title: "This verification was cancelled",
+    body: "Nothing further was collected.",
+    note: "Ask the company that sent you here if you need to start again.",
+  },
+  abandoned_consent: {
+    banner: "rejected",
+    title: "Verification not started",
+    body: "You chose not to continue, so nothing was collected.",
+    note: "You can safely close this page.",
+  },
+};
+
+/** The journey's only terminal screen. The status comes from the server (either
+    the decision call or the bootstrap), never from anything the client inferred. */
+export function Result() {
+  const [params] = useSearchParams();
+  const raw = params.get("status") ?? "";
+  const status: TerminalStatus = isTerminal(raw as TerminalStatus) ? (raw as TerminalStatus) : "review";
+  const copy = COPY[status];
+  const redirectUrl = journey.redirectUrl;
+  const headingRef = useRef<HTMLDivElement>(null);
+
+  // Land focus on the outcome so a screen reader announces it first.
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
+  // Approved sessions hand the applicant back to whoever sent them, after a
+  // beat so the outcome is actually read.
+  useEffect(() => {
+    if (status !== "approved" || !redirectUrl) return;
+    const t = window.setTimeout(() => {
+      window.location.href = redirectUrl;
+    }, REDIRECT_DELAY_MS);
+    return () => window.clearTimeout(t);
+  }, [status, redirectUrl]);
+
+  return (
+    <main className="page page--center">
+      <Logo />
+
+      <div ref={headingRef} tabIndex={-1} className={s.focus}>
+        <ResultBanner status={copy.banner} title={copy.title} body={copy.body} />
+      </div>
+
+      {copy.note ? <p className={`t-body ${s.help}`}>{copy.note}</p> : null}
+
+      {/* A real focusable link, so the hand-back still works if a webview
+          blocks the scripted redirect. */}
+      {redirectUrl ? (
+        <a className="btn btn--secondary btn--block" href={redirectUrl}>
+          Return to the app that sent you
+        </a>
+      ) : null}
+
+      <p className="journey__secured">
+        <Icon name="lock" size={12} />
+        Secured by Veritas
+      </p>
+    </main>
+  );
+}

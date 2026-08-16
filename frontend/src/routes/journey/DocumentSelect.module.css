@@ -1,0 +1,96 @@
+/* Document type selection — selectable radio-cards. Screen-specific styling. */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+/* The label is the whole tap target; the native radio is visually hidden
+   but stays focusable so keyboard / switch users get arrow-key selection. */
+.option {
+  display: block;
+  cursor: pointer;
+}
+.radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  background: var(--canvas);
+  border-radius: var(--r-xl);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-lg) var(--space-lg) var(--space-lg) var(--space-md);
+  transition: outline-color var(--dur) var(--ease-out), background var(--dur) var(--ease-out);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+}
+.card.selected {
+  background: var(--primary-pale);
+  outline-color: var(--forest);
+}
+/* Hover previews the selection tint (pointer devices only, so touch taps
+   don't leave a sticky highlight). The ring stays reserved for the real choice. */
+@media (hover: hover) {
+  .option:hover .card:not(.selected) {
+    background: var(--primary-pale);
+  }
+}
+.option:has(.radio:focus-visible) .card {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+}
+.name {
+  display: block;
+  color: var(--ink);
+}
+.note {
+  display: block;
+  color: var(--body);
+  margin-top: 2px;
+}
+
+/* Empty ring by default; the check glyph is present but transparent so it
+   only reveals when the option is chosen — DOM stays stable across states. */
+.dot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-full);
+  border: 2px solid var(--mute);
+  color: transparent;
+  transition: color var(--dur) var(--ease-out), background var(--dur) var(--ease-out),
+    border-color var(--dur) var(--ease-out);
+}
+.dotOn {
+  border-color: var(--forest);
+  background: var(--primary);
+  color: var(--forest);
+}
+
+/* Helper tied to the disabled Continue button — must stay readable. */
+.hint {
+  color: var(--body);
+}
+/* Secondary edge-case line ('Don't see your document?') — genuine fine print. */
+.fine {
+  color: var(--mute);
+}

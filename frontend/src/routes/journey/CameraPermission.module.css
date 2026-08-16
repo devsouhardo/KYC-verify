@@ -1,0 +1,63 @@
+/* Camera permission — primer, requesting, and blocked-recovery states. */
+
+/* Heading blocks. text-wrap: balance keeps the two-line titles even. */
+.title {
+  text-wrap: balance;
+}
+.lede {
+  margin-top: var(--space-sm);
+  color: var(--body);
+  text-wrap: balance;
+  max-inline-size: 42ch;
+}
+
+/* Primer intro sits centred beneath the hero motif. */
+.intro {
+  text-align: center;
+}
+.intro .lede {
+  margin-inline: auto;
+}
+
+/* Primer: what the camera is for — two centred rows on the canvas (no card, so
+   this screen doesn't read as a third copy of the sage-card primer). */
+.uses {
+  list-style: none;
+  margin: var(--space-sm) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-md);
+}
+.use {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  color: var(--ink);
+}
+
+/* Requesting: subdued state behind the native browser prompt. */
+.waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-md);
+  padding-block: var(--space-2xl);
+}
+
+/* Blocked reason banner: icon-chip + text, announced via role="alert". */
+.reason {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+/* Recovery steps (reuse the global .steplist), spaced from the reason above. */
+.steps {
+  margin-top: var(--space-lg);
+}
+.stepText {
+  align-self: center;
+}

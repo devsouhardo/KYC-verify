@@ -1,0 +1,367 @@
+/* ---- Header ---- */
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xl);
+}
+.id {
+  color: var(--mute);
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+.metaChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  background: var(--forest-wash);
+  color: var(--body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.dim {
+  color: var(--mute);
+}
+
+/* ---- Decision ---- */
+.decision {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.reasons {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.reason {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: flex-start;
+}
+.reasonDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: var(--r-full);
+  background: var(--warning-deep);
+}
+
+/* ---- Face match ---- */
+.matchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-lg);
+}
+.matchScore {
+  font-family: var(--font-display);
+  font-size: 2.75rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.scoreOk { color: var(--positive-deep); }
+.scoreBad { color: var(--negative-deep); }
+.scoreWarn { color: var(--warning-deep); }
+.matchMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* Side-by-side face comparison: two large square tiles, zoomed to the face. */
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+.compareFig {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+.compareFig figcaption {
+  text-align: center;
+}
+/* .thumb.compareThumb outranks .thumb's later 3/2 rule — tiles stay square. */
+.thumb.compareThumb {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+}
+/* Image tiles: the whole photo floats sharp (contain) over a blurred cover-fill of
+   itself, so nothing is ever chopped and there are no dead letterbox bars. Both
+   layers are absolutely positioned — % sizes against an inset:0 box always resolve,
+   unlike % height on a grid item inside an aspect-ratio container. */
+.thumb img.faceBackdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(16px) saturate(1.05);
+  transform: scale(1.25);
+  opacity: 0.85;
+}
+.thumb img.faceContain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 8px rgba(14, 15, 12, 0.18));
+}
+
+/* ---- glyph rows (liveness, webhook) ---- */
+.bioRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+.glyph {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-full);
+  display: grid;
+  place-items: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+.glyphOk { background: var(--positive-pale); color: var(--positive-deep); }
+.glyphWarn { background: var(--warning-pale); color: var(--warning-content); }
+
+/* ---- Evidence ---- */
+.evidenceGroup + .evidenceGroup {
+  margin-top: var(--space-lg);
+}
+.evidenceGroup p {
+  margin-bottom: var(--space-sm);
+  color: var(--body);
+}
+.docGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-md);
+}
+.thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  border-radius: var(--r-lg);
+  background: var(--canvas-soft);
+  display: grid;
+  place-items: center;
+  color: var(--mute);
+  text-align: center;
+  padding: var(--space-sm);
+  overflow: hidden;
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.selfie {
+  aspect-ratio: 1 / 1;
+  max-width: 180px;
+}
+
+/* ---- Extracted fields ---- */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-lg);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fieldTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.conf {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.confOk { color: var(--positive-deep); }
+.confLow { color: var(--warning-deep); }
+.bar {
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--canvas-soft);
+  overflow: hidden;
+  margin-top: 2px;
+}
+.barFill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--positive);
+}
+.barFillLow { background: var(--warning-deep); }
+
+/* ---- OCR text + analysis ---- */
+.ocrText {
+  margin: 0;
+  padding: var(--space-md);
+  border-radius: var(--r-md);
+  background: var(--canvas-soft);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 300px;
+  overflow: auto;
+}
+.copyBtn {
+  border: 1px solid var(--forest);
+  background: transparent;
+  color: var(--ink);
+  border-radius: var(--r-pill);
+  padding: 4px 14px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.copyBtn:hover { background: var(--canvas-soft); }
+
+.analysisGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-sm) var(--space-xl);
+  margin: 0 0 var(--space-lg);
+}
+.kvList {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-lg);
+}
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+  font-size: 0.9375rem;
+}
+.kv dt { color: var(--mute); }
+.kv dd { margin: 0; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+
+/* Analysis details: one bordered section per pipeline (document / face / liveness). */
+.analysisSection + .analysisSection {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--canvas-soft);
+}
+.analysisSection > p:first-child {
+  margin-bottom: var(--space-md);
+  color: var(--body);
+}
+
+.evidenceLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+}
+.analysisSection .evidenceLinks {
+  margin-top: var(--space-xs);
+}
+.evidenceLinks a { text-decoration: underline; }
+.jsonViewers {
+  display: grid;
+  gap: var(--space-xs);
+  border-top: 1px solid var(--canvas-soft);
+  padding-top: var(--space-sm);
+  margin-top: var(--space-lg);
+}
+.jsonDetails summary {
+  cursor: pointer;
+  padding: var(--space-sm) 0;
+}
+.jsonDetails[open] summary { margin-bottom: var(--space-sm); }
+/* Summary row: chevron · label · size · copy. Flex removes the native marker,
+   so we draw our own chevron and rotate it when open. */
+.jsonSummary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  list-style: none;
+}
+.jsonSummary::-webkit-details-marker { display: none; }
+.jsonChevron {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 6px solid var(--body);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 0.15s ease-out;
+}
+.jsonDetails[open] .jsonChevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .jsonChevron { transition: none; }
+}
+.jsonSize {
+  color: var(--mute);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Activity: horizontal stepper timeline ---- */
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-lg);
+}
+.event {
+  position: relative;
+  flex: 1 1 170px;
+  min-width: 150px;
+  padding-top: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.event::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  right: 0;
+  height: 2px;
+  background: var(--forest-wash);
+}
+.event:last-child::before { display: none; }
+.dot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-full);
+  background: var(--primary);
+  border: 2px solid var(--canvas);
+}
+.eventTime { color: var(--mute); }

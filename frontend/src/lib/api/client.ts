@@ -1,0 +1,167 @@
+// HTTP client for the serverless Veritas API. Journey calls (/j/*) are authed
+// by the session token in the body or query; dashboard calls (/d/*) by the
+// Identity Platform ID token (cloud) or X-Dev-Customer (local mode).
+//
+// Uploads never pass through this client's JSON path: /j/upload-url mints a
+// target (signed GCS PUT in cloud, an API stand-in locally) and the browser
+// PUTs the JPEG bytes straight to it.
+
+import { journey } from "../journey";
+import type {
+  ApiError,
+  DocumentType,
+  ExtractResult,
+  FaceResult,
+  Insights,
+  SessionBootstrap,
+  SessionDetail,
+  SessionRow,
+  SessionStatus,
+  UploadKind,
+  UploadTarget,
+} from "./types";
+
+interface ReqInit {
+  method?: string;
+  json?: unknown;
+  /** Dashboard endpoints: attach the operator identity header. */
+  dashboard?: boolean;
+}
+
+async function req<T>(path: string, init: ReqInit = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  let body: string | undefined;
+  if (init.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(init.json);
+  }
+  if (init.dashboard && journey.devCustomer) headers["X-Dev-Customer"] = journey.devCustomer;
+
+  let res: Response;
+  try {
+    res = await fetch(journey.apiBase + path, { method: init.method ?? "GET", headers, body });
+  } catch (e) {
+    throw { kind: "network", message: e instanceof Error ? e.message : String(e) } satisfies ApiError;
+  }
+  if (!res.ok) {
+    // The API answers with {error:{code,message}}; keep the code so callers can
+    // branch (bad_state → the session moved on, not a transport failure).
+    const payload: unknown = await res.json().catch(() => null);
+    const envelope =
+      typeof payload === "object" && payload !== null && "error" in payload
+        ? (payload as { error: { code?: string; message?: string } }).error
+        : null;
+    throw {
+      kind: "http",
+      status: res.status,
+      code: envelope?.code,
+      message: envelope?.message ?? `Request failed (${res.status})`,
+    } satisfies ApiError;
+  }
+  return (await res.json()) as T;
+}
+
+/** Every /j/* POST carries the session token in the body. */
+function post<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
+  return req<T>(path, { method: "POST", json: { token: journey.token, ...body } });
+}
+
+/** Re-encode any capture (camera frame, gallery pick, HEIC) to a normalized
+    JPEG. createImageBitmap applies EXIF orientation so uploads are upright. */
+export async function toJpeg(source: Blob, maxDim = 1600): Promise<Blob> {
+  const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
+  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no 2d context");
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/jpeg", 0.9),
+  );
+}
+
+export const api = {
+  // ---- Journey ----
+
+  /** Bootstrap: validate the token and learn status/documents/redirect. */
+  async session(): Promise<SessionBootstrap> {
+    const boot = await req<SessionBootstrap>(`/j/session?token=${encodeURIComponent(journey.token)}`);
+    journey.bootstrap = boot;
+    journey.redirectUrl = boot.redirect_url ?? "";
+    return boot;
+  },
+
+  consent(): Promise<{ status: SessionStatus }> {
+    return post<{ status: SessionStatus }>("/j/consent");
+  },
+
+  abandon(): Promise<{ status: SessionStatus }> {
+    return post<{ status: SessionStatus }>("/j/abandon");
+  },
+
+  /** Upload one JPEG. `corners` is the auto-capture quad in the uploaded
+      image's pixel space, clockwise from top-left — it drives server-side
+      perspective rectification; omit it and the server detects corners itself. */
+  async upload(
+    kind: UploadKind,
+    blob: Blob,
+    opts: { frame?: number; docType?: DocumentType; corners?: number[][] } = {},
+  ): Promise<void> {
+    const target = await post<UploadTarget>("/j/upload-url", {
+      kind,
+      frame: opts.frame ?? 0,
+      doc_type: opts.docType ?? "",
+      corners: opts.corners ?? null,
+    });
+    // Local mode returns a relative path served by the API itself.
+    const url = target.url.startsWith("/") ? journey.apiBase + target.url : target.url;
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: { "Content-Type": "image/jpeg" },
+      body: blob,
+    });
+    if (!res.ok) throw { kind: "http", status: res.status, message: "Upload failed" } satisfies ApiError;
+  },
+
+  extract(): Promise<ExtractResult> {
+    return post<ExtractResult>("/j/extract");
+  },
+
+  /** Only changed fields are sent — an empty map still advances the flow. */
+  confirm(edits: Record<string, string>): Promise<{ status: SessionStatus }> {
+    return post<{ status: SessionStatus }>("/j/confirm", { edits });
+  },
+
+  face(frameCount: number): Promise<FaceResult> {
+    return post<FaceResult>("/j/face", { frame_count: frameCount });
+  },
+
+  // ---- Dashboard ----
+
+  async listSessions(status?: string): Promise<SessionRow[]> {
+    const qs = status && status !== "all" ? `?status=${encodeURIComponent(status)}` : "";
+    const res = await req<{ data: SessionRow[] }>(`/d/sessions${qs}`, { dashboard: true });
+    return res.data;
+  },
+
+  getSession(id: string): Promise<SessionDetail> {
+    return req<SessionDetail>(`/d/sessions/${encodeURIComponent(id)}`, { dashboard: true });
+  },
+
+  decide(id: string, outcome: "approved" | "declined", note: string): Promise<{ status: SessionStatus }> {
+    return req<{ status: SessionStatus }>(`/d/sessions/${encodeURIComponent(id)}/decision`, {
+      method: "POST",
+      json: { outcome, note },
+      dashboard: true,
+    });
+  },
+
+  insights(): Promise<Insights> {
+    return req<Insights>("/d/insights", { dashboard: true });
+  },
+};
+
+export type Api = typeof api;

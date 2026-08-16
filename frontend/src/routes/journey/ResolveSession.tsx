@@ -1,0 +1,89 @@
+import { useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { Icon } from "../../components/Icon";
+import { Logo } from "../../components/Logo";
+import { ProcessingIndicator } from "../../components/ProcessingIndicator";
+import { api } from "../../lib/api";
+import type { SessionStatus } from "../../lib/api";
+import { isInAppWebview } from "../../lib/device";
+import { setLocale } from "../../lib/i18n";
+import { journey } from "../../lib/journey";
+import s from "./Resolve.module.css";
+
+/** Where an applicant belongs given the session's server-side status. Resume is
+    a pure function of status — the client never remembers where it left off. */
+export function routeForStatus(status: SessionStatus): string {
+  switch (status) {
+    case "created":
+      return "/welcome";
+    case "doc_captured":
+    case "extraction_failed":
+      return "/document";
+    case "extracting":
+      return "/extracting";
+    case "face_pending":
+      return "/selfie";
+    case "deciding":
+      return "/selfie";
+    default:
+      return `/result?status=${status}`;
+  }
+}
+
+/** Session link landing. Validates the token, learns the level's documents and
+    the applicant's current step, then hands off. No controls: the only job here
+    is a calm branded wait. */
+export function ResolveSession() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    // No token at all: nothing to verify. Say so rather than failing a call.
+    if (!journey.token) {
+      navigate("/unavailable?reason=missing", { replace: true });
+      return;
+    }
+    // In-app webviews can't run getUserMedia — send to the copy-link screen
+    // before touching any session state.
+    if (isInAppWebview()) {
+      navigate("/unsupported", { replace: true });
+      return;
+    }
+    let cancelled = false;
+    api
+      .session()
+      .then((boot) => {
+        if (cancelled) return;
+        setLocale(boot.locale || "en");
+        navigate(routeForStatus(boot.status), { replace: true });
+      })
+      .catch(() => {
+        if (!cancelled) navigate("/unavailable", { replace: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
+
+  return (
+    <main className={s.splash}>
+      <Logo />
+
+      <div className={s.hero}>
+        {/* Security motif — decorative; the headline already names "secure". */}
+        <span className="motif-hero motif-hero--forest">
+          <Icon name="shieldCheck" size={40} />
+        </span>
+        <div className={s.copy}>
+          <h1 className={`t-display-lg ${s.heading}`}>Preparing your secure verification</h1>
+          {/* ProcessingIndicator carries the aria-live announcement + reduced-motion fallback. */}
+          <ProcessingIndicator label="This won't take long." />
+        </div>
+      </div>
+
+      <p className="journey__secured">
+        <Icon name="lock" size={12} />
+        Secured by Veritas
+      </p>
+    </main>
+  );
+}

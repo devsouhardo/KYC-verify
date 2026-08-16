@@ -1,0 +1,53 @@
+/* Selfie face-match step — compact tip pills + a height-capped oval so the camera
+   and the sticky "Take selfie" CTA stay co-visible on a phone. */
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+/* Tips as a wrapping row of small pills, not a tall card — keeps the oval the hero. */
+.tips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.tip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 4px 12px 4px 4px;
+  border-radius: var(--r-pill);
+  background: var(--canvas-soft);
+  color: var(--ink);
+}
+
+/* Cap the oval to the viewport so the whole face guide + guidance sit above the CTA;
+   width follows from the 3:4 ratio, centred. */
+.cam {
+  display: flex;
+  justify-content: center;
+}
+.cam :global(.camframe) {
+  width: auto;
+  height: min(40vh, 380px);
+  margin-inline: auto;
+}
+
+/* Camera-unavailable fallback: icon-chip + calm instruction, never colour alone. */
+.fallback {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+/* Full-bleed file trigger inside the upload-fallback button. */
+.uploadLabel {
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}

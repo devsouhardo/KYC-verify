@@ -1,0 +1,59 @@
+.focus {
+  border-radius: var(--r-2xl);
+}
+
+/* Focus lands here on mount so a screen reader announces the outcome first; the
+   region isn't interactive, so no visible ring (it would box the whole banner). */
+.focus:focus,
+.focus:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+/* "What we noticed" — a calm, non-alarming reason list on the sage card.
+   The follow-on block enters after the banner's own ceremony via shared .stagger. */
+.reasonsHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.reasonList {
+  margin: var(--space-md) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.reasonItem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.reasonMark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 0.5em;
+  border-radius: var(--r-full);
+  background: var(--forest);
+}
+
+/* Rejected next-step helper — a readable, centred guidance line, not an alarm. */
+.help {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  max-width: 40ch;
+  margin-inline: auto;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.help svg {
+  flex: none;
+  color: var(--mute);
+}

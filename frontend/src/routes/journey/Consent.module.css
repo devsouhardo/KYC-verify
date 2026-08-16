@@ -1,0 +1,144 @@
+/* Privacy & consent — screen-specific styling. Tokens only. */
+
+.lede {
+  margin-top: var(--space-sm);
+  color: var(--body);
+  text-wrap: pretty;
+  max-width: 60ch;
+}
+
+/* ---- The four facts, in the sage card. Glyphs are shared .icon-chip circles. ---- */
+.facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+.fact {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+.factText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+.factLabel {
+  color: var(--ink);
+}
+.factDetail {
+  color: var(--body);
+}
+
+/* ---- Native disclosure for the full policy summary — no JS, quiet low-emphasis
+   control so the decision box below carries the visual weight. ---- */
+.summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: 44px;
+  color: var(--forest);
+  font-weight: 600;
+  font-size: 0.9375rem;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.summary::-webkit-details-marker {
+  display: none;
+}
+@media (hover: hover) {
+  .summary:hover {
+    color: var(--ink);
+  }
+}
+.chev {
+  flex: none;
+  color: var(--forest);
+  transition: transform var(--dur) var(--ease-out);
+}
+.disclosure[open] .chev {
+  transform: rotate(180deg);
+}
+.disclosureBody {
+  color: var(--body);
+  margin-top: var(--space-sm);
+  max-width: 60ch;
+}
+
+/* ---- The required consent control — a white decision surface lifted off the sage
+   journey background, with a crafted custom checkbox wrapping the real <input>. ---- */
+.consentBox {
+  display: flex;
+  gap: var(--space-md);
+  align-items: flex-start;
+  padding: var(--space-lg);
+  background: var(--canvas);
+  border: 1px solid var(--ink);
+  border-radius: var(--r-lg);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+@media (hover: hover) {
+  .consentBox:hover {
+    background: var(--forest-wash);
+  }
+}
+.consentBox:has(input:checked) {
+  border-color: var(--forest);
+  background: var(--forest-wash);
+}
+
+.control {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-top: 1px;
+}
+/* Real <input>, restyled as a visible box (never pre-checked; state lives in React). */
+.consentInput {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 2px solid var(--body);
+  border-radius: var(--r-sm);
+  background: var(--canvas);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.consentInput:checked {
+  background: var(--forest);
+  border-color: var(--forest);
+}
+/* focus-visible ring is inherited from the global :focus-visible box-shadow. */
+
+.checkMark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--primary);
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+  pointer-events: none;
+}
+.consentInput:checked ~ .checkMark {
+  opacity: 1;
+  transform: none;
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--body);
+}

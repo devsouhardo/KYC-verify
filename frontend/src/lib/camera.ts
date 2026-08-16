@@ -1,0 +1,133 @@
+// Real camera capture via getUserMedia. Camera steps only run on mobile
+// (App routes them through PhoneOnly), where a rear/front camera exists.
+// grabFrame paints the current <video> frame to a canvas and returns a JPEG.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type CameraStatus = "starting" | "ready" | "denied" | "unavailable";
+
+export interface CameraDevice {
+  id: string;
+  label: string;
+}
+
+/** A captured frame plus the pixel size it was encoded at — the auto-capture
+    quad has to be expressed in exactly these coordinates for the API to
+    rectify from it. */
+export interface Capture {
+  blob: Blob;
+  width: number;
+  height: number;
+}
+
+export function grabFrame(video: HTMLVideoElement, maxSide = 1600): Promise<Capture> {
+  const vw = video.videoWidth || 720;
+  const vh = video.videoHeight || 1280;
+  const scale = Math.min(1, maxSide / Math.max(vw, vh));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(vw * scale);
+  canvas.height = Math.round(vh * scale);
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return Promise.reject(new Error("no 2d context"));
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve, reject) =>
+    canvas.toBlob(
+      (b) => (b ? resolve({ blob: b, width: canvas.width, height: canvas.height }) : reject(new Error("toBlob failed"))),
+      "image/jpeg",
+      0.92,
+    ),
+  );
+}
+
+/** Manages a MediaStream bound to a <video>. facing: 'environment' (document) or
+    'user' (selfie); an explicit device selection (deviceId) overrides facing so a
+    phone with several rear lenses can be cycled with cycleCamera(). */
+export function useCamera(facing: "environment" | "user") {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [status, setStatus] = useState<CameraStatus>("starting");
+  const [devices, setDevices] = useState<CameraDevice[]>([]);
+  const [deviceId, setDeviceId] = useState<string | null>(null); // explicit pick, null → facingMode
+  const [activeId, setActiveId] = useState<string | null>(null); // camera actually streaming
+  const cleanupEnum = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setStatus("unavailable");
+      return;
+    }
+    setStatus("starting");
+    const video: MediaTrackConstraints = deviceId
+      ? { deviceId: { exact: deviceId } }
+      : { facingMode: facing };
+    navigator.mediaDevices
+      .getUserMedia({ video, audio: false })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          void videoRef.current.play().catch(() => undefined);
+        }
+        setActiveId(stream.getVideoTracks()[0]?.getSettings().deviceId ?? deviceId ?? null);
+        setStatus("ready");
+        // Device labels are only populated once permission is granted. Some
+        // Androids surface the full multi-lens list (camera2 0/1/2/…) a beat
+        // late, so enumerate now AND again shortly after.
+        const enumerate = () =>
+          navigator.mediaDevices
+            .enumerateDevices()
+            .then((all) => {
+              if (cancelled) return;
+              setDevices(
+                all
+                  .filter((d) => d.kind === "videoinput" && d.deviceId)
+                  .map((d, i) => ({ id: d.deviceId, label: d.label || `Camera ${i + 1}` })),
+              );
+            })
+            .catch(() => undefined);
+        enumerate();
+        const lateEnum = setTimeout(enumerate, 1200);
+        navigator.mediaDevices.addEventListener?.("devicechange", enumerate);
+        cleanupEnum.current = () => {
+          clearTimeout(lateEnum);
+          navigator.mediaDevices.removeEventListener?.("devicechange", enumerate);
+        };
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setStatus(err?.name === "NotAllowedError" ? "denied" : "unavailable");
+      });
+    return () => {
+      cancelled = true;
+      cleanupEnum.current();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    };
+  }, [facing, deviceId]);
+
+  const grab = useCallback(
+    (maxSide?: number) => {
+      if (!videoRef.current || status !== "ready") return Promise.reject(new Error("camera not ready"));
+      return grabFrame(videoRef.current, maxSide);
+    },
+    [status],
+  );
+
+  // Pick a specific lens (primary / ultra-wide / macro / telephoto / front). Empty
+  // string → clear the explicit pick and fall back to facingMode.
+  const selectDevice = useCallback((id: string) => setDeviceId(id || null), []);
+
+  return {
+    videoRef,
+    status,
+    grab,
+    devices,
+    activeId: deviceId ?? activeId, // which lens is streaming now (drives the picker value)
+    selectDevice,
+  };
+}
