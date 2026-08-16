@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
+import { isSignedIn, signOut } from "../lib/auth";
 import { Logo } from "./Logo";
 
 const NAV = [
@@ -54,6 +55,13 @@ export function DashboardShell({
             </NavLink>
           ))}
         </nav>
+        {/* Only offered when there is a real session to end — a local dev
+            identity comes from the URL, so there is nothing to sign out of. */}
+        {isSignedIn() ? (
+          <button type="button" className="dash__logout" onClick={signOut}>
+            Sign out
+          </button>
+        ) : null}
       </aside>
       {open ? <div className="dash__scrim" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
       <div className="dash__main">

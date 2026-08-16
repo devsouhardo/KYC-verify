@@ -1,0 +1,57 @@
+/* A single centred card on the sage ground — the same figure/ground the rest of
+   the product uses, so signing in doesn't feel like a different application. */
+.page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-lg);
+  padding: var(--space-xl);
+}
+
+.card {
+  width: 100%;
+  max-width: 26rem;
+  padding: var(--space-2xl);
+  display: grid;
+  gap: var(--space-xl);
+}
+
+.head {
+  display: grid;
+  gap: var(--space-sm);
+  justify-items: start;
+}
+.title {
+  margin: 0;
+}
+.lede {
+  margin: 0;
+  color: var(--body);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-lg);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--negative-deep);
+  margin: 0;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--mute);
+  margin: 0;
+}
+
+.back {
+  color: var(--body);
+}

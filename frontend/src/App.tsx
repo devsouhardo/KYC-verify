@@ -22,6 +22,7 @@ import { SessionUnavailable } from "./routes/journey/SessionUnavailable";
 import { UnsupportedBrowser } from "./routes/journey/UnsupportedBrowser";
 
 // Dashboard (ops)
+import { Gate } from "./routes/dashboard/Gate";
 import { Overview } from "./routes/dashboard/Overview";
 import { ReviewQueue, SessionsList } from "./routes/dashboard/SessionsList";
 import { SessionDetail } from "./routes/dashboard/SessionDetail";
@@ -84,14 +85,14 @@ const router = createBrowserRouter([
       { path: "unsupported", element: <UnsupportedBrowser /> },
 
       // Dashboard
-      { path: "dashboard", element: <Overview /> },
-      { path: "dashboard/sessions", element: <SessionsList /> },
-      { path: "dashboard/sessions/:id", element: <SessionDetail /> },
-      { path: "dashboard/review", element: <ReviewQueue /> },
-      { path: "dashboard/create", element: <CreateLink /> },
-      { path: "dashboard/keys", element: <ApiKeys /> },
-      { path: "dashboard/levels", element: <Levels /> },
-      { path: "dashboard/webhooks", element: <Webhooks /> },
+      { path: "dashboard", element: <Gate><Overview /></Gate> },
+      { path: "dashboard/sessions", element: <Gate><SessionsList /></Gate> },
+      { path: "dashboard/sessions/:id", element: <Gate><SessionDetail /></Gate> },
+      { path: "dashboard/review", element: <Gate><ReviewQueue /></Gate> },
+      { path: "dashboard/create", element: <Gate><CreateLink /></Gate> },
+      { path: "dashboard/keys", element: <Gate><ApiKeys /></Gate> },
+      { path: "dashboard/levels", element: <Gate><Levels /></Gate> },
+      { path: "dashboard/webhooks", element: <Gate><Webhooks /></Gate> },
 
       // The dashboard used to live under /app; keep those links working.
       { path: "app", element: <Navigate to="/dashboard/sessions" replace /> },

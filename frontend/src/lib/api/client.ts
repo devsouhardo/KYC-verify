@@ -6,6 +6,7 @@
 // target (signed GCS PUT in cloud, an API stand-in locally) and the browser
 // PUTs the JPEG bytes straight to it.
 
+import { idToken, refreshIdToken, signOut } from "../auth";
 import { journey } from "../journey";
 import type {
   ApiError,
@@ -30,24 +31,42 @@ import type {
 interface ReqInit {
   method?: string;
   json?: unknown;
-  /** Dashboard endpoints: attach the operator identity header. */
+  /** Dashboard endpoints: attach the operator's identity. */
   dashboard?: boolean;
 }
 
-async function req<T>(path: string, init: ReqInit = {}): Promise<T> {
+/** Operator identity for /d/*: an Identity Platform ID token in production,
+    or the X-Dev-Customer header that a local API trusts instead. The token
+    always wins — the dev header only fills a gap. */
+function authHeaders(): Record<string, string> {
+  const token = idToken();
+  if (token) return { Authorization: `Bearer ${token}` };
+  if (journey.devCustomer) return { "X-Dev-Customer": journey.devCustomer };
+  return {};
+}
+
+async function req<T>(path: string, init: ReqInit = {}, retried = false): Promise<T> {
   const headers: Record<string, string> = {};
   let body: string | undefined;
   if (init.json !== undefined) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(init.json);
   }
-  if (init.dashboard && journey.devCustomer) headers["X-Dev-Customer"] = journey.devCustomer;
+  if (init.dashboard) Object.assign(headers, authHeaders());
 
   let res: Response;
   try {
     res = await fetch(journey.apiBase + path, { method: init.method ?? "GET", headers, body });
   } catch (e) {
     throw { kind: "network", message: e instanceof Error ? e.message : String(e) } satisfies ApiError;
+  }
+  // An expired ID token is the common case, not a failure: swap it for a fresh
+  // one and replay the call once. If the refresh itself is rejected the session
+  // is genuinely over, and auth state flips the dashboard back to sign-in.
+  if (res.status === 401 && init.dashboard && !retried && idToken()) {
+    const fresh = await refreshIdToken();
+    if (fresh) return req<T>(path, init, true);
+    signOut();
   }
   if (!res.ok) {
     // The API answers with {error:{code,message}}; keep the code so callers can
