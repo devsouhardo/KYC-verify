@@ -124,6 +124,26 @@ def extract(body: TokenBody):
     return {"status": doc["status"], "fields": result["fields"]}
 
 
+def _evidence_paths(session_id: str, customer_id: str) -> dict:
+    """Record what evidence exists (bucket+path per artifact) and mint fl_
+    records so /v1/files can serve audited signed URLs."""
+    from app.ids import new_id
+
+    candidates = {
+        "doc_front": (settings().evidence_bucket, f"{session_id}/doc-front-rect.jpg"),
+        "doc_back": (settings().evidence_bucket, f"{session_id}/doc-back-rect.jpg"),
+        "doc_front_raw": (settings().uploads_bucket, f"{session_id}/{DOC_FRONT}"),
+        "selfie": (settings().uploads_bucket, f"{session_id}/{selfie_frame(0)}"),
+    }
+    out = {}
+    for name, (bucket, path) in candidates.items():
+        if objects().exists(bucket, path):
+            fid = new_id("fl")
+            store().put("files", fid, {"customer_id": customer_id, "session_id": session_id, "bucket": bucket, "path": path})
+            out[name] = {"bucket": bucket, "path": path, "file_id": fid}
+    return out
+
+
 def _load_doc_images(session_id: str) -> list[bytes]:
     """Rectified evidence first, raw upload as fallback, per side."""
     images: list[bytes] = []
@@ -204,7 +224,8 @@ def face(body: FaceBody):
         outcome, reasons = "review", ["auto_approve_disabled"]
 
     decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    store().update_session(doc["id"], lambda d: {**d, "face": scores, "decision": decision})
+    evidence = _evidence_paths(doc["id"], doc["customer_id"])
+    store().update_session(doc["id"], lambda d: {**d, "face": scores, "decision": decision, "evidence_paths": evidence})
     doc = state.transition(store(), doc["id"], {"approved": state.APPROVED, "review": state.REVIEW, "declined": state.DECLINED}[outcome])
 
     store().bump_usage(doc["customer_id"], f"decisions_{outcome}")

@@ -91,10 +91,10 @@ def get_result(session_id: str, key=Depends(require_key)):
     if doc["status"] not in state.TERMINAL | {state.REVIEW}:
         raise HTTPException(409, {"error": {"code": "result_not_ready", "message": f"Session is {doc['status']}."}})
     evidence = {}
-    if doc.get("evidence_paths"):
-        evidence = {
-            name: objects().signed_get_url(settings().evidence_bucket, path)
-            for name, path in doc["evidence_paths"].items()
+    for name, rec in (doc.get("evidence_paths") or {}).items():
+        evidence[name] = {
+            "url": objects().signed_get_url(rec["bucket"], rec["path"]),
+            "file_id": rec["file_id"],
         }
     return {
         "id": doc["id"],

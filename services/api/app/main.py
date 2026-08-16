@@ -18,3 +18,19 @@ app.include_router(internal.router)
 @app.get("/health")
 def health():
     return {"ok": True, "local": settings().local}
+
+
+if settings().local:
+    # Local seed: fixed test key + default level so a fresh container is
+    # immediately usable (scripts/e2e-smoke.sh, frontend dev). Local only.
+    from app.auth import hash_key
+    from app.db import store
+
+    _KEY = "vk_test_localdevlocaldevlocal000"
+    store().put("customers", "cus_local", {"name": "Local Dev", "retentionDays": 90})
+    store().put("apiKeys", _KEY[:16], {"customer_id": "cus_local", "hash": hash_key(_KEY), "live": False, "revoked": False})
+    store().put("levels", "lv_local", {
+        "id": "lv_local", "customer_id": "cus_local", "name": "default",
+        "documents": ["bd_nid_smart"], "steps": ["document", "face"],
+        "thresholds": {}, "auto_approve": True,
+    })
