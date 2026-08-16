@@ -20,6 +20,7 @@ def mint_key(customer_id: str, live: bool) -> str:
     raw = ("vk_live_" if live else "vk_test_") + secrets.token_urlsafe(24)
     prefix = raw[:16]
     store().put("apiKeys", prefix, {
+        "prefix": prefix,
         "customer_id": customer_id,
         "hash": hash_key(raw),
         "live": live,

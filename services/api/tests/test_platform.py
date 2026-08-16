@@ -254,3 +254,15 @@ def test_local_upload_and_magic_bytes(key):
     client.put(up["url"], content=b"\xff\xd8\xff\xe0fakejpegbody")
     out = client.post("/j/extract", json={"token": token}).json()
     assert out["status"] == "face_pending"
+
+
+def test_dashboard_create_link_and_keys():
+    h = {"X-Dev-Customer": "cus_p"}
+    r = client.post("/d/sessions/create", json={"level": "lv_p", "reference": "from-dash"}, headers=h)
+    assert r.status_code == 201 and "/s/" in r.json()["url"]
+    r = client.post("/d/keys", json={"live": False}, headers=h)
+    raw = r.json()["key"]; prefix = r.json()["prefix"]
+    assert raw.startswith("vk_test_")
+    assert any(k["prefix"] == prefix for k in client.get("/d/keys", headers=h).json()["data"])
+    client.post(f"/d/keys/{prefix}/revoke", headers=h)
+    assert client.get("/v1/sessions", headers={"Authorization": f"Bearer {raw}"}).status_code == 401

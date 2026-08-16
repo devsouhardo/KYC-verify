@@ -29,8 +29,9 @@ class CreateSession(BaseModel):
     cancel_existing: bool = False
 
 
-@router.post("/sessions", status_code=201)
-def create_session(body: CreateSession, key=Depends(require_key)):
+def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> dict:
+    """Shared by /v1 (key auth) and /d (dashboard auth) link creation."""
+    key = {"customer_id": customer_id, "live": live}
     level = store().get("levels", body.level)
     if not level or level.get("customer_id") not in (key["customer_id"], None):
         raise HTTPException(400, {"error": {"code": "invalid_level", "message": "Level missing or not yours."}})
@@ -83,6 +84,11 @@ def create_session(body: CreateSession, key=Depends(require_key)):
         "level": doc["level"],
         "created_at": doc["created_at"],
     }
+
+
+@router.post("/sessions", status_code=201)
+def create_session(body: CreateSession, key=Depends(require_key)):
+    return create_session_for(key["customer_id"], key["live"], body)
 
 
 def _own_session(session_id: str, key: dict) -> dict:

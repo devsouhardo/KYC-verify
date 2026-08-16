@@ -44,6 +44,69 @@ def _auth(authorization: str = Header(default=""), x_dev_customer: str = Header(
     return _dashboard_auth(authorization, x_dev_customer)
 
 
+class CreateLinkBody(dict):
+    pass
+
+
+@router.post("/sessions/create", status_code=201)
+def create_link(body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Create a hosted verification link from the dashboard (the old product's
+    'create link' flow). Dashboard-created sessions are live."""
+    from app.routers.v1 import CreateSession, create_session_for
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] not in ("admin", "reviewer"):
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Reviewer role required."}})
+    return create_session_for(user["customer_id"], True, CreateSession(**body))
+
+
+@router.get("/keys")
+def list_keys(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    rows = store().list_by_customer("apiKeys", user["customer_id"])
+    return {"data": [{"prefix": r.get("prefix") or "", "live": r["live"], "revoked": r["revoked"]} for r in rows]}
+
+
+@router.post("/keys", status_code=201)
+def create_key(body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Mint a key; the raw value appears exactly once in this response."""
+    from app.auth import mint_key
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    raw = mint_key(user["customer_id"], live=bool(body.get("live", False)))
+    store().append_event("keys", {"type": "key_created", "customer_id": user["customer_id"], "prefix": raw[:16]})
+    return {"key": raw, "prefix": raw[:16]}
+
+
+@router.post("/keys/{prefix}/revoke")
+def revoke_key(prefix: str, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    rec = store().get("apiKeys", prefix)
+    if not rec or rec["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such key."}})
+    rec["revoked"] = True
+    store().put("apiKeys", prefix, rec)
+    store().append_event("keys", {"type": "key_revoked", "customer_id": user["customer_id"], "prefix": prefix})
+    return {"prefix": prefix, "revoked": True}
+
+
+@router.get("/levels")
+def d_list_levels(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    return {"data": store().list_by_customer("levels", user["customer_id"])}
+
+
+@router.get("/webhook")
+def d_get_webhook(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    doc = store().get("webhookConfig", user["customer_id"]) or {}
+    return {"url": doc.get("url"), "events": doc.get("events", [])}
+
+
 @router.get("/sessions")
 def list_sessions(status: str | None = None, limit: int = 50, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     """List for the ops GUI. The production dashboard upgrades to Firestore
