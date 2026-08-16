@@ -50,6 +50,50 @@ confidence stands in and borderline scores route through the randomized active
 challenge. AdaFace likewise activates via `FACE_EMBEDDER=adaface` +
 `ADAFACE_ONNX_PATH` once licensed weights ship in the image.
 
+## How it works — the GIF tour
+
+Four animated diagrams; together they cover the whole codebase. Specs live
+beside them (`docs/diagrams/*.json`) — edit a spec and re-render to update.
+
+### 1 · System on GCP
+![architecture](docs/diagrams/architecture.gif)
+
+Everything scale-to-zero, no Kubernetes. Browsers hit **Firebase Hosting**
+(`frontend/`), which rewrites `/api/**` to **veritas-api** on Cloud Run
+(`services/api`: `/v1` customer API, `/j` journey, `/d` dashboard, decisions,
+webhooks). It calls **veritas-face** (`services/face`) over OIDC for
+rectify/portrait/match. State in **Firestore**, images in **Cloud Storage**
+via signed URLs (the browser uploads direct — the API never proxies bytes),
+OCR in **Document AI + Gemini**, webhooks delivered by **Cloud Tasks**.
+
+### 2 · Extraction ladder
+![extraction](docs/diagrams/extraction.gif)
+
+Cheapest tier first with hard gates: Document AI OCR + deterministic MRZ
+checksums (`app/mrz.py`) handles most docs at $0.003; Gemini (schema-locked,
+injection-guarded) takes the hard ones; the $0.10 identity processor is the
+final arbiter. Wrong documents fail fast before any spend. Test keys never
+touch real providers.
+
+### 3 · Face match + liveness
+![face](docs/diagrams/face.gif)
+
+The portrait is cropped from the **perspective-rectified** document (browser
+corner quad, or server-side corner detection), embedded once and cached. The
+selfie burst is PAD-scored first — only liveness-passing frames may supply the
+match score; borderline scores get one randomized active challenge. Decisions
+use age-aware bands (`app/decisions.py`) so 10-year-old NID portraits go to
+review, never silent decline.
+
+### 4 · Dev → Prod
+![pipeline](docs/diagrams/pipeline.gif)
+
+`scripts/dev-local.sh` runs the same code locally (in-memory quick mode, or
+compose with Firestore/GCS emulators + the real face container). The e2e gate
+(`e2e/run.sh`) guards `dev` (auto-deployed to veritas-dev), and merging to
+`main` stages the exact build in veritas-prod at **0% traffic**, re-runs e2e
+against the stage URL, then shifts traffic 10→50→100 with health gates.
+
 ## Docs
 
 Nine-doc suite in `docs/`, published at pp.tuiber.com:
