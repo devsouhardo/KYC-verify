@@ -6,7 +6,7 @@ import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { api, sidesFor, toJpeg, type DocumentSide } from "../../lib/api";
 import { useCamera } from "../../lib/camera";
-import { analyzeFrame, quadToPixels, smoothQuad, type Quad } from "../../lib/docdetect";
+import { analyzeFrame, analyzeSource, quadToPixels, smoothQuad, type Quad } from "../../lib/docdetect";
 import { journey } from "../../lib/journey";
 import s from "./CaptureDocument.module.css";
 
@@ -46,6 +46,40 @@ interface Pending {
   corners: number[][] | null;
 }
 
+/** Quad detection on a still — for gallery picks and manual snaps where the
+    live overlay had no lock. Corners are in the still's pixel space. */
+async function detectCorners(blob: Blob): Promise<number[][] | null> {
+  const bmp = await createImageBitmap(blob);
+  const quad = analyzeSource(bmp, bmp.width, bmp.height, null)?.quad ?? null;
+  const corners = quad ? quadToPixels(quad, bmp.width, bmp.height) : null;
+  bmp.close();
+  return corners;
+}
+
+/** Preview cropped to the quad's bounding box (+4% margin) so the applicant
+    sees the card, not the room. The upload keeps the full frame — the server
+    does the true perspective rectification from the corners. */
+async function previewUrlFor(blob: Blob, corners: number[][] | null): Promise<string> {
+  if (!corners) return URL.createObjectURL(blob);
+  const bmp = await createImageBitmap(blob);
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const mx = (Math.max(...xs) - Math.min(...xs)) * 0.04;
+  const my = (Math.max(...ys) - Math.min(...ys)) * 0.04;
+  const x0 = Math.max(0, Math.min(...xs) - mx);
+  const y0 = Math.max(0, Math.min(...ys) - my);
+  const w = Math.min(bmp.width, Math.max(...xs) + mx) - x0;
+  const h = Math.min(bmp.height, Math.max(...ys) + my) - y0;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(w);
+  canvas.height = Math.round(h);
+  canvas.getContext("2d")?.drawImage(bmp, x0, y0, w, h, 0, 0, w, h);
+  bmp.close();
+  return new Promise((resolve) =>
+    canvas.toBlob((b) => resolve(URL.createObjectURL(b ?? blob)), "image/jpeg", 0.9),
+  );
+}
+
 export function CaptureDocument() {
   const navigate = useNavigate();
   const retakeMessage = (useLocation().state as { message?: string } | null)?.message ?? null;
@@ -79,11 +113,10 @@ export function CaptureDocument() {
     try {
       const shot = await grab(1600);
       const quad = quadRef.current;
-      setPending({
-        blob: shot.blob,
-        previewUrl: URL.createObjectURL(shot.blob),
-        corners: quad ? quadToPixels(quad, shot.width, shot.height) : null,
-      });
+      // Live quad when the overlay had a lock, else a second look at the still.
+      const corners =
+        (quad ? quadToPixels(quad, shot.width, shot.height) : null) ?? (await detectCorners(shot.blob));
+      setPending({ blob: shot.blob, previewUrl: await previewUrlFor(shot.blob, corners), corners });
     } catch {
       setError("Couldn't read the camera. Upload a photo instead.");
     } finally {
@@ -124,10 +157,12 @@ export function CaptureDocument() {
     if (!file) return;
     setBusy(true);
     try {
-      // A gallery pick has no detected quad — the API falls back to server-side
-      // corner detection, which is exactly what that path is for.
+      // Gallery picks go through the same confirm screen: detect the quad on
+      // the still so the preview crops and the server gets corners to rectify.
       const jpeg = await toJpeg(file);
-      await upload(jpeg, null);
+      const corners = await detectCorners(jpeg);
+      setPending({ blob: jpeg, previewUrl: await previewUrlFor(jpeg, corners), corners });
+      setBusy(false);
     } catch {
       setError("That file couldn't be read. Try another photo.");
       setBusy(false);
