@@ -110,6 +110,17 @@ export function useCamera(facing: "environment" | "user") {
     };
   }, [facing, deviceId]);
 
+  // The confirm/review screens unmount the <video>; on remount the fresh
+  // element has no srcObject and shows black. Re-attach the live stream after
+  // every render where they've drifted apart.
+  useEffect(() => {
+    const el = videoRef.current;
+    if (el && streamRef.current && el.srcObject !== streamRef.current) {
+      el.srcObject = streamRef.current;
+      void el.play().catch(() => undefined);
+    }
+  });
+
   const grab = useCallback(
     (maxSide?: number) => {
       if (!videoRef.current || status !== "ready") return Promise.reject(new Error("camera not ready"));
