@@ -18,6 +18,7 @@ import numpy as np
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from app.challenge import challenge_verdict
 from app.config import settings
 from app.insightface_adapter import FaceModelUnavailable, InsightFaceAdapter
 from app.matching import cosine_similarity
@@ -241,6 +242,20 @@ def portrait(body: PortraitBody):
 class LivenessMatchBody(BaseModel):
     session_id: str
     frame_count: int = 8
+    challenge_prompt: str | None = None  # "turn_left" | "turn_right"
+
+
+def _frame_yaw(face) -> float | None:
+    """Signed yaw proxy from the 5-point landmarks: nose offset from the eye
+    midpoint, in inter-eye units. ~0 frontal; positive = subject turned to
+    THEIR left (nose moves image-right in the un-mirrored frame)."""
+    if not face.landmarks or len(face.landmarks) < 3:
+        return None
+    (lx, _), (rx, _), (nx, _) = face.landmarks[0], face.landmarks[1], face.landmarks[2]
+    eye_dist = rx - lx
+    if eye_dist < 1e-3:
+        return None
+    return (nx - (lx + rx) / 2) / eye_dist
 
 
 @app.post("/liveness-match")
@@ -262,14 +277,21 @@ def liveness_match(body: LivenessMatchBody):
         # the PAD review floor are eligible to contribute a match score. A
         # spoofed frame can therefore never supply the winning similarity.
         scored: list[tuple[float, float]] = []
+        yaws: list[float] = []
+        face_counts: list[int] = []
         for n in range(body.frame_count):
             try:
                 frame = _load_image(settings().uploads_bucket, f"{body.session_id}/selfie-{n:03d}.jpg")
             except Exception:
                 continue  # missing frames tolerated; >=1 required below
-            face = _largest_face(_adapter.detect_faces(frame))
+            faces = _adapter.detect_faces(frame)
+            face_counts.append(len(faces))
+            face = _largest_face(faces)
             if face is None:
                 continue
+            yaw = _frame_yaw(face)
+            if yaw is not None:
+                yaws.append(yaw)
             liveness = _pad_score(frame, face)
             match = cosine_similarity(embed_a, _embedding(frame, face)) if liveness >= settings().liveness_review_threshold else 0.0
             scored.append((liveness, match))
@@ -277,7 +299,11 @@ def liveness_match(body: LivenessMatchBody):
             raise HTTPException(422, {"error": {"code": "no_usable_frames"}})
         best_liveness = max(l for l, _ in scored)
         best_match = max(m for _, m in scored)
-        return {"liveness": round(best_liveness, 4), "match": round(best_match, 4), "liveness_mode": "passive"}
+        out = {"liveness": round(best_liveness, 4), "match": round(best_match, 4), "liveness_mode": "passive"}
+        if body.challenge_prompt in ("turn_left", "turn_right"):
+            out["challenge"] = challenge_verdict(body.challenge_prompt, yaws, face_counts)
+            out["liveness_mode"] = "active"
+        return out
     except FaceModelUnavailable as exc:
         raise HTTPException(503, {"error": {"code": "face_model_unavailable", "message": str(exc)}})
 

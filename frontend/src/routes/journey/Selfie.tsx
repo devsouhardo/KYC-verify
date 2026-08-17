@@ -5,7 +5,7 @@ import { Card } from "../../components/Card";
 import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
 import { Icon, type IconName } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
-import { api, isApiError, toJpeg, type ChallengePrompt } from "../../lib/api";
+import { api, isApiError, toJpeg, type ChallengePrompt, type FaceResult } from "../../lib/api";
 import { useCamera } from "../../lib/camera";
 import { journey } from "../../lib/journey";
 import { ProcessingScreen } from "./Processing";
@@ -21,6 +21,11 @@ const STEPS = [
 // passive liveness without making the applicant hold a pose.
 const BURST_FRAMES = 8;
 const BURST_INTERVAL_MS = 250;
+// Challenge burst: longer window so a full head turn fits in the recording.
+const CHALLENGE_FRAMES = 12;
+const CHALLENGE_INTERVAL_MS = 200;
+/** Beat between showing the prompt and recording, so the turn lands on film. */
+const CHALLENGE_LEAD_MS = 900;
 /** Frames the upload fallback sends when there's no camera to burst from. */
 const FALLBACK_FRAMES = 3;
 
@@ -31,34 +36,57 @@ const TIPS: { icon: IconName; text: string }[] = [
 ];
 
 const PROMPTS: Record<ChallengePrompt, string> = {
-  blink_twice: "Blink twice",
-  turn_left: "Turn your head to the left",
-  turn_right: "Turn your head to the right",
+  turn_left: "Turn your head to the LEFT",
+  turn_right: "Turn your head to the RIGHT",
 };
 
-type Phase = "intro" | "capturing" | "deciding";
+/** Corrective guidance when the previous challenge burst didn't pass. */
+function guidanceFor(res: Extract<FaceResult, { status: "challenge" }>): string | null {
+  const dir = res.prompt === "turn_left" ? "left" : "right";
+  switch (res.reason) {
+    case "wrong_direction":
+      return `You turned ${res.observed} but we asked for ${res.expected}. This time turn ${dir}.`;
+    case "no_turn":
+      return `We didn't see your head turn. Turn clearly to the ${dir}, then look back at the camera.`;
+    case "no_face":
+      return "We couldn't see your face. Keep it inside the circle in good light.";
+    case "multiple_faces":
+      return "Make sure only you are in the frame.";
+    default:
+      return null;
+  }
+}
 
-/** Selfie + liveness (UX flow S6/S7). One burst answers both the match and the
-    passive liveness check; a borderline liveness score comes back as a single
-    randomized challenge, which is just another burst under a spoken prompt. */
+type Phase = "intro" | "burst" | "challenge" | "checking";
+
+/** Selfie + liveness (UX flow S6/S7). A hold-still burst feeds the face match
+    and passive liveness; the server then always demands one randomized head-turn
+    challenge, recorded as a second burst and verified against the prompt. A
+    wrong or missing turn comes back with corrective guidance and a fresh
+    prompt, up to the attempt cap. */
 export function Selfie() {
   const navigate = useNavigate();
   const { videoRef, status: cam, grab, devices, activeId, selectDevice } = useCamera("user");
   const [phase, setPhase] = useState<Phase>("intro");
   const [challenge, setChallenge] = useState<ChallengePrompt | null>(null);
+  const [guide, setGuide] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const running = useRef(false);
+  // Frames already uploaded this session: challenge bursts append after the
+  // hold-still burst so the server sees one ordered sequence (straight → turn).
+  const framesSent = useRef(0);
 
   const noCamera = cam === "denied" || cam === "unavailable";
 
   const finish = useCallback(
-    async (frameCount: number) => {
-      setPhase("deciding");
+    async () => {
+      setPhase("checking");
       try {
-        const res = await api.face(frameCount);
+        const res = await api.face(framesSent.current);
         if (res.status === "challenge") {
           setChallenge(res.prompt);
-          setPhase("capturing");
+          setGuide(guidanceFor(res));
+          setPhase("challenge");
           return;
         }
         if (res.redirect_url) journey.redirectUrl = res.redirect_url;
@@ -79,22 +107,28 @@ export function Selfie() {
 
   // The burst itself: grab frames on a fixed cadence and upload each as it is
   // taken, so the network cost overlaps the capture instead of following it.
+  // A challenge burst is the same loop, longer and after a get-ready beat.
   useEffect(() => {
-    if (phase !== "capturing" || cam !== "ready" || running.current) return;
+    if ((phase !== "burst" && phase !== "challenge") || cam !== "ready" || running.current) return;
     running.current = true;
     let cancelled = false;
+    const frames = phase === "challenge" ? CHALLENGE_FRAMES : BURST_FRAMES;
+    const interval = phase === "challenge" ? CHALLENGE_INTERVAL_MS : BURST_INTERVAL_MS;
     const uploads: Promise<void>[] = [];
 
     (async () => {
       try {
-        for (let i = 0; i < BURST_FRAMES; i++) {
+        if (phase === "challenge") await new Promise((r) => setTimeout(r, CHALLENGE_LEAD_MS));
+        const base = framesSent.current;
+        for (let i = 0; i < frames; i++) {
           if (cancelled) return;
           const shot = await grab(800);
-          uploads.push(api.upload("selfie", shot.blob, { frame: i }));
-          await new Promise((r) => setTimeout(r, BURST_INTERVAL_MS));
+          uploads.push(api.upload("selfie", shot.blob, { frame: base + i }));
+          await new Promise((r) => setTimeout(r, interval));
         }
+        framesSent.current = base + frames;
         await Promise.all(uploads);
-        if (!cancelled) await finish(BURST_FRAMES);
+        if (!cancelled) await finish();
       } catch {
         if (cancelled) return;
         setError("We couldn't capture your selfie. Try again.");
@@ -111,27 +145,31 @@ export function Selfie() {
   }, [phase, cam, grab, finish]);
 
   /** No usable camera: one uploaded photo, repeated so the face service has a
-      consistent frame set. Passive liveness will score it low, which routes the
-      session to human review rather than silently passing it. */
+      consistent frame set. It cannot answer a turn challenge, so the server
+      exhausts the attempts and routes to human review rather than approving. */
   async function onFilePicked(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    setPhase("deciding");
+    setPhase("checking");
     setError(null);
     try {
       const jpeg = await toJpeg(file, 800);
+      const base = framesSent.current;
       await Promise.all(
-        Array.from({ length: FALLBACK_FRAMES }, (_, i) => api.upload("selfie", jpeg, { frame: i })),
+        Array.from({ length: FALLBACK_FRAMES }, (_, i) => api.upload("selfie", jpeg, { frame: base + i })),
       );
-      await finish(FALLBACK_FRAMES);
+      framesSent.current = base + FALLBACK_FRAMES;
+      await finish();
     } catch {
       setError("That photo couldn't be uploaded. Try again.");
       setPhase("intro");
     }
   }
 
-  if (phase === "deciding") {
+  // Camera-less "checking" has nothing live to show; everyone else keeps the
+  // camera on screen through the whole check — it never goes dark mid-flow.
+  if (phase === "checking" && noCamera) {
     return (
       <ProcessingScreen
         title="Checking it's really you…"
@@ -141,7 +179,8 @@ export function Selfie() {
     );
   }
 
-  if (phase === "capturing") {
+  if (phase === "burst" || phase === "challenge" || phase === "checking") {
+    const checking = phase === "checking";
     return (
       <JourneyShell
         steps={STEPS}
@@ -161,11 +200,16 @@ export function Selfie() {
       >
         <div className={s.layout}>
           <div className="stack-sm">
-            <h1 className="t-display-lg">{challenge ? PROMPTS[challenge] : "Hold still…"}</h1>
-            <p className="t-body">
-              {challenge
-                ? "One more check — follow the instruction above while we record."
-                : "Keep your face inside the circle for a couple of seconds."}
+            <h1 className="t-display-lg">
+              {checking ? "Checking…" : challenge ? PROMPTS[challenge] : "Hold still…"}
+            </h1>
+            <p className="t-body" role={guide ? "alert" : undefined}>
+              {checking
+                ? "Hold on — matching your face to your ID."
+                : (guide ??
+                  (challenge
+                    ? "Turn your head, then look back at the camera while we record."
+                    : "Keep your face inside the circle for a couple of seconds."))}
             </p>
           </div>
           {!noCamera ? (
@@ -175,7 +219,7 @@ export function Selfie() {
                 videoRef={videoRef}
                 mirror
                 locked
-                guidance={cam === "ready" ? "Recording…" : "Starting camera…"}
+                guidance={checking ? "Checking…" : cam === "ready" ? "Recording…" : "Starting camera…"}
               />
             </div>
           ) : null}
@@ -193,7 +237,7 @@ export function Selfie() {
     </Button>
   ) : (
     <div className="stack-sm">
-      <Button block disabled={cam !== "ready"} onClick={() => setPhase("capturing")}>
+      <Button block disabled={cam !== "ready"} onClick={() => setPhase("burst")}>
         {cam === "ready" ? (error ? "Try again" : "Start") : "Starting camera…"}
       </Button>
       <Button block variant="tertiary">

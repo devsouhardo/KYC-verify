@@ -86,11 +86,21 @@ export type ExtractResult =
   | { status: "face_pending"; fields: ExtractedFields }
   | { status: "doc_captured" | "review"; reason: ExtractFailureReason; attempts_left?: number };
 
-export type ChallengePrompt = "blink_twice" | "turn_left" | "turn_right";
+export type ChallengePrompt = "turn_left" | "turn_right";
 
-/** POST /j/face — either one randomized active-liveness challenge, or the verdict. */
+/** Why the previous challenge burst didn't pass (drives on-screen guidance). */
+export type ChallengeIssue = "wrong_direction" | "no_turn" | "no_face" | "multiple_faces";
+
+/** POST /j/face — a randomized active-liveness challenge (with guidance when a
+    previous attempt failed), or the verdict. */
 export type FaceResult =
-  | { status: "challenge"; prompt: ChallengePrompt }
+  | {
+      status: "challenge";
+      prompt: ChallengePrompt;
+      reason?: ChallengeIssue;
+      observed?: "left" | "right" | "none";
+      expected?: "left" | "right";
+    }
   | { status: "approved" | "review" | "declined"; redirect_url: string | null };
 
 // ---- Dashboard (/d/*) ----

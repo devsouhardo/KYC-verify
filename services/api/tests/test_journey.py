@@ -115,3 +115,23 @@ def test_webhook_signature_roundtrip():
     assert verify("whsec_test", good, body)
     assert not verify("whsec_test", good, body + b" ")   # tampered body
     assert not verify("whsec_test", header, body)         # stale timestamp
+
+
+def test_live_flow_requires_and_verifies_turn_challenge(key):
+    r = client.post("/v1/sessions", json={"level": "lv_default", "reference": "live-1"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    sid = r.json()["id"]
+    # Test keys mint sandbox sessions; flip to live to exercise the real path
+    # (stub face client answers the challenge affirmatively in local mode).
+    store().update_session(sid, lambda d: {**d, "live": True})
+    client.post("/j/consent", json={"token": token})
+    client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"})
+    client.post("/j/extract", json={"token": token})
+    client.post("/j/confirm", json={"token": token})
+
+    first = client.post("/j/face", json={"token": token}).json()
+    assert first["status"] == "challenge"
+    assert first["prompt"] in ("turn_left", "turn_right")
+
+    second = client.post("/j/face", json={"token": token, "frame_count": 20}).json()
+    assert second["status"] == "approved"

@@ -13,7 +13,7 @@ from app.config import settings
 class FaceClient(Protocol):
     def rectify(self, session_id: str, corners: dict) -> dict: ...
     def portrait(self, session_id: str) -> dict: ...
-    def liveness_match(self, session_id: str, frame_count: int) -> dict: ...
+    def liveness_match(self, session_id: str, frame_count: int, challenge: str | None = None) -> dict: ...
 
 
 class StubFaceClient:
@@ -23,8 +23,12 @@ class StubFaceClient:
     def portrait(self, session_id: str) -> dict:
         return {"found": True, "cached": True}
 
-    def liveness_match(self, session_id: str, frame_count: int) -> dict:
-        return {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
+    def liveness_match(self, session_id: str, frame_count: int, challenge: str | None = None) -> dict:
+        out = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
+        if challenge:
+            out["liveness_mode"] = "active"
+            out["challenge"] = {"ok": True, "observed": challenge.removeprefix("turn_"), "issue": None}
+        return out
 
 
 class HttpFaceClient:
@@ -61,10 +65,10 @@ class HttpFaceClient:
         r.raise_for_status()
         return r.json()
 
-    def liveness_match(self, session_id: str, frame_count: int) -> dict:
+    def liveness_match(self, session_id: str, frame_count: int, challenge: str | None = None) -> dict:
         r = httpx.post(
             f"{settings().face_service_url}/liveness-match",
-            json={"session_id": session_id, "frame_count": frame_count},
+            json={"session_id": session_id, "frame_count": frame_count, "challenge_prompt": challenge},
             headers=self._headers(),
             timeout=60,
         )
