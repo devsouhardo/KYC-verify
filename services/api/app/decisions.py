@@ -10,14 +10,18 @@ reason so reviewers see why. The decline floor never moves."""
 import datetime
 
 DEFAULT_THRESHOLDS = {
-    "match_min": 0.85,
+    # Calibrated for raw ArcFace cosine between a document portrait and a live
+    # selfie (cross-domain): genuine pairs land ~0.30-0.65, impostors <~0.20.
+    # The old 0.85 was a same-domain verification number no honest doc-selfie
+    # pair reaches — it auto-declined real people.
+    "match_min": 0.45,
     "liveness_min": 0.90,
     "ocr_conf_min": 0.85,
     "old_doc_years": 7,        # portrait older than this counts as old
-    "old_doc_match_delta": 0.05,  # approve-threshold relaxation for old docs
+    "old_doc_match_delta": 0.08,  # approve-threshold relaxation for old docs
 }
 # Below the decline floor a match is a clear mismatch, not a borderline case.
-MATCH_DECLINE_FLOOR = 0.55
+MATCH_DECLINE_FLOOR = 0.20
 LIVENESS_DECLINE_FLOOR = 0.50
 
 # BD smart NID validity: portrait age ~ expiry minus 10 years when no issue date.

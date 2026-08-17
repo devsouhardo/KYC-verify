@@ -341,9 +341,9 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
         scores = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
         ref = doc.get("reference", "")
         if "decline" in ref:
-            scores = {"liveness": 0.95, "match": 0.20, "liveness_mode": "passive"}
+            scores = {"liveness": 0.95, "match": 0.10, "liveness_mode": "passive"}
         elif "review" in ref:
-            scores = {"liveness": 0.95, "match": 0.70, "liveness_mode": "passive"}
+            scores = {"liveness": 0.95, "match": 0.35, "liveness_mode": "passive"}
         elif "challenge" in ref and not doc.get("face_challenge"):
             scores = {"liveness": 0.65, "match": 0.92, "liveness_mode": "passive"}
         if "slow" in ref:

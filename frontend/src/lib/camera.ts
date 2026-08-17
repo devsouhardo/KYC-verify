@@ -59,9 +59,13 @@ export function useCamera(facing: "environment" | "user") {
       return;
     }
     setStatus("starting");
+    // Resolution matters: without constraints many phones hand over 640×480,
+    // which leaves the NID portrait ~70 px tall — unusable for OCR and face
+    // match alike. `ideal` degrades gracefully on cameras that can't reach it.
+    const quality = { width: { ideal: 2560 }, height: { ideal: 1440 } };
     const video: MediaTrackConstraints = deviceId
-      ? { deviceId: { exact: deviceId } }
-      : { facingMode: facing };
+      ? { deviceId: { exact: deviceId }, ...quality }
+      : { facingMode: facing, ...quality };
     navigator.mediaDevices
       .getUserMedia({ video, audio: false })
       .then((stream) => {
