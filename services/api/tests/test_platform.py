@@ -127,19 +127,19 @@ def test_age_aware_decision_bands():
     assert portrait_age_years(old_fields) > 7
     assert portrait_age_years(new_fields) < 7
 
-    face = {"liveness": 0.95, "match": 0.82}  # below the 0.85 default
+    face = {"liveness": 0.95, "match": 0.42}  # below the 0.45 default
     checks = {"doc_expiry": "pass"}
-    # New doc at 0.82: borderline -> review.
+    # New doc at 0.42: borderline -> review.
     outcome, reasons = decide({"fields": new_fields, "checks": checks}, face, {}, 0)
     assert outcome == "review" and "face_match_borderline" in reasons
-    # Old doc at 0.82: within the relaxed old-doc band -> approved.
+    # Old doc at 0.42: within the relaxed old-doc band -> approved.
     outcome, reasons = decide({"fields": old_fields, "checks": checks}, face, {}, 0)
     assert outcome == "approved", reasons
     # Old doc below even the relaxed band: review with the old-doc reason.
-    outcome, reasons = decide({"fields": old_fields, "checks": checks}, {"liveness": 0.95, "match": 0.75}, {}, 0)
+    outcome, reasons = decide({"fields": old_fields, "checks": checks}, {"liveness": 0.95, "match": 0.30}, {}, 0)
     assert outcome == "review" and "old_document_portrait" in reasons
     # Decline floor never moves, old doc or not.
-    outcome, _ = decide({"fields": old_fields, "checks": checks}, {"liveness": 0.95, "match": 0.40}, {}, 0)
+    outcome, _ = decide({"fields": old_fields, "checks": checks}, {"liveness": 0.95, "match": 0.15}, {}, 0)
     assert outcome == "declined"
 
 
