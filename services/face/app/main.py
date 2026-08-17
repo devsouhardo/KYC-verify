@@ -131,7 +131,9 @@ def _detect_document_quad(image_rgb: np.ndarray) -> np.ndarray | None:
     edges = cv2.Canny(blur, 50, 150)
     edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=2)
     contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    area_min = 0.25 * image_rgb.shape[0] * image_rgb.shape[1]
+    # ponytail: 8% floor — hand-held cards at arm's length sit well under 25%;
+    # raise it back if background clutter starts winning the contour race.
+    area_min = 0.08 * image_rgb.shape[0] * image_rgb.shape[1]
     best = None
     for c in sorted(contours, key=cv2.contourArea, reverse=True)[:5]:
         if cv2.contourArea(c) < area_min:
