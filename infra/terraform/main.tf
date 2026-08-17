@@ -188,6 +188,12 @@ resource "google_cloud_run_v2_service" "api" {
         value = "docai"
       }
       env {
+        # Tier 2 of the ladder; without it non-MRZ documents (both NID types)
+        # have no extraction path while the identity processors stay flagged off.
+        name  = "GEMINI_MODEL"
+        value = "gemini-2.5-flash"
+      }
+      env {
         name  = "DOCAI_LOCATION"
         value = var.docai_location
       }
