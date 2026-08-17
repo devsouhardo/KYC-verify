@@ -58,6 +58,17 @@ export function analyzeFrame(video: HTMLVideoElement, prev: Uint8ClampedArray | 
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (!vw || !vh) return null;
+  return analyzeSource(video, vw, vh, prev);
+}
+
+/** Same pipeline over a still (gallery pick, captured frame): quad detection
+    without the motion signal the live loop uses. */
+export function analyzeSource(
+  source: CanvasImageSource,
+  vw: number,
+  vh: number,
+  prev: Uint8ClampedArray | null,
+): FrameAnalysis | null {
   const w = WIDTH;
   const h = Math.max(1, Math.round((WIDTH * vh) / vw));
 
@@ -66,7 +77,7 @@ export function analyzeFrame(video: HTMLVideoElement, prev: Uint8ClampedArray | 
   probe.height = h;
   const ctx = probe.getContext("2d", { willReadFrequently: true });
   if (!ctx) return null;
-  ctx.drawImage(video, 0, 0, w, h);
+  ctx.drawImage(source, 0, 0, w, h);
   const { data } = ctx.getImageData(0, 0, w, h);
 
   const gray = new Uint8ClampedArray(w * h);
@@ -85,7 +96,10 @@ export function analyzeFrame(video: HTMLVideoElement, prev: Uint8ClampedArray | 
     }
   }
 
-  const box = boundingBand(edges, w, h);
+  // Edge blob first; when the card sits on a hand the palm's own texture
+  // merges them into one non-card-shaped blob, so fall back to brightness —
+  // a light card stays separable from the darker hand/table around it.
+  const box = boundingBand(edges, w, h) ?? brightBox(gray, w, h);
   const quad = box ? refineQuad(grad, w, h, box) : null;
 
   // Focus + motion are measured inside the detection when there is one, so a
@@ -119,6 +133,31 @@ interface Box {
   x1: number;
   y0: number;
   y1: number;
+}
+
+/** Brightest-pixels blob, tried at a few luminance percentiles: a generous cut
+    bleeds into lit skin around the card, a stingy one splits the card. First
+    threshold whose blob passes the card-shape gates wins. Percentile, not
+    absolute: works in dim light as long as the card outshines what holds it. */
+function brightBox(gray: Uint8ClampedArray, w: number, h: number): Box | null {
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < gray.length; i++) hist[gray[i]]++;
+  for (const pct of [0.88, 0.8, 0.93]) {
+    let cum = 0;
+    let thr = 255;
+    for (let v = 0; v < 256; v++) {
+      cum += hist[v];
+      if (cum >= gray.length * pct) {
+        thr = v;
+        break;
+      }
+    }
+    const mask = new Uint8Array(gray.length);
+    for (let i = 0; i < gray.length; i++) if (gray[i] >= thr) mask[i] = 1;
+    const box = boundingBand(mask, w, h);
+    if (box) return box;
+  }
+  return null;
 }
 
 /** Block size for the coarse occupancy grid the blob search runs on. */
