@@ -261,7 +261,25 @@ def confirm(body: ConfirmBody):
     return {"status": state.FACE_PENDING}
 
 
-CHALLENGE_PROMPTS = ("blink_twice", "turn_left", "turn_right")
+CHALLENGE_PROMPTS = ("turn_left", "turn_right")  # verifiable from head yaw
+
+
+def _issue_challenge(doc: dict, previous: str | None = None, issue: str | None = None, observed: str | None = None) -> dict:
+    """Mint a fresh random turn prompt (never repeating the one just failed, so
+    'you turned left' guidance can't be answered by holding the same pose) and
+    hand the session back to FACE_PENDING for another guided burst."""
+    import secrets as _secrets
+
+    prompt = _secrets.choice([p for p in CHALLENGE_PROMPTS if p != previous] or list(CHALLENGE_PROMPTS))
+    store().update_session(doc["id"], lambda d: {**d, "face_challenge": {"prompt": prompt}})
+    store().append_event(doc["id"], {"type": "liveness_challenge", "prompt": prompt, "issue": issue, "observed": observed})
+    state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
+    out: dict = {"status": "challenge", "prompt": prompt}
+    if issue:
+        out["reason"] = issue
+        out["observed"] = observed
+        out["expected"] = (previous or "").removeprefix("turn_")
+    return out
 
 
 class FaceBody(TokenBody):
@@ -274,9 +292,50 @@ def face(body: FaceBody):
     if doc["status"] != state.FACE_PENDING:
         raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot run face from {doc['status']}."}})
     doc = state.transition(store(), doc["id"], state.DECIDING, expect=state.FACE_PENDING)
+    try:
+        return _face_run(doc, body)
+    except Exception:
+        # Any crash mid-check must hand the session back to face_pending, or
+        # every retry 409s against a stuck `deciding` and the applicant's
+        # "Try again" goes nowhere. No-op if the state already moved on.
+        try:
+            state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
+        except Exception:
+            pass
+        raise
+
+
+def _face_run(doc: dict, body: FaceBody) -> dict:
+    import httpx
 
     if doc.get("live", True):
-        scores = face_client().liveness_match(doc["id"], body.frame_count)
+        challenge = doc.get("face_challenge")
+        if not challenge:
+            # Active liveness is mandatory for live sessions: the first call
+            # only mints the turn prompt; scoring happens on the guided burst.
+            return _issue_challenge(doc)
+        try:
+            scores = face_client().liveness_match(doc["id"], body.frame_count, challenge=challenge["prompt"])
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 422:
+                raise
+            # No usable frames (no face at all): same retry path as a bad turn.
+            scores = {"liveness": 0.0, "match": 0.0, "liveness_mode": "active",
+                      "challenge": {"ok": False, "observed": "none", "issue": "no_face"}}
+        verdict = scores.get("challenge") or {}
+        if not verdict.get("ok"):
+            if _attempt(doc, "face_challenge") < settings().max_attempts_per_stage:
+                return _issue_challenge(doc, previous=challenge["prompt"], issue=verdict.get("issue") or "no_turn", observed=verdict.get("observed"))
+            # Out of attempts: cap liveness at the decline floor so decide()
+            # routes to human review (or decline on a clear mismatch) — a
+            # failed active check must never silently approve.
+            from app.decisions import LIVENESS_DECLINE_FLOOR as _floor
+
+            scores["liveness"] = min(scores["liveness"], _floor)
+        else:
+            # A verified head turn is stronger anti-spoof evidence than a
+            # passive score over moving frames; floor it above liveness_min.
+            scores["liveness"] = max(scores["liveness"], 0.95)
     else:
         # Sandbox: canned scores, no face-service call (API doc: fixtures).
         scores = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
