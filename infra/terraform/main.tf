@@ -182,6 +182,12 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.verify_origin
       }
       env {
+        # Without this the API defaults to the stub extractor and live sessions
+        # get canned fields — the ladder never reaches the processor below.
+        name  = "OCR_PROVIDER"
+        value = "docai"
+      }
+      env {
         name  = "DOCAI_LOCATION"
         value = var.docai_location
       }
@@ -207,7 +213,10 @@ resource "google_cloud_run_v2_service" "api" {
 resource "google_cloud_run_v2_service" "face" {
   name     = "veritas-face"
   location = var.region
-  ingress  = "INGRESS_TRAFFIC_INTERNAL_ONLY"
+  # IAM is the auth boundary (run.invoker → api SA only, OIDC-verified at the
+  # front door). Internal-only ingress 404s Cloud Run→Cloud Run calls unless
+  # the api routes egress through a VPC — which this stack deliberately avoids.
+  ingress  = "INGRESS_TRAFFIC_ALL"
   template {
     service_account = google_service_account.face.email
     scaling {
