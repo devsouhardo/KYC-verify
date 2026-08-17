@@ -49,6 +49,7 @@ export function useCamera(facing: "environment" | "user") {
   const [devices, setDevices] = useState<CameraDevice[]>([]);
   const [deviceId, setDeviceId] = useState<string | null>(null); // explicit pick, null → facingMode
   const [activeId, setActiveId] = useState<string | null>(null); // camera actually streaming
+  const [attempt, setAttempt] = useState(0); // bump = drop the stream and re-acquire
   const cleanupEnum = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -108,7 +109,24 @@ export function useCamera(facing: "environment" | "user") {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [facing, deviceId]);
+  }, [facing, deviceId, attempt]);
+
+  // Black-preview watchdog: on some phones getUserMedia succeeds while the OS
+  // hasn't finished releasing the camera (e.g. right after the permission
+  // probe), so the track never delivers frames and the preview stays black
+  // until a manual refresh. If no frames have arrived shortly after "ready",
+  // drop the stream and re-acquire — the refresh, automated. Capped retries.
+  useEffect(() => {
+    if (status !== "ready") return;
+    const id = setTimeout(() => {
+      const el = videoRef.current;
+      const track = streamRef.current?.getVideoTracks()[0];
+      const dead =
+        !el || el.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !track || track.muted || track.readyState === "ended";
+      if (dead) setAttempt((a) => (a < 3 ? a + 1 : a));
+    }, 2500);
+    return () => clearTimeout(id);
+  }, [status, attempt]);
 
   // The confirm/review screens unmount the <video>; on remount the fresh
   // element has no srcObject and shows black. Re-attach the live stream after
