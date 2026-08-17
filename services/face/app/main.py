@@ -267,7 +267,12 @@ def liveness_match(body: LivenessMatchBody):
         # vectors across embedding models is meaningless.
         embed_a = cached[1] if cached and cached[0] == active else None
         if embed_a is None:  # miss or embedder changed: recompute doc side
-            doc = _doc_image(body.session_id)
+            try:
+                doc = _doc_image(body.session_id)
+            except Exception:
+                # Doc upload missing/unreadable: a clean 422 the API can route,
+                # never a 500 that strands the session.
+                raise HTTPException(422, {"error": {"code": "no_document_image"}})
             face, doc = _detect_with_fallback(doc)
             if face is None:
                 raise HTTPException(422, {"error": {"code": "no_face_on_document"}})

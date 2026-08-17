@@ -288,12 +288,25 @@ class FaceBody(TokenBody):
 
 @router.post("/face")
 def face(body: FaceBody):
-    import httpx
-
     doc = _session(body.token)
     if doc["status"] != state.FACE_PENDING:
         raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot run face from {doc['status']}."}})
     doc = state.transition(store(), doc["id"], state.DECIDING, expect=state.FACE_PENDING)
+    try:
+        return _face_run(doc, body)
+    except Exception:
+        # Any crash mid-check must hand the session back to face_pending, or
+        # every retry 409s against a stuck `deciding` and the applicant's
+        # "Try again" goes nowhere. No-op if the state already moved on.
+        try:
+            state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
+        except Exception:
+            pass
+        raise
+
+
+def _face_run(doc: dict, body: FaceBody) -> dict:
+    import httpx
 
     if doc.get("live", True):
         challenge = doc.get("face_challenge")
