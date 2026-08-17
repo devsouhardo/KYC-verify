@@ -11,8 +11,11 @@ from app.config import settings
 
 # Marker tokens per doc type drive the wrong-document fast-fail (spec registry).
 DOC_MARKERS = {
+    # Old and smart NIDs print the same header ("National ID Card" /
+    # "গণপ্রজাতন্ত্রী…") — the markers prove "this is a Bangladesh NID", they
+    # cannot tell card generations apart, so both types share them.
     "bd_nid_smart": ["national id", "গণপ্রজাতন্ত্রী"],
-    "bd_nid_old": ["জাতীয় পরিচয়পত্র"],
+    "bd_nid_old": ["national id", "গণপ্রজাতন্ত্রী"],
     "passport": ["passport", "<<"],
     "bd_dl": ["driving licence", "brta"],
 }

@@ -38,9 +38,13 @@ def _docai_text(image: bytes) -> str:
 
 
 def _wrong_document(text: str, doc_type: str) -> bool:
+    import unicodedata
+
     markers = DOC_MARKERS.get(doc_type, [])
-    lowered = text.lower()
-    return bool(markers) and not any(m in lowered for m in markers)
+    # NFC on both sides: OCR emits Bengali in varying compositions (য় as one
+    # codepoint or base+nukta), which breaks naive substring matching.
+    lowered = unicodedata.normalize("NFC", text.lower())
+    return bool(markers) and not any(unicodedata.normalize("NFC", m) in lowered for m in markers)
 
 
 def _tier1(text: str, doc_type: str) -> dict | None:
@@ -144,9 +148,14 @@ class DocAiExtractor:
         if t2 and gate(t2, 0.85):
             return t2
 
-        t3 = _tier3(images[0], doc_type)
-        if any(f in t3["fields"] for f in REQUIRED_FIELDS):
-            return t3
+        try:
+            t3 = _tier3(images[0], doc_type)
+            if any(f in t3["fields"] for f in REQUIRED_FIELDS):
+                return t3
+        except ExtractionFailed:
+            # No identity processor for this doc type: fall through to the
+            # least-bad candidate instead of failing the whole ladder.
+            pass
         # Nothing survived: return the least-bad candidate so review sees data.
         best = t2 or t1
         if best:
