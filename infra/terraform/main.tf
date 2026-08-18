@@ -139,6 +139,22 @@ resource "google_artifact_registry_repository" "images" {
   location      = var.region
   repository_id = "veritas"
   format        = "DOCKER"
+  # Every merge pushes ~3 GB of face image; without cleanup the repo grows
+  # forever. Keep the 5 newest versions per package — enough to roll back.
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 5
+    }
+  }
+  cleanup_policies {
+    id     = "delete-stale"
+    action = "DELETE"
+    condition {
+      older_than = "2592000s" # 30d — only versions outside keep-recent
+    }
+  }
 }
 
 # ---------- Cloud Run ----------
@@ -160,6 +176,11 @@ resource "google_cloud_run_v2_service" "api" {
       image = local.image_api
       resources {
         limits = { cpu = "1", memory = "512Mi" }
+        # Request-based billing: CPU billed only while serving. Without this
+        # (cpu-throttling=false) every instance billed full CPU through its
+        # ~15-min idle keep-warm — idle cost dwarfed the actual serving cost.
+        cpu_idle          = true
+        startup_cpu_boost = true
       }
       env {
         name  = "GCP_PROJECT"
@@ -237,6 +258,11 @@ resource "google_cloud_run_v2_service" "face" {
       image = local.image_face
       resources {
         limits = { cpu = "4", memory = "4Gi" }
+        # Request-based billing (see api). At 4 vCPU the idle keep-warm was
+        # the single biggest cost line: ~$0.09 per idle window vs ~$0.001 of
+        # actual scoring compute per verification.
+        cpu_idle          = true
+        startup_cpu_boost = true
       }
       env {
         name  = "GCP_PROJECT"
