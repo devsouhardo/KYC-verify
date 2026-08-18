@@ -68,9 +68,10 @@ export function analyzeSource(
   vw: number,
   vh: number,
   prev: Uint8ClampedArray | null,
+  width = WIDTH,
 ): FrameAnalysis | null {
-  const w = WIDTH;
-  const h = Math.max(1, Math.round((WIDTH * vh) / vw));
+  const w = width;
+  const h = Math.max(1, Math.round((width * vh) / vw));
 
   if (!probe) probe = document.createElement("canvas");
   probe.width = w;

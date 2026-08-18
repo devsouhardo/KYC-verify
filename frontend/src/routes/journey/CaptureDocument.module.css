@@ -103,6 +103,10 @@
   pointer-events: none;
 }
 
+.cropNote {
+  color: var(--ink-muted);
+}
+
 /* Upload progress under the confirm preview: starts the moment the photo is
    on screen, so review time and network time overlap. */
 .uploadBar {

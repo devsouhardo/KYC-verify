@@ -61,6 +61,11 @@ class InsightFaceAdapter:
                 kwargs: dict[str, Any] = {
                     "name": self.settings.face_model_pack,
                     "providers": self._providers(),
+                    # Detection (with 5-point kps) + recognition are all we
+                    # consume. The pack's genderage + 2 landmark models would
+                    # otherwise run on EVERY face — pure waste on a 20-frame
+                    # liveness burst.
+                    "allowed_modules": ["detection", "recognition"],
                 }
                 if self.settings.face_model_root:
                     kwargs["root"] = self.settings.face_model_root

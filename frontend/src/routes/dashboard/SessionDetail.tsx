@@ -126,6 +126,12 @@ function DiagnosisCard({
                 {face.liveness.toFixed(2)} · approve ≥ {(t.liveness_min ?? 0.9).toFixed(2)} · decline &lt; {diag.floors.liveness.toFixed(2)}
               </dd>
             </div>
+            {face.pad_score !== undefined && face.pad_score !== face.liveness ? (
+              <div className={s.kv}>
+                <dt>Raw PAD (pre-floor)</dt>
+                <dd>{face.pad_score.toFixed(2)} · liveness shows 0.95 because the head turn verified</dd>
+              </div>
+            ) : null}
             {face.pad ? (
               <div className={s.kv}>
                 <dt>PAD engine</dt>

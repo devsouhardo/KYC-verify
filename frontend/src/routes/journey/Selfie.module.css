@@ -83,6 +83,53 @@
   }
 }
 
+/* "Comparing…" strip during the checking wait: the ID portrait, flowing dots,
+   the camera — something true to look at while the face service works. */
+.compareStrip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--r-lg);
+  background: var(--canvas-soft);
+}
+.compareId {
+  width: 44px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+}
+.compareCam {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-full);
+  background: var(--forest);
+  color: var(--primary);
+}
+.compareDots {
+  display: inline-flex;
+  gap: 5px;
+}
+.compareDots span {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--primary);
+  animation: compareFlow 1.2s infinite ease-in-out;
+}
+.compareDots span:nth-child(2) { animation-delay: 0.2s; }
+.compareDots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes compareFlow {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .compareDots span { animation: none; opacity: 1; }
+}
+
 /* Camera-unavailable fallback: icon-chip + calm instruction, never colour alone. */
 .fallback {
   display: flex;
