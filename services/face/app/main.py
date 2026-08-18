@@ -247,6 +247,18 @@ class PortraitBody(BaseModel):
     session_id: str
 
 
+@app.post("/warm")
+def warm():
+    """Model warm-up: the capture screen pings this (via the API) while the
+    applicant is still photographing, so rectify/portrait/liveness later hit
+    loaded models instead of paying the cold-load tax mid-wait."""
+    try:
+        _adapter.detect_faces(np.zeros((64, 64, 3), dtype=np.uint8))
+    except Exception:
+        pass  # warm-up is best-effort by definition
+    return {"ok": True}
+
+
 @app.post("/portrait")
 def portrait(body: PortraitBody):
     try:

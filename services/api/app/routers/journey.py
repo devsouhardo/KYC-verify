@@ -110,6 +110,20 @@ def _gate_upload(doc: dict, kind: str, frame: int) -> None:
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "frame out of range"}})
 
 
+@router.post("/warmup")
+def warmup(body: TokenBody):
+    """Fire-and-forget from the capture screen: pulls a face instance out of
+    cold start and loads its models while the applicant is still framing the
+    photo, so /j/extract hits a warm service. Token-gated to stop drive-by
+    instance spinning."""
+    _session(body.token)
+    try:
+        face_client().warm()
+    except Exception:
+        pass
+    return {"ok": True}
+
+
 @router.post("/upload-url")
 def upload_url(body: UploadUrlBody):
     doc = _session(body.token)
@@ -187,6 +201,16 @@ def extract(body: TokenBody):
         from app.extraction import StubExtractor
 
         chosen = extractor() if doc.get("live", True) else StubExtractor()
+        # Portrait crop + ghost check overlap the OCR ladder instead of
+        # following it — the two only share the rectified front, already
+        # written above. Shaves the whole face-service leg off the wait.
+        portrait_future = None
+        if doc.get("live", True):
+            from concurrent.futures import ThreadPoolExecutor
+
+            _pp = ThreadPoolExecutor(max_workers=1)
+            portrait_future = _pp.submit(_portrait_fetch, doc["id"])
+            _pp.shutdown(wait=False)
         result = chosen.extract(doc.get("doc_type", "bd_nid_smart"), images)
         if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
             raise ExtractionFailed("all tiers below gate")
@@ -205,35 +229,36 @@ def extract(body: TokenBody):
     store().update_session(doc["id"], lambda d: {**d, "extraction": result, **({"id_number_key": id_no} if id_no else {})})
     store().bump_usage(doc["customer_id"], f"extraction_{result['path']}")  # tier-rate metric
     doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.EXTRACTING)
-    return {"status": doc["status"], "fields": result["fields"], "portrait": _portrait_preview(doc)}
+    portrait_data, ghost = portrait_future.result(timeout=90) if portrait_future else (None, None)
+    if ghost:
+        # Smart-NID ghost cross-check verdict: the decision engine turns a
+        # "fail" into a doc_portrait_mismatch review.
+        store().update_session(
+            doc["id"],
+            lambda d: {**d, "extraction": {**d["extraction"], "checks": {**d["extraction"].get("checks", {}), "ghost_portrait": ghost}}},
+        )
+    return {"status": doc["status"], "fields": result["fields"], "portrait": portrait_data}
 
 
-def _portrait_preview(doc: dict) -> str | None:
-    """Crop the ID portrait now (this also warms the face service's embed-A
-    cache, which /confirm used to do) and return it as a data URL so the
-    applicant can verify the photo we read off their ID is theirs. Best-effort:
-    extraction never fails over the preview."""
+def _portrait_fetch(session_id: str) -> tuple[str | None, str | None]:
+    """Runs CONCURRENTLY with the extraction ladder (both only need the
+    rectified front): crops + caches the ID portrait (embed-A prefetch) and
+    returns (data_url, ghost_verdict). Best-effort — extraction never fails
+    over the preview."""
     import base64
 
-    if not doc.get("live", True):
-        return None
     try:
-        res = face_client().portrait(doc["id"])
-        # Ghost cross-check verdict (smart NID authenticity) rides along: the
-        # decision engine turns a "fail" into a doc_portrait_mismatch review.
+        res = face_client().portrait(session_id)
         gm = res.get("ghost_match")
+        verdict = None
         if gm is not None:
             from app.decisions import GHOST_MATCH_FLOOR
 
             verdict = "fail" if gm < GHOST_MATCH_FLOOR else "pass"
-            store().update_session(
-                doc["id"],
-                lambda d: {**d, "extraction": {**d["extraction"], "checks": {**d["extraction"].get("checks", {}), "ghost_portrait": verdict}}},
-            )
-        data = objects().read(settings().evidence_bucket, f"{doc['id']}/portrait.jpg")
-        return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+        data = objects().read(settings().evidence_bucket, f"{session_id}/portrait.jpg")
+        return "data:image/jpeg;base64," + base64.b64encode(data).decode(), verdict
     except Exception:
-        return None
+        return None, None
 
 
 def _evidence_paths(session_id: str, customer_id: str) -> dict:
