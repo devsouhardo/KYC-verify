@@ -49,6 +49,10 @@ export const journey = {
   /** Portrait cropped from the ID (data URL), shown on the confirm screen. */
   portrait: null as string | null,
 
+  /** Cropped front-of-ID preview (object URL) — the extracting screen shows
+      it under a scan line so the wait has something true to look at. */
+  docPreview: null as string | null,
+
   /** Which doc sides have been uploaded this attempt (drives capture ordering). */
   captured: [] as DocumentSide[],
 
@@ -72,6 +76,8 @@ export const journey = {
     this.bootstrap = null;
     this.fields = null;
     this.portrait = null;
+    if (this.docPreview) URL.revokeObjectURL(this.docPreview);
+    this.docPreview = null;
     this.captured = [];
     sessionStorage.removeItem(DOC_KEY);
     sessionStorage.removeItem(REDIRECT_KEY);

@@ -62,5 +62,19 @@ export function Extracting() {
     );
   }
 
-  return <ProcessingScreen title="Reading your ID…" labels={LABELS} step={0} />;
+  return (
+    <ProcessingScreen
+      title="Reading your ID…"
+      labels={LABELS}
+      step={0}
+      visual={
+        journey.docPreview ? (
+          <div className="scanCard" aria-hidden="true">
+            <img src={journey.docPreview} alt="" />
+            <span className="scanCard__line" />
+          </div>
+        ) : undefined
+      }
+    />
+  );
 }

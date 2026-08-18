@@ -307,7 +307,13 @@ export function CaptureDocument() {
     }
     setBusy(false);
     if (!ok) return;
-    if (!back) frontHash.current = await frameHash(pending.blob);
+    if (!back) {
+      frontHash.current = await frameHash(pending.blob);
+      // Hand the preview to the extracting screen (scan-line visual); the
+      // object URL's ownership moves, so clearPending must not revoke it.
+      if (journey.docPreview) URL.revokeObjectURL(journey.docPreview);
+      journey.docPreview = pending.previewUrl;
+    }
     journey.captured = [...journey.captured, side];
     clearPending();
     if (journey.captured.length >= sides.length) navigate("/extracting");
@@ -316,7 +322,7 @@ export function CaptureDocument() {
   function clearPending() {
     setPending((p) => {
       if (p) {
-        URL.revokeObjectURL(p.previewUrl);
+        if (p.previewUrl !== journey.docPreview) URL.revokeObjectURL(p.previewUrl);
         URL.revokeObjectURL(p.fullUrl);
       }
       return null;

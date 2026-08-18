@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { ProcessingIndicator } from "../../components/ProcessingIndicator";
@@ -10,12 +10,14 @@ interface ProcessingScreenProps {
   labels: string[];
   /** Which spine step is live (0 document, 1 selfie, 2 result). */
   step: number;
+  /** Something true to look at while waiting (e.g. the scanned document). */
+  visual?: ReactNode;
 }
 
 /** The shared "we're working on it" frame. Every long call in the journey —
     extraction and the face decision — renders through this, so waiting always
     looks the same to the applicant. */
-export function ProcessingScreen({ title, labels, step }: ProcessingScreenProps) {
+export function ProcessingScreen({ title, labels, step, visual }: ProcessingScreenProps) {
   const [labelIdx, setLabelIdx] = useState(0);
   const [slow, setSlow] = useState(false);
 
@@ -43,6 +45,8 @@ export function ProcessingScreen({ title, labels, step }: ProcessingScreenProps)
         </span>
 
         <h1 className={`t-display-lg ${s.title}`}>{title}</h1>
+
+        {visual}
 
         <div className={s.sweep}>
           <ProcessingIndicator label={labels[labelIdx % labels.length]} />
