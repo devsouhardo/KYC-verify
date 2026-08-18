@@ -78,6 +78,9 @@ export function Selfie() {
   const navigate = useNavigate();
   const { videoRef, status: cam, grab, devices, activeId, selectDevice } = useCamera("user");
   const [phase, setPhase] = useState<Phase>("intro");
+  // Turn recorded: pairs the "done" buzz/tone with a big visual check for
+  // when the eyes come back to the screen. Text alone doesn't land here.
+  const [turnCaptured, setTurnCaptured] = useState(false);
   const [challenge, setChallenge] = useState<ChallengePrompt | null>(null);
   const [guide, setGuide] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -176,6 +179,7 @@ export function Selfie() {
   // taken, so the network cost overlaps the capture instead of following it.
   // A challenge burst is the same loop, longer and after a get-ready beat.
   useEffect(() => {
+    if (phase === "burst" || phase === "challenge") setTurnCaptured(false);
     if ((phase !== "burst" && phase !== "challenge") || cam !== "ready" || running.current) return;
     running.current = true;
     let cancelled = false;
@@ -205,8 +209,12 @@ export function Selfie() {
         }
         framesSent.current = base + frames;
         // Recording is over — the double buzz/higher tone says "look back at
-        // the screen" without needing eyes on it.
-        if (phase === "challenge" && !cancelled) cue("done");
+        // the screen" without needing eyes on it; the big check confirms it
+        // visually the moment they do.
+        if (phase === "challenge" && !cancelled) {
+          cue("done");
+          setTurnCaptured(true);
+        }
         await Promise.all(uploads);
         if (!cancelled) await finish();
       } catch {
@@ -325,9 +333,16 @@ export function Selfie() {
                         : "Recording…"
                 }
               >
+                {/* Turn recorded: full-frame check, visible the instant the
+                    eyes come back. */}
+                {turnCaptured ? (
+                  <span className={s.gotIt} aria-hidden="true">
+                    <Icon name="check" size={44} />
+                  </span>
+                ) : null}
                 {/* Variant D turn cue: half-frame lime wash + big chevron on the
                     turn side. Mirrored preview, so no direction flip needed. */}
-                {challenge && !checking ? (
+                {challenge && !checking && !turnCaptured ? (
                   <div
                     className={`${s.turnCue} ${challenge === "turn_right" ? s["turnCue--right"] : ""}`}
                     aria-hidden="true"
