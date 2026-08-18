@@ -63,11 +63,74 @@
   cursor: pointer;
 }
 
-/* Live document-edge overlay: sits over the video, under the guide box. */
-.edgeOverlay {
+/* Which-side header: card art chip + title + "Photo 1 of 2" — the side is a
+   picture first, words second, because applicants demonstrably skip the words. */
+.sideRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+.sideBadge {
+  flex: none;
+  width: 72px;
+  padding: 10px;
+  border-radius: var(--r-md);
+  background: var(--forest);
+  color: var(--primary);
+}
+.sideBadgeBack {
+  background: var(--primary);
+  color: var(--forest);
+}
+.cardArt {
+  display: block;
+  width: 100%;
+}
+.stepChip {
+  margin-top: 2px;
+  color: var(--ink-muted);
+  letter-spacing: 0.02em;
+}
+
+/* Faint repeat of the card art inside the aligner box, over the live video. */
+.sideGhost {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 40%;
+  color: rgba(255, 255, 255, 0.5);
   pointer-events: none;
+}
+
+/* Upload progress under the confirm preview: starts the moment the photo is
+   on screen, so review time and network time overlap. */
+.uploadBar {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--canvas-soft);
+  overflow: hidden;
+}
+.uploadFill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--primary);
+  transition: width 0.25s ease-out;
+}
+
+/* Manual 4-point perspective editor. */
+.editorSvg {
+  display: block;
+  width: 100%;
+  border-radius: var(--r-lg);
+  background: var(--forest);
+  touch-action: none;
+}
+.editorHandle {
+  fill: rgba(159, 232, 112, 0.35);
+  stroke: #9fe870;
+  cursor: grab;
 }
 
 /* Captured shot, shown for confirmation before it leaves the device. */

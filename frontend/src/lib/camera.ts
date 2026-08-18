@@ -37,6 +37,21 @@ export async function isBlackFrame(blob: Blob): Promise<boolean> {
   return sum / (px.length * 0.75) < 10;
 }
 
+/** Mean luminance (0-255) of the current video frame, or null before frames
+    arrive. Drives the "too dark" hint before a doomed selfie attempt starts. */
+export function videoLuminance(video: HTMLVideoElement): number | null {
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(video, 0, 0, 16, 16);
+  const px = ctx.getImageData(0, 0, 16, 16).data;
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+  return sum / (px.length * 0.75);
+}
+
 export function grabFrame(video: HTMLVideoElement, maxSide = 1600): Promise<Capture> {
   const vw = video.videoWidth || 720;
   const vh = video.videoHeight || 1280;

@@ -110,6 +110,9 @@ def test_low_quality_portrait_never_auto_declines():
     # Same match with a healthy portrait stays a clear mismatch.
     outcome, reasons = decide(extraction, {**face, "portrait_px": 150}, {}, 0)
     assert outcome == "declined" and reasons == ["face_match_failed"]
+    # Zero usable selfie frames (dark/blurred) = no evidence, so review too.
+    outcome, reasons = decide(extraction, {**face, "portrait_px": 150, "eligible_frames": 0, "match": 0.0}, {}, 0)
+    assert outcome == "review" and "selfie_quality_low" in reasons
 
 
 def test_screening_disabled_is_noop():

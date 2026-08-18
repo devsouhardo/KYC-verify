@@ -67,12 +67,14 @@ def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -
     match_min = t["match_min"] - (t["old_doc_match_delta"] if is_old_doc else 0.0)
 
     low_portrait = (face.get("portrait_px") or PORTRAIT_QUALITY_MIN_PX) < PORTRAIT_QUALITY_MIN_PX
+    # Zero usable selfie frames = absence of evidence, not a mismatch.
+    no_selfie_evidence = face.get("eligible_frames") == 0
 
     if extraction["checks"].get("doc_expiry") == "fail":
         return "declined", ["document_expired"]
     if face["liveness"] < LIVENESS_DECLINE_FLOOR:
         return "declined", ["liveness_failed"]
-    if face["match"] < MATCH_DECLINE_FLOOR and not low_portrait:
+    if face["match"] < MATCH_DECLINE_FLOOR and not low_portrait and not no_selfie_evidence:
         return "declined", ["face_match_failed"]
 
     if face["liveness"] < t["liveness_min"]:
@@ -81,6 +83,8 @@ def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -
         reasons.append("face_match_borderline")
         if low_portrait:
             reasons.append("doc_portrait_low_quality")
+        if no_selfie_evidence:
+            reasons.append("selfie_quality_low")
         if is_old_doc:
             reasons.append("old_document_portrait")
     if extraction["checks"].get("cross_zone") == "fail":

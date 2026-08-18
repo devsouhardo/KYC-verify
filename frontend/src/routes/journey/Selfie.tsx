@@ -6,7 +6,7 @@ import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
 import { Icon, type IconName } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { api, isApiError, toJpeg, type ChallengePrompt, type FaceResult } from "../../lib/api";
-import { isBlackFrame, useCamera } from "../../lib/camera";
+import { isBlackFrame, useCamera, videoLuminance } from "../../lib/camera";
 import { journey } from "../../lib/journey";
 import { ProcessingScreen } from "./Processing";
 import s from "./Selfie.module.css";
@@ -77,6 +77,21 @@ export function Selfie() {
   const framesSent = useRef(0);
 
   const noCamera = cam === "denied" || cam === "unavailable";
+  // Pre-flight lighting check: warn about a dark room BEFORE the burst runs
+  // into no-face retries. Advisory only — Start stays enabled.
+  const [lowLight, setLowLight] = useState(false);
+  useEffect(() => {
+    if (phase !== "intro" || cam !== "ready") {
+      setLowLight(false);
+      return;
+    }
+    const id = setInterval(() => {
+      const v = videoRef.current;
+      const lum = v ? videoLuminance(v) : null;
+      if (lum !== null) setLowLight(lum < 35);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [phase, cam, videoRef]);
 
   const finish = useCallback(
     async () => {
@@ -323,7 +338,7 @@ export function Selfie() {
               shape="oval"
               videoRef={videoRef}
               mirror
-              guidance={error ?? "Keep your face inside the circle"}
+              guidance={error ?? (lowLight ? "Quite dark — find more light" : "Keep your face inside the circle")}
               action={<CameraSelect devices={devices} activeId={activeId} onSelect={selectDevice} />}
             />
           </div>

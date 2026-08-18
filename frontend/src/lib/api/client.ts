@@ -108,6 +108,22 @@ export async function toJpeg(source: Blob, maxDim = 1600): Promise<Blob> {
   );
 }
 
+/** PUT with upload progress — fetch() can't report it, XHR can. */
+function putBlob(url: string, headers: Record<string, string>, blob: Blob, onProgress?: (frac: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    if (onProgress) xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    xhr.onload = () =>
+      xhr.status >= 200 && xhr.status < 300
+        ? resolve()
+        : reject({ kind: "http", status: xhr.status, message: "Upload failed" } satisfies ApiError);
+    xhr.onerror = () => reject({ kind: "network", message: "Upload connection failed" } satisfies ApiError);
+    xhr.send(blob);
+  });
+}
+
 export const api = {
   // ---- Journey ----
 
@@ -127,28 +143,38 @@ export const api = {
     return post<{ status: SessionStatus }>("/j/abandon");
   },
 
-  /** Upload one JPEG. `corners` is the auto-capture quad in the uploaded
-      image's pixel space, clockwise from top-left — it drives server-side
-      perspective rectification; omit it and the server detects corners itself. */
+  /** Upload one JPEG. `corners` is the capture quad in the uploaded image's
+      pixel space, clockwise from top-left — it drives server-side perspective
+      rectification; omit it and the server detects corners itself.
+      Network blips and 5xx are retried twice with backoff (mobile networks
+      flake; the first manual attempt used to just fail in the user's face).
+      `onProgress` reports 0..1 across the PUT. */
   async upload(
     kind: UploadKind,
     blob: Blob,
-    opts: { frame?: number; docType?: DocumentType; corners?: number[][] } = {},
+    opts: { frame?: number; docType?: DocumentType; corners?: number[][]; onProgress?: (frac: number) => void } = {},
   ): Promise<void> {
-    const target = await post<UploadTarget>("/j/upload-url", {
-      kind,
-      frame: opts.frame ?? 0,
-      doc_type: opts.docType ?? "",
-      corners: opts.corners ?? null,
-    });
-    // Local mode returns a relative path served by the API itself.
-    const url = target.url.startsWith("/") ? journey.apiBase + target.url : target.url;
-    const res = await fetch(url, {
-      method: "PUT",
-      headers: { "Content-Type": "image/jpeg", ...target.headers },
-      body: blob,
-    });
-    if (!res.ok) throw { kind: "http", status: res.status, message: "Upload failed" } satisfies ApiError;
+    let lastErr: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 300 * 3 ** (attempt - 1)));
+      try {
+        const target = await post<UploadTarget>("/j/upload-url", {
+          kind,
+          frame: opts.frame ?? 0,
+          doc_type: opts.docType ?? "",
+          corners: opts.corners ?? null,
+        });
+        // Local mode returns a relative path served by the API itself.
+        const url = target.url.startsWith("/") ? journey.apiBase + target.url : target.url;
+        await putBlob(url, { "Content-Type": "image/jpeg", ...target.headers }, blob, opts.onProgress);
+        return;
+      } catch (e) {
+        // 4xx is a real answer (bad state, bad frame) — don't hammer it.
+        if (typeof e === "object" && e !== null && (e as ApiError).kind === "http" && (e as { status: number }).status < 500) throw e;
+        lastErr = e;
+      }
+    }
+    throw lastErr;
   },
 
   extract(): Promise<ExtractResult> {
