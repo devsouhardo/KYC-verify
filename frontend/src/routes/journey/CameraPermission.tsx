@@ -12,6 +12,7 @@ type Phase = "primer" | "requesting" | "blocked";
 export function CameraPermission() {
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>("primer");
+  const [errName, setErrName] = useState<string | null>(null);
 
   // Real browser request. Grant → continue; deny / no camera / insecure
   // context (getUserMedia missing) → the blocked recovery state, which always
@@ -27,7 +28,10 @@ export function CameraPermission() {
       const stream = await media.getUserMedia({ video: true });
       stream.getTracks().forEach((t) => t.stop()); // nothing is recorded yet
       navigate("/document");
-    } catch {
+    } catch (e) {
+      // Surfaced in the blocked view: "NotAllowedError" with permission
+      // granted almost always means an in-app browser, not the user's fault.
+      setErrName((e as Error)?.name ?? "unknown");
       setPhase("blocked");
     }
   }
@@ -108,6 +112,12 @@ export function CameraPermission() {
                 </span>
               </li>
             </ol>
+            <p className="t-small">
+              Opened this link inside another app (WhatsApp, Facebook, Instagram)? Its built-in
+              browser often blocks the camera even when permission is allowed — use the app&apos;s
+              menu to open this page in Chrome or Safari instead.
+            </p>
+            {errName ? <p className="t-caption">Technical detail: {errName}</p> : null}
           </Card>
         </div>
       ) : (

@@ -13,7 +13,9 @@ export function isDesktopExperience(): boolean {
 // In-app webviews (Instagram/Facebook/Messenger/TikTok/Line/WeChat) block or break
 // getUserMedia, so the journey can't capture. UA sniffing is the only practical
 // signal; these tokens are stable and documented by the vendors.
-const WEBVIEW_UA = /FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly|Line\/|MicroMessenger/i;
+// "; wv)" is Android's generic WebView marker — the biggest source of
+// "permission allowed but camera says denied" reports.
+const WEBVIEW_UA = /FBAN|FBAV|FB_IAB|Instagram|Messenger|TikTok|musical_ly|Line\/|MicroMessenger|WhatsApp|Snapchat|Twitter|; wv\)|GSA\//i;
 
 export function isInAppWebview(): boolean {
   return typeof navigator !== "undefined" && WEBVIEW_UA.test(navigator.userAgent);

@@ -143,3 +143,27 @@
   width: 100%;
   cursor: pointer;
 }
+
+/* "Got it" — the turn is recorded. Scale-in check, calm after entry. */
+.gotIt {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  translate: -50% -50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: var(--r-full);
+  background: var(--primary);
+  color: var(--forest);
+  animation: gotItIn 0.35s var(--ease-out);
+}
+@keyframes gotItIn {
+  from { transform: scale(0.4); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gotIt { animation: none; }
+}
