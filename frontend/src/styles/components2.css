@@ -480,3 +480,35 @@
     justify-content: center;
   }
 }
+
+/* Extracting wait: the applicant's own captured card being "scanned" — a lime
+   line sweeping the crop. Transform-only; the line hides under reduced motion
+   (the sweep indicator still carries the working state). */
+.scanCard {
+  position: relative;
+  width: min(320px, 78vw);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgba(14, 15, 12, 0.14);
+}
+.scanCard img {
+  display: block;
+  width: 100%;
+}
+.scanCard__line {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--primary);
+  box-shadow: 0 0 12px rgba(159, 232, 112, 0.9);
+  animation: scanSweep 2.2s ease-in-out infinite alternate;
+}
+@keyframes scanSweep {
+  from { transform: translateY(0); }
+  to { transform: translateY(calc(min(320px, 78vw) / 1.6)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scanCard__line { display: none; }
+}

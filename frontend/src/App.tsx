@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { createBrowserRouter, Navigate, RouterProvider, useRouteError } from "react-router-dom";
 import { useIsDesktop } from "./lib/device";
 import { journey } from "./lib/journey";
@@ -23,13 +23,29 @@ import { UnsupportedBrowser } from "./routes/journey/UnsupportedBrowser";
 
 // Dashboard (ops)
 import { Gate } from "./routes/dashboard/Gate";
-import { Overview } from "./routes/dashboard/Overview";
-import { ReviewQueue, SessionsList } from "./routes/dashboard/SessionsList";
-import { SessionDetail } from "./routes/dashboard/SessionDetail";
-import { CreateLink } from "./routes/dashboard/CreateLink";
-import { ApiKeys } from "./routes/dashboard/ApiKeys";
-import { Levels } from "./routes/dashboard/Levels";
-import { Webhooks } from "./routes/dashboard/Webhooks";
+
+// The ops dashboard is lazy: applicants (the overwhelming majority of visits,
+// on phones) never download its tables, QR codes or the diagnosis panel —
+// it was ~40% of the bundle.
+const Overview = lazy(() => import("./routes/dashboard/Overview").then((m) => ({ default: m.Overview })));
+const SessionsList = lazy(() => import("./routes/dashboard/SessionsList").then((m) => ({ default: m.SessionsList })));
+const ReviewQueue = lazy(() => import("./routes/dashboard/SessionsList").then((m) => ({ default: m.ReviewQueue })));
+const SessionDetail = lazy(() => import("./routes/dashboard/SessionDetail").then((m) => ({ default: m.SessionDetail })));
+const CreateLink = lazy(() => import("./routes/dashboard/CreateLink").then((m) => ({ default: m.CreateLink })));
+const ApiKeys = lazy(() => import("./routes/dashboard/ApiKeys").then((m) => ({ default: m.ApiKeys })));
+const Levels = lazy(() => import("./routes/dashboard/Levels").then((m) => ({ default: m.Levels })));
+const Webhooks = lazy(() => import("./routes/dashboard/Webhooks").then((m) => ({ default: m.Webhooks })));
+
+/** Auth gate + suspense boundary for the lazy dashboard chunk. */
+function Dash({ children }: { children: ReactNode }) {
+  return (
+    <Gate>
+      <Suspense fallback={<main className="page page--center"><p className="t-body">Loading…</p></main>}>
+        {children}
+      </Suspense>
+    </Gate>
+  );
+}
 
 /** Root is the product landing — unless this tab is carrying a session token,
     in which case the visitor is an applicant and the journey bootstrap owns the
@@ -85,14 +101,14 @@ const router = createBrowserRouter([
       { path: "unsupported", element: <UnsupportedBrowser /> },
 
       // Dashboard
-      { path: "dashboard", element: <Gate><Overview /></Gate> },
-      { path: "dashboard/sessions", element: <Gate><SessionsList /></Gate> },
-      { path: "dashboard/sessions/:id", element: <Gate><SessionDetail /></Gate> },
-      { path: "dashboard/review", element: <Gate><ReviewQueue /></Gate> },
-      { path: "dashboard/create", element: <Gate><CreateLink /></Gate> },
-      { path: "dashboard/keys", element: <Gate><ApiKeys /></Gate> },
-      { path: "dashboard/levels", element: <Gate><Levels /></Gate> },
-      { path: "dashboard/webhooks", element: <Gate><Webhooks /></Gate> },
+      { path: "dashboard", element: <Dash><Overview /></Dash> },
+      { path: "dashboard/sessions", element: <Dash><SessionsList /></Dash> },
+      { path: "dashboard/sessions/:id", element: <Dash><SessionDetail /></Dash> },
+      { path: "dashboard/review", element: <Dash><ReviewQueue /></Dash> },
+      { path: "dashboard/create", element: <Dash><CreateLink /></Dash> },
+      { path: "dashboard/keys", element: <Dash><ApiKeys /></Dash> },
+      { path: "dashboard/levels", element: <Dash><Levels /></Dash> },
+      { path: "dashboard/webhooks", element: <Dash><Webhooks /></Dash> },
 
       // The dashboard used to live under /app; keep those links working.
       { path: "app", element: <Navigate to="/dashboard/sessions" replace /> },

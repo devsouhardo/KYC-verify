@@ -17,12 +17,13 @@ const STEPS = [
   { id: "result", label: "Result" },
 ];
 
-// Burst shape: ~8 frames over ~2 s gives the face service enough motion to read
-// passive liveness without making the applicant hold a pose.
-const BURST_FRAMES = 8;
+// Burst shape: ~6 frames over ~1.5 s gives the face service enough motion to
+// read passive liveness without making the applicant hold a pose. Every frame
+// costs a detect+PAD+embed server-side, so fewer frames = faster verdicts.
+const BURST_FRAMES = 6;
 const BURST_INTERVAL_MS = 250;
-// Challenge burst: longer window so a full head turn fits in the recording.
-const CHALLENGE_FRAMES = 12;
+// Challenge burst: long enough for a brief turn-and-back.
+const CHALLENGE_FRAMES = 10;
 const CHALLENGE_INTERVAL_MS = 200;
 /** Beat between showing the prompt and recording, so the turn lands on film. */
 const CHALLENGE_LEAD_MS = 900;
@@ -86,6 +87,36 @@ export function Selfie() {
   const framesSent = useRef(0);
 
   const noCamera = cam === "denied" || cam === "unavailable";
+
+  // Cues that land while the applicant's eyes are OFF the screen (mid head
+  // turn): vibration (Android; iOS Safari has no vibrate API) and two short
+  // tones. The AudioContext unlocks on the Start tap — a user gesture.
+  const audioCtx = useRef<AudioContext | null>(null);
+  function unlockAudio() {
+    try {
+      audioCtx.current ??= new AudioContext();
+      void audioCtx.current.resume();
+    } catch {
+      /* no audio available — vibration and visuals still cue */
+    }
+  }
+  function cue(kind: "start" | "done") {
+    navigator.vibrate?.(kind === "start" ? 80 : [60, 60, 60]);
+    const ctx = audioCtx.current;
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = kind === "start" ? 440 : 660;
+      gain.gain.value = 0.08;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + (kind === "start" ? 0.15 : 0.25));
+    } catch {
+      /* cue is best-effort */
+    }
+  }
+
   // Progressive checking copy: step through CHECKING_MSGS while the face
   // service scores the burst, holding on the last one.
   const [checkStep, setCheckStep] = useState(0);
@@ -154,7 +185,10 @@ export function Selfie() {
 
     (async () => {
       try {
-        if (phase === "challenge") await new Promise((r) => setTimeout(r, CHALLENGE_LEAD_MS));
+        if (phase === "challenge") {
+          cue("start"); // buzz/tone: the turn starts now
+          await new Promise((r) => setTimeout(r, CHALLENGE_LEAD_MS));
+        }
         const base = framesSent.current;
         for (let i = 0; i < frames; i++) {
           if (cancelled) return;
@@ -170,6 +204,9 @@ export function Selfie() {
           await new Promise((r) => setTimeout(r, interval));
         }
         framesSent.current = base + frames;
+        // Recording is over — the double buzz/higher tone says "look back at
+        // the screen" without needing eyes on it.
+        if (phase === "challenge" && !cancelled) cue("done");
         await Promise.all(uploads);
         if (!cancelled) await finish();
       } catch {
@@ -251,7 +288,7 @@ export function Selfie() {
                 ? CHECKING_MSGS[checkStep]
                 : (guide ??
                   (challenge
-                    ? "Turn your head, then look back at the camera while we record."
+                    ? "A brief turn is enough — your eyes don't need to stay on the screen. You'll feel a buzz (or hear a tone) when it's captured, then look back."
                     : "Keep your face inside the circle for a couple of seconds."))}
             </p>
           </div>
@@ -318,7 +355,14 @@ export function Selfie() {
     </Button>
   ) : (
     <div className="stack-sm">
-      <Button block disabled={cam !== "ready"} onClick={() => setPhase("burst")}>
+      <Button
+        block
+        disabled={cam !== "ready"}
+        onClick={() => {
+          unlockAudio();
+          setPhase("burst");
+        }}
+      >
         {cam === "ready" ? (error ? "Try again" : "Start") : "Starting camera…"}
       </Button>
       <Button block variant="tertiary">
