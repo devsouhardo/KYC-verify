@@ -18,14 +18,18 @@ reality diverges.
 
 ## Branch rules
 
+- One GCP project (**veritas-serverless**) serves the live environment today.
+  The veritas-dev / veritas-prod split (`cloudbuild.prod.yaml`,
+  `scripts/promote.sh`) is the future shape, not wired yet.
 - `dev` — all work lands here (direct or feature branches → PR into dev).
-  CI (`cloudbuild.yaml`, trigger on `^dev$`) deploys to **veritas-dev** and runs e2e.
-- `main` — production. Only PRs `dev → main`, never direct pushes. Merge runs
-  `cloudbuild.prod.yaml` / `scripts/promote.sh`: deploy to **veritas-prod** as a
-  zero-traffic `stage` revision tag → e2e against the stage URL → traffic
-  10→50→100 with health gates. Rollback = retarget previous revision.
+  Trigger `ci-dev` (`cloudbuild.ci.yaml`): unit tests + typecheck. No deploy.
+- `main` — deploys automatically. Only PRs `dev → main`, never direct pushes.
+  Trigger `deploy-main` (`cloudbuild.yaml`): tests → build both images →
+  terraform apply → firebase hosting → e2e smoke against the live API.
+  Builds never push back to GitHub, so a build cannot retrigger itself.
 - Conventional commits (`feat(api):`, `fix(face):`, `infra:`, `docs:`).
-- Never touch veritas-prod by hand; everything goes through promote.
+- Manual fallback: `PROJECT=veritas-serverless ./scripts/deploy.sh` +
+  `firebase deploy --only hosting`.
 
 ## Golden rules
 

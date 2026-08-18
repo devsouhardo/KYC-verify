@@ -1,6 +1,10 @@
-# CI: test -> build both images -> push -> terraform apply (dev) -> e2e smoke.
-# Prod promote is a separate manually-approved trigger running the same steps
-# with envs/prod.tfvars and a --no-traffic deploy + gradual traffic shift.
+# Auto-deploy on push to main (trigger: deploy-main). One environment:
+# the veritas-serverless project. tests -> build+push both images ->
+# terraform apply -> firebase hosting -> e2e smoke against the live API.
+#
+# Loop-safe by construction: nothing in this build writes back to GitHub,
+# so a build can never retrigger itself. Dev pushes run cloudbuild.ci.yaml
+# (tests only, no deploy).
 steps:
   - id: test-api
     name: python:3.12-slim
@@ -9,7 +13,8 @@ steps:
       - -c
       - |
         cd services/api && pip install -q -r requirements.txt \
-        && VERITAS_LOCAL=1 python -m pytest tests/ -q
+        && VERITAS_LOCAL=1 python -m pytest tests/ -q \
+        && cd ../face && python -m pytest tests/ -q
 
   - id: build-api
     name: gcr.io/cloud-builders/docker
@@ -28,21 +33,44 @@ steps:
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/api:$SHORT_SHA
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/face:$SHORT_SHA
 
-  - id: apply
+  - id: terraform
     name: hashicorp/terraform:1.9
     entrypoint: sh
     args:
       - -c
       - |
-        cd infra/terraform && terraform init -backend-config="bucket=$PROJECT_ID-tfstate" \
-        && terraform apply -auto-approve -var-file=envs/$_ENV.tfvars -var image_tag=$SHORT_SHA
+        cd infra/terraform && terraform init -input=false -backend-config="bucket=$PROJECT_ID-tfstate" \
+        && terraform apply -auto-approve -input=false \
+             -var-file=envs/dev.tfvars -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
 
-  # e2e smoke lands with the frontend (phase 4/5): create session with a test
-  # key, run the fixture journey against the dev URL, assert result + webhook.
+  - id: hosting
+    name: node:22
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        cd frontend && npm ci --no-audit --no-fund && npm run build && cd .. \
+        && npx --yes firebase-tools@14 deploy --project $PROJECT_ID --only hosting --non-interactive
+
+  - id: smoke
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    secretEnv: [TEST_KEY]
+    args:
+      - -c
+      - |
+        apt-get -qq update >/dev/null && apt-get -qq install -y jq >/dev/null
+        API_URL=$$(gcloud run services describe veritas-api --region=$_REGION --format='value(status.url)')
+        API_URL=$$API_URL TEST_KEY=$$TEST_KEY ./e2e/smoke.sh
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/e2e-test-key/versions/latest
+      env: TEST_KEY
 
 substitutions:
   _REGION: asia-southeast1
-  _ENV: dev
 
+timeout: 2700s
 options:
   logging: CLOUD_LOGGING_ONLY
