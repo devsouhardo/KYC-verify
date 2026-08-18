@@ -405,7 +405,7 @@ export function CaptureDocument() {
               aria-valuemax={100}
               aria-label="Upload progress"
             >
-              <span className={s.uploadFill} style={{ width: `${Math.round(uploadPct * 100)}%` }} />
+              <span className={s.uploadFill} style={{ transform: `scaleX(${uploadPct})` }} />
             </div>
           ) : null}
           {sameSideWarn ? (
