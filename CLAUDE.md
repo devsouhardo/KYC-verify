@@ -22,10 +22,13 @@ reality diverges.
   The veritas-dev / veritas-prod split (`cloudbuild.prod.yaml`,
   `scripts/promote.sh`) is the future shape, not wired yet.
 - `dev` — all work lands here (direct or feature branches → PR into dev).
-  Trigger `ci-dev` (`cloudbuild.ci.yaml`): unit tests + typecheck. No deploy.
-- `main` — deploys automatically. Only PRs `dev → main`, never direct pushes.
-  Trigger `deploy-main` (`cloudbuild.yaml`): tests → build both images →
-  terraform apply → firebase hosting → e2e smoke against the live API.
+  GitHub Actions (`.github/workflows/ci.yml`) runs tests + typecheck on every
+  PR and every dev push — free minutes, native PR checks. No deploy.
+- `main` — deploys automatically. Only PRs `dev → main`, never direct pushes;
+  the Actions `tests` check is required. Cloud Build trigger `deploy-main`
+  (`cloudbuild.yaml`): tests → build both images → terraform apply → firebase
+  hosting → e2e smoke against the live API. Deploys stay on Cloud Build
+  because they belong inside GCP (registry pushes, terraform via ADC).
   Builds never push back to GitHub, so a build cannot retrigger itself.
 - Conventional commits (`feat(api):`, `fix(face):`, `infra:`, `docs:`).
 - Manual fallback: `PROJECT=veritas-serverless ./scripts/deploy.sh` +

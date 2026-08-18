@@ -30,11 +30,15 @@ API_URL=http://localhost:8000 TEST_KEY=vk_test_localdevlocaldevlocal000 \
 ## Ship — merge to main, everything else is automatic
 
 ```
-dev push        → trigger ci-dev     (cloudbuild.ci.yaml): unit tests + typecheck, ~3 min, no deploy
-merge dev→main  → trigger deploy-main (cloudbuild.yaml):   tests → build api+face images →
-                                                            terraform apply → firebase hosting →
-                                                            e2e smoke against the live API, ~20 min
+PR / dev push   → GitHub Actions (.github/workflows/ci.yml): tests + typecheck,
+                  ~2 min cached, native PR checks, free minutes
+merge dev→main  → Cloud Build trigger deploy-main (cloudbuild.yaml):
+                  tests → build api+face images → terraform apply →
+                  firebase hosting → e2e smoke against the live API, ~20 min
 ```
+
+Split on purpose: test CI lives on GitHub (PR checks, caching, free), deploys
+live on Cloud Build (registry pushes and terraform belong inside GCP).
 
 One GCP project (`veritas-serverless`) is the live environment. Nobody runs
 deploy commands by hand; the fallback (`PROJECT=veritas-serverless
