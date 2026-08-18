@@ -20,6 +20,23 @@ export interface Capture {
   height: number;
 }
 
+/** True when a captured frame is essentially black — cameras hand these back
+    while the stream warms up (frame 0 of a burst, camera re-attach). Sampled
+    on a 16x16 downscale, so it costs nothing. */
+export async function isBlackFrame(blob: Blob): Promise<boolean> {
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return false;
+  ctx.drawImage(bmp, 0, 0, 16, 16);
+  bmp.close();
+  const px = ctx.getImageData(0, 0, 16, 16).data;
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) sum += px[i] + px[i + 1] + px[i + 2];
+  return sum / (px.length * 0.75) < 10;
+}
+
 export function grabFrame(video: HTMLVideoElement, maxSide = 1600): Promise<Capture> {
   const vw = video.videoWidth || 720;
   const vh = video.videoHeight || 1280;

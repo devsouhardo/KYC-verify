@@ -132,6 +132,8 @@ export interface FaceScores {
   pad?: string;
   /** Returning applicant: cosine vs the prior approved session's selfie. */
   returning_match?: number;
+  /** Doc-portrait crop size (min side, px). Below 112 match is review-only. */
+  portrait_px?: number | null;
 }
 
 /** One entry from the session's server-side event log (challenges issued,

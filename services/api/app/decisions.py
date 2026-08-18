@@ -27,6 +27,11 @@ LIVENESS_DECLINE_FLOOR = 0.50
 # low cosine smells like photo substitution. Review-only — the ghost crop is
 # tiny and grainy, never decline on it. ponytail: calibrate on real cards.
 GHOST_MATCH_FLOOR = 0.25
+# Below this doc-portrait crop size (min side, px — mirrors the face service's
+# PORTRAIT_MIN_PX) the match cosine is weak evidence: a real owner's washed-out
+# laminated NID scored 0.05 against a perfect selfie. Match then only routes to
+# review, never declines.
+PORTRAIT_QUALITY_MIN_PX = 112
 
 # BD smart NID validity: portrait age ~ expiry minus 10 years when no issue date.
 NID_VALIDITY_YEARS = 10
@@ -61,17 +66,21 @@ def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -
     is_old_doc = age is not None and age >= t["old_doc_years"]
     match_min = t["match_min"] - (t["old_doc_match_delta"] if is_old_doc else 0.0)
 
+    low_portrait = (face.get("portrait_px") or PORTRAIT_QUALITY_MIN_PX) < PORTRAIT_QUALITY_MIN_PX
+
     if extraction["checks"].get("doc_expiry") == "fail":
         return "declined", ["document_expired"]
     if face["liveness"] < LIVENESS_DECLINE_FLOOR:
         return "declined", ["liveness_failed"]
-    if face["match"] < MATCH_DECLINE_FLOOR:
+    if face["match"] < MATCH_DECLINE_FLOOR and not low_portrait:
         return "declined", ["face_match_failed"]
 
     if face["liveness"] < t["liveness_min"]:
         reasons.append("liveness_borderline")
     if face["match"] < match_min:
         reasons.append("face_match_borderline")
+        if low_portrait:
+            reasons.append("doc_portrait_low_quality")
         if is_old_doc:
             reasons.append("old_document_portrait")
     if extraction["checks"].get("cross_zone") == "fail":

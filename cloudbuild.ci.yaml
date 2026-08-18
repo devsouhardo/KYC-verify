@@ -1,0 +1,25 @@
+# Fast CI on dev pushes (trigger: ci-dev): unit tests + typecheck only —
+# no images, no deploys. Merging dev -> main runs cloudbuild.yaml, which
+# deploys.
+steps:
+  - id: test-api
+    name: python:3.12-slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        cd services/api && pip install -q -r requirements.txt \
+        && VERITAS_LOCAL=1 python -m pytest tests/ -q \
+        && cd ../face && python -m pytest tests/ -q
+
+  - id: typecheck-frontend
+    name: node:22
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        cd frontend && npm ci --no-audit --no-fund && npx tsc --noEmit
+
+timeout: 900s
+options:
+  logging: CLOUD_LOGGING_ONLY

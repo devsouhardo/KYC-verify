@@ -256,13 +256,15 @@ def portrait(body: PortraitBody):
         raise HTTPException(503, {"error": {"code": "face_model_unavailable", "message": str(exc)}})
     if face is None:
         return {"found": False}
-    if min(face.crop_rgb.shape[:2]) < PORTRAIT_MIN_PX:
-        return {"found": False, "reason": "portrait_too_small"}
+    # A small portrait is weak evidence, not no evidence: still crop, cache and
+    # report it (the API decision layer downgrades match to review-only below
+    # PORTRAIT_MIN_PX; reviewers and the applicant still get to SEE the pair).
+    portrait_px = int(min(face.crop_rgb.shape[:2]))
     name = "adaface" if _adaface_active() else "arcface"
     emb_main = _embedding(image, face)
     with _cache_lock:
-        _embed_cache[body.session_id] = (name, emb_main)
-    out = {"found": True, "cached": True}
+        _embed_cache[body.session_id] = (name, emb_main, portrait_px)
+    out = {"found": True, "cached": True, "portrait_px": portrait_px, "low_quality": portrait_px < PORTRAIT_MIN_PX}
     try:
         # Ghost cross-check (smart NID authenticity): the card repeats the
         # portrait as a small ghost image — a pasted-over main photo no longer
@@ -311,6 +313,7 @@ def liveness_match(body: LivenessMatchBody):
         # Cache is only valid if it came from the active embedder — comparing
         # vectors across embedding models is meaningless.
         embed_a = cached[1] if cached and cached[0] == active else None
+        portrait_px = cached[2] if cached and cached[0] == active else None
         if embed_a is None:  # miss or embedder changed: recompute doc side
             try:
                 doc = _doc_image(body.session_id)
@@ -322,6 +325,7 @@ def liveness_match(body: LivenessMatchBody):
             if face is None:
                 raise HTTPException(422, {"error": {"code": "no_face_on_document"}})
             embed_a = _embedding(doc, face)
+            portrait_px = int(min(face.crop_rgb.shape[:2]))
 
         # Security ordering (spec): score liveness first; only frames that pass
         # the PAD review floor (and basic quality) are eligible to contribute a
@@ -364,6 +368,9 @@ def liveness_match(body: LivenessMatchBody):
             # Which PAD actually scored: the API stores this so a model-less
             # image (detector-confidence fallback) is visible, never silent.
             "pad": "minifasnet" if _pad_available() else "detector_confidence",
+            # Doc-portrait size: below PORTRAIT_MIN_PX the embedding is weak
+            # evidence and the decision layer must not decline on match alone.
+            "portrait_px": portrait_px,
         }
         if eligible:
             # Best frame's embedding, for returning-applicant / face-reuse

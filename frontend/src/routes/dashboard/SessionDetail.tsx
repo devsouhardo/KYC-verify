@@ -135,6 +135,14 @@ function DiagnosisCard({
                 </dd>
               </div>
             ) : null}
+            {face.portrait_px != null ? (
+              <div className={s.kv}>
+                <dt>Doc portrait size</dt>
+                <dd className={face.portrait_px < 112 ? s.scoreWarn : undefined}>
+                  {face.portrait_px}px{face.portrait_px < 112 ? " — weak match evidence, review-only" : ""}
+                </dd>
+              </div>
+            ) : null}
             {face.returning_match !== undefined ? (
               <div className={s.kv}>
                 <dt>Returning applicant</dt>
