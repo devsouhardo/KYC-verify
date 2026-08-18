@@ -103,6 +103,10 @@
   pointer-events: none;
 }
 
+.cropNote {
+  color: var(--ink-muted);
+}
+
 /* Upload progress under the confirm preview: starts the moment the photo is
    on screen, so review time and network time overlap. */
 .uploadBar {
@@ -113,10 +117,12 @@
 }
 .uploadFill {
   display: block;
+  width: 100%;
   height: 100%;
   border-radius: var(--r-pill);
   background: var(--primary);
-  transition: width 0.25s ease-out;
+  transform-origin: left;
+  transition: transform 0.25s ease-out;
 }
 
 /* Manual 4-point perspective editor. */

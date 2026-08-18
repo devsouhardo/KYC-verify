@@ -40,6 +40,15 @@ const PROMPTS: Record<ChallengePrompt, string> = {
   turn_right: "Turn your head to the RIGHT",
 };
 
+/** The wait after the burst is real compute (~5-10s): narrate what the system
+    is genuinely doing so the time reads as diligence, not lag. */
+const CHECKING_MSGS = [
+  "Matching your face with the photo on your ID…",
+  "Making sure it's a live person, not a photo or a screen…",
+  "Double-checking the details…",
+  "Almost there…",
+];
+
 /** Corrective guidance when the previous challenge burst didn't pass. */
 function guidanceFor(res: Extract<FaceResult, { status: "challenge" }>): string | null {
   const dir = res.prompt === "turn_left" ? "left" : "right";
@@ -77,6 +86,18 @@ export function Selfie() {
   const framesSent = useRef(0);
 
   const noCamera = cam === "denied" || cam === "unavailable";
+  // Progressive checking copy: step through CHECKING_MSGS while the face
+  // service scores the burst, holding on the last one.
+  const [checkStep, setCheckStep] = useState(0);
+  useEffect(() => {
+    if (phase !== "checking") {
+      setCheckStep(0);
+      return;
+    }
+    const id = setInterval(() => setCheckStep((i) => Math.min(i + 1, CHECKING_MSGS.length - 1)), 2600);
+    return () => clearInterval(id);
+  }, [phase]);
+
   // Pre-flight lighting check: warn about a dark room BEFORE the burst runs
   // into no-face retries. Advisory only — Start stays enabled.
   const [lowLight, setLowLight] = useState(false);
@@ -225,15 +246,29 @@ export function Selfie() {
             <h1 className="t-display-lg">
               {checking ? "Checking…" : challenge ? PROMPTS[challenge] : "Hold still…"}
             </h1>
-            <p className="t-body" role={guide ? "alert" : undefined}>
+            <p className="t-body" role={guide ? "alert" : undefined} aria-live={checking ? "polite" : undefined}>
               {checking
-                ? "Hold on — matching your face to your ID."
+                ? CHECKING_MSGS[checkStep]
                 : (guide ??
                   (challenge
                     ? "Turn your head, then look back at the camera while we record."
                     : "Keep your face inside the circle for a couple of seconds."))}
             </p>
           </div>
+          {checking && journey.portrait ? (
+            <div className={s.compareStrip}>
+              <img className={s.compareId} src={journey.portrait} alt="The photo on your ID" />
+              <span className={s.compareDots} aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              <span className={s.compareCam} aria-hidden="true">
+                <Icon name="face" size={26} />
+              </span>
+              <span className="t-small">Comparing with your ID photo</span>
+            </div>
+          ) : null}
           {!noCamera ? (
             <div className={s.cam}>
               <CameraFrame

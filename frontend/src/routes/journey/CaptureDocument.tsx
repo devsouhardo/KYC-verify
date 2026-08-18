@@ -32,7 +32,12 @@ interface Pending {
     in the still's pixel space; the server does the true rectification. */
 async function detectCorners(blob: Blob): Promise<number[][] | null> {
   const bmp = await createImageBitmap(blob);
-  const quad = analyzeSource(bmp, bmp.width, bmp.height, null)?.quad ?? null;
+  // Tuned analysis width first; a finer second pass catches cards the coarse
+  // grid misses. Stills afford both — this runs once, not per frame.
+  const quad =
+    analyzeSource(bmp, bmp.width, bmp.height, null)?.quad ??
+    analyzeSource(bmp, bmp.width, bmp.height, null, 320)?.quad ??
+    null;
   const corners = quad ? quadToPixels(quad, bmp.width, bmp.height) : null;
   bmp.close();
   return corners;
@@ -396,6 +401,11 @@ export function CaptureDocument() {
             </p>
           </div>
           <img className={s.preview} src={pending.previewUrl} alt="The ID photo you just captured" />
+          <p className={`t-caption ${s.cropNote}`}>
+            {pending.corners
+              ? "Auto-cropped to the detected card — Adjust corners if it looks off."
+              : "Couldn't find the card edges automatically — use Adjust corners to mark them."}
+          </p>
           {uploadPct !== null ? (
             <div
               className={s.uploadBar}
@@ -405,7 +415,7 @@ export function CaptureDocument() {
               aria-valuemax={100}
               aria-label="Upload progress"
             >
-              <span className={s.uploadFill} style={{ width: `${Math.round(uploadPct * 100)}%` }} />
+              <span className={s.uploadFill} style={{ transform: `scaleX(${uploadPct})` }} />
             </div>
           ) : null}
           {sameSideWarn ? (

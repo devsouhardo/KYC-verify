@@ -330,27 +330,44 @@ def liveness_match(body: LivenessMatchBody):
         # Security ordering (spec): score liveness first; only frames that pass
         # the PAD review floor (and basic quality) are eligible to contribute a
         # match score. A spoofed frame can never supply the winning similarity.
-        scored: list[tuple[float, float, object]] = []  # (liveness, match, embed|None)
-        yaws: list[float] = []
-        face_counts: list[int] = []
-        for n in range(min(body.frame_count, MAX_FRAMES)):
+        # Frames score in a thread pool: ONNX Runtime releases the GIL during
+        # inference, so 4 workers on the 4-vCPU instance overlap detection,
+        # PAD and embedding across frames instead of running them serially —
+        # the difference between ~25s and single-digit seconds per burst.
+        def score_frame(n: int):
             try:
                 frame = _load_image(settings().uploads_bucket, f"{body.session_id}/selfie-{n:03d}.jpg")
             except Exception:
-                continue  # missing frames tolerated; >=1 required below
+                return None  # missing frames tolerated; >=1 scored required below
             faces = _adapter.detect_faces(frame)
-            face_counts.append(len(faces))
             face = _largest_face(faces)
             if face is None:
-                continue
+                return (len(faces), None, None, None, None)
             yaw = _frame_yaw(face)
-            if yaw is not None:
-                yaws.append(yaw)
             liveness = _pad_score(frame, face)
             match, emb = 0.0, None
             if liveness >= settings().liveness_review_threshold and _frame_quality_ok(face):
                 emb = _embedding(frame, face)
                 match = cosine_similarity(embed_a, emb)
+            return (len(faces), yaw, liveness, match, emb)
+
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(score_frame, range(min(body.frame_count, MAX_FRAMES))))
+
+        scored: list[tuple[float, float, object]] = []  # (liveness, match, embed|None)
+        yaws: list[float] = []
+        face_counts: list[int] = []
+        for res in results:
+            if res is None:
+                continue
+            count, yaw, liveness, match, emb = res
+            face_counts.append(count)
+            if liveness is None:
+                continue
+            if yaw is not None:
+                yaws.append(yaw)
             scored.append((liveness, match, emb))
         if not scored:
             raise HTTPException(422, {"error": {"code": "no_usable_frames"}})
@@ -362,6 +379,10 @@ def liveness_match(body: LivenessMatchBody):
         eligible = sorted(((m, e) for _, m, e in scored if e is not None), key=lambda t: t[0], reverse=True)
         top_match = [m for m, _ in eligible[:k]]
         out = {
+            # Raw PAD aggregate, never floored: the API floors `liveness` to
+            # 0.95 after a verified head turn, so THIS is the number to read
+            # when asking whether PAD itself believed the frames.
+            "pad_score": round(sum(top_liveness) / len(top_liveness), 4),
             "liveness": round(sum(top_liveness) / len(top_liveness), 4),
             "match": round(sum(top_match) / len(top_match), 4) if top_match else 0.0,
             "liveness_mode": "passive",
@@ -400,8 +421,11 @@ def _pad_score(frame_rgb: np.ndarray, face) -> float:
         return float(face.confidence)
     try:
         if _pad is None:
-            _pad = MiniFasNetOnnxAdapter(settings())
-            _pad.ensure_ready()
+            # Double-checked: frame scoring is multi-threaded now.
+            with _cache_lock:
+                if _pad is None:
+                    _pad = MiniFasNetOnnxAdapter(settings())
+                    _pad.ensure_ready()
         from app.liveness_schemas import AnalyzedLivenessFrame
         from app.quality import score_face_quality
 

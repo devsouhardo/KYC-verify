@@ -100,29 +100,31 @@ and `scripts/promote.sh` are written for it, not wired yet.)
 
 ## Cost per verification — 1 person, 1 ID card
 
-Priced from the code paths as written (2 doc pages, one 8-frame selfie burst),
-rates verified against Google's pricing pages Aug 2026. Every figure maps to a
-line of code, not an estimate of one.
+Priced from the code paths as written (2 doc pages at 2560px, an 8-frame
+hold-still burst + the mandatory 12-frame turn challenge = 20 scored frames,
+PAD + ghost cross-check included), rates verified against Google's pricing
+pages Aug 2026. Every figure maps to a line of code, not an estimate of one.
 
 | Component | Code path | Rate | Cost |
 |---|---|---|---|
 | Tier 1 · Document AI OCR (always) | `extraction_docai._docai_text` × 2 pages | $1.50 / 1k pages | $0.0030 |
-| Tier 2 · Gemini Flash (only on gate fail) | `_tier2_gemini`, ~1.3k tokens in / 120 out | $1.50 / $7.50 per M tokens | ~$0.003 |
+| Tier 2 · Gemini Flash (only on gate fail) | `_tier2_gemini`, ~2k tokens in (2560px tiles) / 120 out | $1.50 / $7.50 per M tokens | ~$0.004 |
 | Tier 3 · ID processor (only on disagreement) | `_tier3`, once per doc | $0.10 / doc | $0.10 |
-| Face compute (rectify + portrait + 8 frames) | `services/face`, ~4.5 s on 4 vCPU | $0.000024 / vCPU-s | ~$0.0005 |
-| API compute (~25 requests) | `services/api` | free tier → $0.40 / M req | ~$0.0002 |
+| Face compute (rectify + portrait + ghost + 20 frames, threaded) | `services/face`, ~10 s on 4 vCPU | $0.000024 / vCPU-s | ~$0.0010 |
+| API compute (~30 requests) | `services/api` | free tier → $0.40 / M req | ~$0.0002 |
 | Firestore (~60 writes, ~100 reads) | `app/db.py` | $0.09 / $0.03 per 100k | ~$0.0001 |
-| Storage (~15 MB, 30-day lifecycle) | uploads + evidence buckets | $0.020 / GB-mo | ~$0.0004 |
+| Storage (~25 MB at 2560px, 30-day lifecycle) | uploads + evidence buckets | $0.020 / GB-mo | ~$0.0006 |
 | Webhook (Cloud Tasks) | `app/webhooks.py` | $0.40 / M ops | ~$0 |
 
 ### Best / typical / worst — as bounded by the code
 
 | Scenario | What happens in code | Total |
 |---|---|---|
-| **Best** — MRZ passes tier 1, clean liveness | ladder stops at the first gate (`extraction.gate`), no challenge | **~$0.004** |
-| **Typical blend** — 80% tier 1, 18% tier 2, 2% tier 3 | expected value of the ladder + infra | **~$0.007** |
-| **Worst, NID** — 3 failed attempts (`max_attempts_per_stage`) | 3 × (tier 1 + tier 2); no ID processor exists for NID, then → review | **~$0.02** |
-| **Worst, passport/licence** — 3 attempts, all three tiers each time | 3 × (tier 1 + tier 2 + $0.10 tier 3) + challenge re-burst | **~$0.32** |
+| **Best, returning applicant** — same NID as a prior approval | fast pass: 8 frames scored passively, no challenge burst, tier 1 only | **~$0.004** |
+| **Best, new face** — MRZ passes tier 1, clean turn challenge | ladder stops at the first gate; one challenge burst | **~$0.005** |
+| **Typical blend** — 80% tier 1, 18% tier 2, 2% tier 3 | expected value of the ladder + face + infra | **~$0.009** |
+| **Worst, NID** — 3 extract attempts + 3 challenge retries | 3 × (tier 1 + tier 2) + 44 scored frames; no ID processor for NID → review | **~$0.03** |
+| **Worst, passport/licence** — 3 attempts, all three tiers each time | 3 × (tier 1 + tier 2 + $0.10 tier 3) + challenge re-bursts | **~$0.33** |
 
 The worst case is a hard ceiling, not a tail risk: attempt caps in
 `config.py` bound it, so no applicant — cooperative or adversarial — can spend
@@ -130,6 +132,25 @@ more. Sandbox (test-key) verifications cost $0: the code never calls a real
 provider for them. At $0.50-1.00 pricing per verification that is a 93-99%
 gross margin; the tier rates are live on the dashboard (`usage/` counters),
 so cost health is a metric, not a mystery.
+
+### Gross total — everything included
+
+The per-verification numbers above are marginal. The platform itself is
+scale-to-zero, so the standing bill is close to nothing:
+
+| Fixed monthly item | Why | Cost / month |
+|---|---|---|
+| Cloud Run idle (api + face) | `min_instance_count = 0` — no traffic, no bill | $0 |
+| Artifact Registry (~4 GB of images, old tags pruned) | api + face images per deploy | ~$0.40 |
+| Secret Manager (pepper, e2e key, CI connection) | 6 secret versions × $0.06 | ~$0.36 |
+| Firestore + Hosting + Logging | inside free tiers at this scale | ~$0 |
+| Cloud Scheduler (retention + sandbox purge crons) | 2 jobs | ~$0.20 |
+| CI builds (deploy ≈ 22 min, ci-dev ≈ 3 min, default e2 pool) | $0.003 / build-min after free tier | ~$0.07 per merge, ~$0.01 per dev push |
+
+**Gross ≈ $1/month standing + CI minutes + $0.009 × verifications (typical).**
+Worked examples: 100 verifications + 20 merges/mo ≈ **$3.30 gross**; 1,000
+verifications ≈ **$11**; 10,000 ≈ **$95**. The only costs that scale are the
+per-verification rows above, and each of those is bounded by the attempt caps.
 
 ## Docs
 

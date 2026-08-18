@@ -130,6 +130,8 @@ export interface FaceScores {
   liveness_mode: string;
   /** Which PAD engine scored passive liveness ("minifasnet" | "detector_confidence" | "stub"). */
   pad?: string;
+  /** Raw PAD aggregate before the verified-turn floor lifts `liveness` to 0.95. */
+  pad_score?: number;
   /** Returning applicant: cosine vs the prior approved session's selfie. */
   returning_match?: number;
   /** Doc-portrait crop size (min side, px). Below 112 match is review-only. */
