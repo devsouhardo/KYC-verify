@@ -1,0 +1,7 @@
+{
+  "model_name": "AntiSpoofing_bin_1.5_128",
+  "crop_scale": 1.5,
+  "color_order": "BGR",
+  "live_class_index": 0,
+  "output_kind": "logits"
+}

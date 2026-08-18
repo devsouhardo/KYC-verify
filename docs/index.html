@@ -154,7 +154,25 @@
     <a href="#security">security</a>
     <a href="#monitoring">monitoring</a>
     <a href="#decisions">open decisions</a>
+    <a href="#amendments">amendments</a>
   </nav>
+
+  <section id="amendments">
+    <h2>Amendments (2026-08-18)</h2>
+    <p>Deltas shipped after the sections below were written; each overrides the older text where they conflict.</p>
+    <ul>
+      <li><strong>Passive PAD is baked.</strong> The face image now downloads a pinned, checksum-verified MiniFASNet ONNX (<span class="mono-note">/models/pad.onnx</span> + manifest) at build time. A model-less image logs a loud startup warning and every <span class="mono-note">/liveness-match</span> response carries <span class="mono-note">pad: minifasnet | detector_confidence</span>, stored with the face scores and surfaced in the dashboard diagnosis panel.</li>
+      <li><strong>Match/liveness aggregation.</strong> Per-frame scores combine as top-3 mean (not max — max over ~20 cosines is selection-biased toward impostors). Only frames passing the PAD floor <em>and</em> quality gates (face ≥ 80 px, Laplacian blur floor) may contribute an embedding.</li>
+      <li><strong>Challenge hardening.</strong> Turn prompts expire after 60 s (stale = re-minted, not scored), retries draw from the full prompt set (never-repeat made retries predictable), and the yaw verdict requires a dominance margin so a both-ways replay clip cannot pass on a tie.</li>
+      <li><strong>Returning-applicant fast pass.</strong> Same extracted ID number as a prior <em>approved</em> session + fresh selfie matching that session's stored selfie embedding (cosine ≥ 0.65) → the first <span class="mono-note">/j/face</span> call decides directly, skipping the turn challenge; borderline passive liveness still triggers one. The same stored embeddings flag the same face approved under a different ID number (<span class="mono-note">face_reuse</span> → review).</li>
+      <li><strong>Ghost cross-check.</strong> At extract, the smart NID's ghost portrait is matched against the main portrait; a low cosine records <span class="mono-note">ghost_portrait: fail</span> → <span class="mono-note">doc_portrait_mismatch</span> review reason (never a decline — the ghost crop is grainy).</li>
+      <li><strong>Uploads are stage-scoped.</strong> Doc sides mint only in <span class="mono-note">doc_captured</span>, selfies only in <span class="mono-note">face_pending</span> (frame index &lt; 64); terminal sessions 409, so decided evidence is immutable.</li>
+      <li><strong>Screening hook.</strong> An OpenSanctions/yente-compatible client (<span class="mono-note">SCREENING_URL</span>/<span class="mono-note">SCREENING_API_KEY</span>) screens name + DOB at decision time; a hit demotes approval to review (<span class="mono-note">sanctions_hit</span>). Unset = no-op; outages fail open with a logged warning.</li>
+      <li><strong>Applicant sees the portrait.</strong> <span class="mono-note">/j/extract</span> returns the ID portrait as a data URL for the check-your-details screen (embed-A prefetch moved from confirm to extract).</li>
+      <li><strong>Dashboard diagnosis.</strong> Session detail gained an ops panel: the compared portrait/selfie pair, raw scores vs effective thresholds, per-level threshold editing (admin, <span class="mono-note">POST /d/levels/{id}/thresholds</span>), the full event log, score histograms per outcome in usage (<span class="mono-note">hist_match_*</span>), and expanded signed evidence (rectified sides, portrait, selfie, raws).</li>
+      <li><strong>Known ceiling (unchanged).</strong> Selfie frames are browser-uploaded stills: an attacker holding the session token plus real footage of the victim can inject frames no PAD can flag. Server-side capture or an attested native SDK is the real fix; the deadline, prompt randomness, and dominance margin only raise the cost.</li>
+    </ul>
+  </section>
 
   <section id="services">
     <h2>GCP services used</h2>

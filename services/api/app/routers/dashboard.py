@@ -9,7 +9,7 @@ from fastapi import APIRouter, Header, HTTPException
 from app import state
 from app.config import settings
 from app.db import store
-from app.storage import objects
+from app.storage import objects, selfie_frame
 from app.webhooks import emit
 
 router = APIRouter(prefix="/d")
@@ -124,13 +124,83 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such session."}})
     evidence = {}
     if not doc.get("erased"):
-        for name, path in {
-            "doc_front": "doc-front.jpg", "doc_back": "doc-back.jpg",
-        }.items():
-            if objects().exists(settings().uploads_bucket, f"{session_id}/{path}"):
+        # Same naming as _evidence_paths (journey.py): rectified sides are what
+        # extraction read; portrait + selfie are the pair the face match
+        # compared; raw captures round out the picture. Missing objects are
+        # skipped, so in-flight sessions just show less.
+        candidates = {
+            "doc_front": (settings().evidence_bucket, f"{session_id}/doc-front-rect.jpg"),
+            "doc_back": (settings().evidence_bucket, f"{session_id}/doc-back-rect.jpg"),
+            "portrait": (settings().evidence_bucket, f"{session_id}/portrait.jpg"),
+            "selfie": (settings().uploads_bucket, f"{session_id}/{selfie_frame(0)}"),
+            "doc_front_raw": (settings().uploads_bucket, f"{session_id}/doc-front.jpg"),
+            "doc_back_raw": (settings().uploads_bucket, f"{session_id}/doc-back.jpg"),
+        }
+        for name, (bucket, path) in candidates.items():
+            if objects().exists(bucket, path):
                 store().append_event(session_id, {"type": "evidence_url_issued", "file": name, "actor": user["customer_id"]})
-                evidence[name] = objects().signed_get_url(settings().uploads_bucket, f"{session_id}/{path}")
-    return {**{k: doc.get(k) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "created_at", "erased")}, "evidence": evidence}
+                evidence[name] = objects().signed_get_url(bucket, path)
+    return {
+        **{k: doc.get(k) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "created_at", "erased")},
+        "evidence": evidence,
+        "events": _session_events(session_id),
+        "diagnosis": _diagnosis(doc),
+    }
+
+
+def _session_events(session_id: str) -> list[dict]:
+    """Event log with epochs (Firestore hands back datetimes, memory floats)."""
+    def epoch(v):
+        return v.timestamp() if hasattr(v, "timestamp") else v
+    return [{**e, "at": epoch(e.get("at"))} for e in store().events(session_id)]
+
+
+def _diagnosis(doc: dict) -> dict:
+    """Everything a reviewer needs to judge whether the pipeline behaved: the
+    effective thresholds (level over defaults), the hard decline floors, and
+    the derived signals the decision engine actually compared against them."""
+    from app.decisions import DEFAULT_THRESHOLDS, LIVENESS_DECLINE_FLOOR, MATCH_DECLINE_FLOOR, portrait_age_years
+
+    level = store().get("levels", doc["level"]) or {}
+    extraction = doc.get("extraction") or {}
+    fields = extraction.get("fields", {})
+    confs = [f["confidence"] for f in fields.values() if not f.get("edited")]
+    return {
+        "thresholds": {**DEFAULT_THRESHOLDS, **level.get("thresholds", {})},
+        "floors": {"match": MATCH_DECLINE_FLOOR, "liveness": LIVENESS_DECLINE_FLOOR},
+        "portrait_age_years": portrait_age_years(fields),
+        "ocr_mean_confidence": (sum(confs) / len(confs)) if confs else None,
+        "extraction_path": extraction.get("path"),
+        "checks": extraction.get("checks", {}),
+        "attempts": doc.get("attempts", {}),
+        "face_challenge": doc.get("face_challenge"),
+    }
+
+
+@router.post("/levels/{level_id}/thresholds")
+def d_update_thresholds(level_id: str, body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Tweak decision thresholds from the dashboard (admin only). Only known
+    threshold keys are accepted; the change applies to future decisions and is
+    stamped on the level doc for the audit trail."""
+    from app.decisions import DEFAULT_THRESHOLDS
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    doc = store().get("levels", level_id)
+    if not doc or doc["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
+    tweaks = {
+        k: float(v)
+        for k, v in (body.get("thresholds") or {}).items()
+        if k in DEFAULT_THRESHOLDS and isinstance(v, (int, float)) and not isinstance(v, bool)
+    }
+    if not tweaks:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "No valid threshold values."}})
+    doc["thresholds"] = {**doc.get("thresholds", {}), **tweaks}
+    doc["thresholds_updated"] = {"at": time.time(), "by": user["customer_id"]}
+    store().put("levels", level_id, doc)
+    return {"id": level_id, "thresholds": doc["thresholds"]}
 
 
 @router.post("/sessions/{session_id}/decision")

@@ -83,7 +83,9 @@ export type ExtractFailureReason = "wrong_document" | "unreadable";
 
 /** POST /j/extract — success carries the fields, failure the retry budget. */
 export type ExtractResult =
-  | { status: "face_pending"; fields: ExtractedFields }
+  /** `portrait`: the face cropped from the ID as a data URL, for the applicant
+      to verify on the confirm screen. Absent when no face was found. */
+  | { status: "face_pending"; fields: ExtractedFields; portrait?: string | null }
   | { status: "doc_captured" | "review"; reason: ExtractFailureReason; attempts_left?: number };
 
 export type ChallengePrompt = "turn_left" | "turn_right";
@@ -126,6 +128,36 @@ export interface FaceScores {
   liveness: number;
   match: number;
   liveness_mode: string;
+  /** Which PAD engine scored passive liveness ("minifasnet" | "detector_confidence" | "stub"). */
+  pad?: string;
+  /** Returning applicant: cosine vs the prior approved session's selfie. */
+  returning_match?: number;
+}
+
+/** One entry from the session's server-side event log (challenges issued,
+    evidence views, …). Extra keys vary by type. */
+export interface SessionEvent {
+  type: string;
+  at?: number;
+  /** status events: the state transitioned to. */
+  to?: string;
+  prompt?: string;
+  issue?: string | null;
+  observed?: string | null;
+  file?: string;
+}
+
+/** What the decision engine compared: effective thresholds (level over
+    defaults), hard decline floors, and the derived signals. */
+export interface Diagnosis {
+  thresholds: Record<string, number>;
+  floors: { match: number; liveness: number };
+  portrait_age_years: number | null;
+  ocr_mean_confidence: number | null;
+  extraction_path: string | null;
+  checks: Record<string, string>;
+  attempts: Record<string, number>;
+  face_challenge: { prompt: string } | null;
 }
 
 export interface SessionDetail extends SessionRow {
@@ -134,6 +166,8 @@ export interface SessionDetail extends SessionRow {
   erased?: boolean;
   /** Signed, time-limited evidence URLs keyed by artifact name. */
   evidence: Record<string, string>;
+  events?: SessionEvent[];
+  diagnosis?: Diagnosis;
 }
 
 export interface Insights {

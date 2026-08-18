@@ -88,12 +88,33 @@ class UploadUrlBody(TokenBody):
     corners: list[list[float]] | None = None
 
 
+# Uploads are stage-scoped: doc sides only while capturing (incl. retakes, which
+# transition back to doc_captured), selfies only while a face step is open.
+# Everything else — terminal sessions included — gets a clean 409, so evidence
+# can never be overwritten after a decision.
+UPLOAD_STATES = {
+    "doc-front": {state.DOC_CAPTURED},
+    "doc-back": {state.DOC_CAPTURED},
+    "selfie": {state.FACE_PENDING},
+}
+MAX_SELFIE_FRAMES = 64  # hold-still 8 + 3 challenge bursts x 12, with headroom
+
+
+def _gate_upload(doc: dict, kind: str, frame: int) -> None:
+    allowed = UPLOAD_STATES.get(kind)
+    if allowed is None:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "kind must be doc-front, doc-back, or selfie"}})
+    if doc["status"] not in allowed:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot upload {kind} from {doc['status']}."}})
+    if kind == "selfie" and not 0 <= frame < MAX_SELFIE_FRAMES:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "frame out of range"}})
+
+
 @router.post("/upload-url")
 def upload_url(body: UploadUrlBody):
     doc = _session(body.token)
+    _gate_upload(doc, body.kind, body.frame)
     path = {"doc-front": DOC_FRONT, "doc-back": DOC_BACK, "selfie": selfie_frame(body.frame)}.get(body.kind)
-    if not path:
-        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "kind must be doc-front, doc-back, or selfie"}})
     if body.doc_type:
         store().update_session(doc["id"], lambda d: {**d, "doc_type": body.doc_type})
     if body.corners:
@@ -125,11 +146,8 @@ async def upload_local(kind: str, token: str, request: Request, frame: int = 0):
     if not (settings().local or emulated()):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "Local mode only."}})
     doc = _session(token)
-    from app.storage import DOC_BACK, DOC_FRONT, selfie_frame as _sf
-
-    path = {"doc-front": DOC_FRONT, "doc-back": DOC_BACK, "selfie": _sf(frame)}.get(kind)
-    if not path:
-        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "bad kind"}})
+    _gate_upload(doc, kind, frame)
+    path = {"doc-front": DOC_FRONT, "doc-back": DOC_BACK, "selfie": selfie_frame(frame)}[kind]
     objects().write(settings().uploads_bucket, f"{doc['id']}/{path}", await request.body())
     return {"ok": True}
 
@@ -181,10 +199,41 @@ def extract(body: TokenBody):
         doc = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
         return _extract_failed(doc, attempts, "unreadable")
 
-    store().update_session(doc["id"], lambda d: {**d, "extraction": result})
+    # id_number_key powers the returning-applicant fast pass and the
+    # same-face-different-ID review flag at the face step.
+    id_no = str((result["fields"].get("id_number") or {}).get("value") or "").strip()
+    store().update_session(doc["id"], lambda d: {**d, "extraction": result, **({"id_number_key": id_no} if id_no else {})})
     store().bump_usage(doc["customer_id"], f"extraction_{result['path']}")  # tier-rate metric
     doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.EXTRACTING)
-    return {"status": doc["status"], "fields": result["fields"]}
+    return {"status": doc["status"], "fields": result["fields"], "portrait": _portrait_preview(doc)}
+
+
+def _portrait_preview(doc: dict) -> str | None:
+    """Crop the ID portrait now (this also warms the face service's embed-A
+    cache, which /confirm used to do) and return it as a data URL so the
+    applicant can verify the photo we read off their ID is theirs. Best-effort:
+    extraction never fails over the preview."""
+    import base64
+
+    if not doc.get("live", True):
+        return None
+    try:
+        res = face_client().portrait(doc["id"])
+        # Ghost cross-check verdict (smart NID authenticity) rides along: the
+        # decision engine turns a "fail" into a doc_portrait_mismatch review.
+        gm = res.get("ghost_match")
+        if gm is not None:
+            from app.decisions import GHOST_MATCH_FLOOR
+
+            verdict = "fail" if gm < GHOST_MATCH_FLOOR else "pass"
+            store().update_session(
+                doc["id"],
+                lambda d: {**d, "extraction": {**d["extraction"], "checks": {**d["extraction"].get("checks", {}), "ghost_portrait": verdict}}},
+            )
+        data = objects().read(settings().evidence_bucket, f"{doc['id']}/portrait.jpg")
+        return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+    except Exception:
+        return None
 
 
 def _evidence_paths(session_id: str, customer_id: str) -> dict:
@@ -256,22 +305,26 @@ def confirm(body: ConfirmBody):
         return d
 
     store().update_session(doc["id"], apply)
-    if doc.get("live", True):
-        face_client().portrait(doc["id"])  # embed-A prefetch, cached server-side
+    # Embed-A prefetch happens at extract time now (_portrait_preview); the
+    # face step recomputes on a cache miss, so nothing else is needed here.
     return {"status": state.FACE_PENDING}
 
 
 CHALLENGE_PROMPTS = ("turn_left", "turn_right")  # verifiable from head yaw
+# A prompt is only scoreable briefly: past this, /j/face re-mints instead of
+# scoring, so a prompt leaked early can't be answered with prepared footage
+# at leisure. Generous enough for slow networks + the 0.9 s get-ready beat.
+CHALLENGE_TTL_S = 60
 
 
 def _issue_challenge(doc: dict, previous: str | None = None, issue: str | None = None, observed: str | None = None) -> dict:
-    """Mint a fresh random turn prompt (never repeating the one just failed, so
-    'you turned left' guidance can't be answered by holding the same pose) and
-    hand the session back to FACE_PENDING for another guided burst."""
+    """Mint a fresh random turn prompt and hand the session back to
+    FACE_PENDING for another guided burst. Repeats are allowed on retry: with
+    two prompts, excluding the failed one made every retry 100% predictable."""
     import secrets as _secrets
 
-    prompt = _secrets.choice([p for p in CHALLENGE_PROMPTS if p != previous] or list(CHALLENGE_PROMPTS))
-    store().update_session(doc["id"], lambda d: {**d, "face_challenge": {"prompt": prompt}})
+    prompt = _secrets.choice(CHALLENGE_PROMPTS)
+    store().update_session(doc["id"], lambda d: {**d, "face_challenge": {"prompt": prompt, "issued_at": time.time()}})
     store().append_event(doc["id"], {"type": "liveness_challenge", "prompt": prompt, "issue": issue, "observed": observed})
     state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
     out: dict = {"status": "challenge", "prompt": prompt}
@@ -280,6 +333,57 @@ def _issue_challenge(doc: dict, previous: str | None = None, issue: str | None =
         out["observed"] = observed
         out["expected"] = (previous or "").removeprefix("turn_")
     return out
+
+
+RETURNING_SIM = 0.65  # ponytail: selfie-vs-selfie cosine; calibrate on real repeat traffic
+FACE_REUSE_SIM = 0.70  # stricter than RETURNING_SIM: this one flags fraud
+
+
+def _bucket(v: float) -> int:
+    return min(9, max(0, int(v * 10)))
+
+
+def _cosine(a: list[float] | None, b: list[float] | None) -> float | None:
+    if not a or not b or len(a) != len(b):
+        return None
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    if na < 1e-9 or nb < 1e-9:
+        return None
+    return sum(x * y for x, y in zip(a, b)) / (na * nb)
+
+
+def _prior_approved(doc: dict) -> dict | None:
+    """An approved session of this customer with the same ID number and a
+    stored selfie embedding — the anchor for the returning fast pass."""
+    key = doc.get("id_number_key")
+    if not key:
+        return None
+    try:
+        rows = store().list_sessions(doc["customer_id"], state.APPROVED, 100)
+    except Exception:
+        return None
+    for s in rows:
+        if s["id"] != doc["id"] and s.get("id_number_key") == key and s.get("face_embed"):
+            return s
+    return None
+
+
+def _face_reuse(doc: dict, embed: list[float]) -> bool:
+    """Same face already approved under a DIFFERENT ID number → fraud smell,
+    route to review. Same ID number is the legitimate returning case."""
+    key = doc.get("id_number_key")
+    try:
+        rows = store().list_sessions(doc["customer_id"], state.APPROVED, 100)
+    except Exception:
+        return False
+    for s in rows:
+        if s["id"] == doc["id"] or s.get("id_number_key") == key:
+            continue
+        sim = _cosine(embed, s.get("face_embed"))
+        if sim is not None and sim >= FACE_REUSE_SIM:
+            return True
+    return False
 
 
 class FaceBody(TokenBody):
@@ -310,32 +414,56 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
 
     if doc.get("live", True):
         challenge = doc.get("face_challenge")
+        # A prompt is only scoreable within its TTL: stale ones re-mint so a
+        # leaked prompt can't be answered with prepared footage at leisure.
+        if challenge and time.time() - challenge.get("issued_at", 0) > CHALLENGE_TTL_S:
+            return _issue_challenge(doc, previous=challenge["prompt"], issue="expired")
         if not challenge:
-            # Active liveness is mandatory for live sessions: the first call
-            # only mints the turn prompt; scoring happens on the guided burst.
-            return _issue_challenge(doc)
-        try:
-            scores = face_client().liveness_match(doc["id"], body.frame_count, challenge=challenge["prompt"])
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code != 422:
-                raise
-            # No usable frames (no face at all): same retry path as a bad turn.
-            scores = {"liveness": 0.0, "match": 0.0, "liveness_mode": "active",
-                      "challenge": {"ok": False, "observed": "none", "issue": "no_face"}}
-        verdict = scores.get("challenge") or {}
-        if not verdict.get("ok"):
-            if _attempt(doc, "face_challenge") < settings().max_attempts_per_stage:
-                return _issue_challenge(doc, previous=challenge["prompt"], issue=verdict.get("issue") or "no_turn", observed=verdict.get("observed"))
-            # Out of attempts: cap liveness at the decline floor so decide()
-            # routes to human review (or decline on a clear mismatch) — a
-            # failed active check must never silently approve.
-            from app.decisions import LIVENESS_DECLINE_FLOOR as _floor
-
-            scores["liveness"] = min(scores["liveness"], _floor)
+            # Returning applicant: same ID number as a prior approved session.
+            # Score the hold-still burst passively; if the fresh selfie matches
+            # that session's stored selfie embedding, skip the turn challenge —
+            # the earlier verification vouches doc-vs-face, and passive
+            # liveness (plus the borderline re-challenge below) still gates.
+            scores = None
+            prior = _prior_approved(doc)
+            if prior is not None:
+                try:
+                    candidate = face_client().liveness_match(doc["id"], body.frame_count)
+                except Exception:
+                    candidate = None
+                if candidate:
+                    sim = _cosine(candidate.get("embed"), prior.get("face_embed"))
+                    if sim is not None and sim >= RETURNING_SIM:
+                        candidate["returning_match"] = round(sim, 4)
+                        candidate["match"] = max(candidate["match"], round(sim, 4))
+                        scores = candidate
+            if scores is None:
+                # Active liveness is mandatory for first-time faces: this call
+                # only mints the turn prompt; scoring happens on the guided burst.
+                return _issue_challenge(doc)
         else:
-            # A verified head turn is stronger anti-spoof evidence than a
-            # passive score over moving frames; floor it above liveness_min.
-            scores["liveness"] = max(scores["liveness"], 0.95)
+            try:
+                scores = face_client().liveness_match(doc["id"], body.frame_count, challenge=challenge["prompt"])
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code != 422:
+                    raise
+                # No usable frames (no face at all): same retry path as a bad turn.
+                scores = {"liveness": 0.0, "match": 0.0, "liveness_mode": "active",
+                          "challenge": {"ok": False, "observed": "none", "issue": "no_face"}}
+            verdict = scores.get("challenge") or {}
+            if not verdict.get("ok"):
+                if _attempt(doc, "face_challenge") < settings().max_attempts_per_stage:
+                    return _issue_challenge(doc, previous=challenge["prompt"], issue=verdict.get("issue") or "no_turn", observed=verdict.get("observed"))
+                # Out of attempts: cap liveness at the decline floor so decide()
+                # routes to human review (or decline on a clear mismatch) — a
+                # failed active check must never silently approve.
+                from app.decisions import LIVENESS_DECLINE_FLOOR as _floor
+
+                scores["liveness"] = min(scores["liveness"], _floor)
+            else:
+                # A verified head turn is stronger anti-spoof evidence than a
+                # passive score over moving frames; floor it above liveness_min.
+                scores["liveness"] = max(scores["liveness"], 0.95)
     else:
         # Sandbox: canned scores, no face-service call (API doc: fixtures).
         scores = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
@@ -362,22 +490,40 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
         import secrets as _secrets
 
         prompt = _secrets.choice(CHALLENGE_PROMPTS)
-        store().update_session(doc["id"], lambda d: {**d, "face_challenge": {"prompt": prompt}})
+        store().update_session(doc["id"], lambda d: {**d, "face_challenge": {"prompt": prompt, "issued_at": time.time()}})
         store().append_event(doc["id"], {"type": "liveness_challenge", "prompt": prompt})
         doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
         return {"status": "challenge", "prompt": prompt}
+    embed = scores.pop("embed", None)
     level = store().get("levels", doc["level"]) or {}
     edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
     outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited)
     if not level.get("auto_approve", True) and outcome == "approved":
         outcome, reasons = "review", ["auto_approve_disabled"]
+    if doc.get("live", True):
+        # Fraud + compliance gates that can only demote, never approve: the
+        # same face approved under a different ID number, and sanctions/PEP
+        # screening (no-op until SCREENING_URL is configured).
+        from app.screening import screen
+
+        extra = ["face_reuse"] if embed and _face_reuse(doc, embed) else []
+        fields = doc["extraction"]["fields"]
+        extra += screen((fields.get("full_name") or {}).get("value"), (fields.get("date_of_birth") or {}).get("value"))
+        if extra:
+            reasons = [*reasons, *extra]
+            if outcome == "approved":
+                outcome = "review"
 
     decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     evidence = _evidence_paths(doc["id"], doc["customer_id"])
-    store().update_session(doc["id"], lambda d: {**d, "face": scores, "decision": decision, "evidence_paths": evidence})
+    store().update_session(doc["id"], lambda d: {**d, "face": scores, "decision": decision, "evidence_paths": evidence, **({"face_embed": embed} if embed else {})})
     doc = state.transition(store(), doc["id"], {"approved": state.APPROVED, "review": state.REVIEW, "declined": state.DECLINED}[outcome])
 
     store().bump_usage(doc["customer_id"], f"decisions_{outcome}")
+    # Score histograms per outcome (0.1-wide buckets): the calibration loop for
+    # match/liveness thresholds, visible in /d/insights usage.
+    store().bump_usage(doc["customer_id"], f"hist_match_{outcome}_{_bucket(scores['match'])}")
+    store().bump_usage(doc["customer_id"], f"hist_liveness_{outcome}_{_bucket(scores['liveness'])}")
     event = "verification.review.opened" if outcome == "review" else "verification.completed"
     emit(doc["customer_id"], event, {**_thin(doc), "outcome": outcome, "decided_by": "auto"})
     return {"status": doc["status"], "redirect_url": doc["redirect_url"]}

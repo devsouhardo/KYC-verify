@@ -21,10 +21,12 @@ class StubFaceClient:
         return {"rectified": bool(corners)}
 
     def portrait(self, session_id: str) -> dict:
-        return {"found": True, "cached": True}
+        return {"found": True, "cached": True, "ghost_match": 0.82}
 
     def liveness_match(self, session_id: str, frame_count: int, challenge: str | None = None) -> dict:
-        out = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
+        # Deterministic embed so returning-applicant / face-reuse paths are
+        # exercisable locally (every stub session is "the same face").
+        out = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive", "pad": "stub", "embed": [0.1, 0.3, 0.5, 0.7]}
         if challenge:
             out["liveness_mode"] = "active"
             out["challenge"] = {"ok": True, "observed": challenge.removeprefix("turn_"), "issue": None}

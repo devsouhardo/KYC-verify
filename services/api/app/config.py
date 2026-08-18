@@ -30,6 +30,10 @@ class Settings(BaseModel):
     docai_processor_dl: str = os.getenv("DOCAI_PROCESSOR_DL", "")
     gemini_model: str = os.getenv("GEMINI_MODEL", "")  # pinned id, never "latest"
 
+    # OpenSanctions/yente match API for sanctions/PEP screening; empty = disabled.
+    screening_url: str = os.getenv("SCREENING_URL", "")
+    screening_api_key: str = os.getenv("SCREENING_API_KEY", "")
+
     session_expiry_default_s: int = int(os.getenv("SESSION_EXPIRY_DEFAULT_S", "86400"))
     session_expiry_max_s: int = int(os.getenv("SESSION_EXPIRY_MAX_S", str(7 * 86400)))
     max_attempts_per_stage: int = 3

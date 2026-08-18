@@ -94,6 +94,15 @@ export function ConfirmFields() {
             <p className={`t-body-strong ${s.cardHeadTitle}`}>What we read from your ID</p>
           </div>
 
+          {journey.portrait ? (
+            <div className={s.portraitRow}>
+              <img className={s.portrait} src={journey.portrait} alt="The photo on your ID" />
+              <p className={`t-small ${s.portraitNote}`}>
+                The photo on your ID. If this isn&apos;t you, your verification will not pass.
+              </p>
+            </div>
+          ) : null}
+
           <div className={s.fields}>
             {Object.entries(fields).map(([key, f]) => {
               const edited = values[key] !== (f.value ?? "");

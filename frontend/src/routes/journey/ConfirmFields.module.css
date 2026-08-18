@@ -9,6 +9,26 @@
   color: var(--ink);
 }
 
+/* Portrait cropped from the ID — the applicant's visual check that we read
+   the right photo, sitting above the fields it belongs with. */
+.portraitRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding-top: var(--space-md);
+}
+.portrait {
+  flex: none;
+  width: 72px;
+  height: 88px;
+  object-fit: cover;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(14, 15, 12, 0.12);
+}
+.portraitNote {
+  color: var(--ink-muted);
+}
+
 .fields {
   display: grid;
   gap: var(--space-md);

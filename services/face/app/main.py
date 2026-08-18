@@ -36,6 +36,20 @@ def _pad_available() -> bool:
     return settings().enable_passive_pad and bool(p) and Path(p).is_file()
 
 
+@app.on_event("startup")
+def _warn_pad_fallback() -> None:
+    """A model-less image silently scores 'liveness' from detector confidence,
+    which a printed photo maxes out. Shout at boot so it can't run unnoticed;
+    every /liveness-match response also carries the active `pad` mode."""
+    if not _pad_available():
+        import logging
+
+        logging.getLogger("veritas-face").warning(
+            "PAD model missing (passive_pad_model_path=%r): passive liveness falls back to detector confidence",
+            settings().passive_pad_model_path,
+        )
+
+
 def _gcs():
     import os
 
@@ -65,6 +79,25 @@ def _largest_face(faces):
 
 
 PORTRAIT_MIN_PX = 112  # spec face chain: reject smaller portrait crops
+GHOST_MIN_PX = 48  # below this the ghost-image embed is noise; skip the check
+MAX_FRAMES = 64  # hard cap on frames scored per call (matches the API's cap)
+# Frame quality floors before an embed may contribute a match score. ponytail:
+# calibration knobs — raise blur floor if soft honest frames still slip through.
+MIN_SELFIE_FACE_PX = 80
+BLUR_VAR_MIN = 40.0
+
+
+def _frame_quality_ok(face) -> bool:
+    """Only sharp, big-enough face crops may contribute match: tiny or blurred
+    crops produce noisy embeddings that drag honest scores down and gift the
+    occasional lucky cosine to impostors."""
+    crop = face.crop_rgb
+    if min(crop.shape[:2]) < MIN_SELFIE_FACE_PX:
+        return False
+    import cv2
+
+    gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+    return float(cv2.Laplacian(gray, cv2.CV_64F).var()) >= BLUR_VAR_MIN
 
 
 def _detect_with_fallback(image_rgb: np.ndarray):
@@ -226,8 +259,20 @@ def portrait(body: PortraitBody):
     if min(face.crop_rgb.shape[:2]) < PORTRAIT_MIN_PX:
         return {"found": False, "reason": "portrait_too_small"}
     name = "adaface" if _adaface_active() else "arcface"
+    emb_main = _embedding(image, face)
     with _cache_lock:
-        _embed_cache[body.session_id] = (name, _embedding(image, face))
+        _embed_cache[body.session_id] = (name, emb_main)
+    out = {"found": True, "cached": True}
+    try:
+        # Ghost cross-check (smart NID authenticity): the card repeats the
+        # portrait as a small ghost image — a pasted-over main photo no longer
+        # matches it. Best-effort; the API turns a low cosine into review.
+        faces = sorted(_adapter.detect_faces(image), key=lambda f: f.crop_rgb.shape[0] * f.crop_rgb.shape[1], reverse=True)
+        ghost = next((f for f in faces[1:] if min(f.crop_rgb.shape[:2]) >= GHOST_MIN_PX), None)
+        if ghost is not None:
+            out["ghost_match"] = round(float(cosine_similarity(emb_main, _embedding(image, ghost))), 4)
+    except Exception:
+        pass
     try:
         import cv2
 
@@ -236,7 +281,7 @@ def portrait(body: PortraitBody):
             _write_object(settings().evidence_bucket, f"{body.session_id}/portrait.jpg", jpeg.tobytes())
     except Exception:
         pass  # evidence nicety; never fail the prefetch over it
-    return {"found": True, "cached": True}
+    return out
 
 
 class LivenessMatchBody(BaseModel):
@@ -279,12 +324,12 @@ def liveness_match(body: LivenessMatchBody):
             embed_a = _embedding(doc, face)
 
         # Security ordering (spec): score liveness first; only frames that pass
-        # the PAD review floor are eligible to contribute a match score. A
-        # spoofed frame can therefore never supply the winning similarity.
-        scored: list[tuple[float, float]] = []
+        # the PAD review floor (and basic quality) are eligible to contribute a
+        # match score. A spoofed frame can never supply the winning similarity.
+        scored: list[tuple[float, float, object]] = []  # (liveness, match, embed|None)
         yaws: list[float] = []
         face_counts: list[int] = []
-        for n in range(body.frame_count):
+        for n in range(min(body.frame_count, MAX_FRAMES)):
             try:
                 frame = _load_image(settings().uploads_bucket, f"{body.session_id}/selfie-{n:03d}.jpg")
             except Exception:
@@ -298,13 +343,32 @@ def liveness_match(body: LivenessMatchBody):
             if yaw is not None:
                 yaws.append(yaw)
             liveness = _pad_score(frame, face)
-            match = cosine_similarity(embed_a, _embedding(frame, face)) if liveness >= settings().liveness_review_threshold else 0.0
-            scored.append((liveness, match))
+            match, emb = 0.0, None
+            if liveness >= settings().liveness_review_threshold and _frame_quality_ok(face):
+                emb = _embedding(frame, face)
+                match = cosine_similarity(embed_a, emb)
+            scored.append((liveness, match, emb))
         if not scored:
             raise HTTPException(422, {"error": {"code": "no_usable_frames"}})
-        best_liveness = max(l for l, _ in scored)
-        best_match = max(m for _, m in scored)
-        out = {"liveness": round(best_liveness, 4), "match": round(best_match, 4), "liveness_mode": "passive"}
+        # Top-k mean, not max: the max over ~20 cosines is selection-biased
+        # upward, which gifts impostors near the approve line. k=3 keeps one
+        # lucky frame from deciding either signal.
+        k = 3
+        top_liveness = sorted((l for l, _, _ in scored), reverse=True)[:k]
+        eligible = sorted(((m, e) for _, m, e in scored if e is not None), key=lambda t: t[0], reverse=True)
+        top_match = [m for m, _ in eligible[:k]]
+        out = {
+            "liveness": round(sum(top_liveness) / len(top_liveness), 4),
+            "match": round(sum(top_match) / len(top_match), 4) if top_match else 0.0,
+            "liveness_mode": "passive",
+            # Which PAD actually scored: the API stores this so a model-less
+            # image (detector-confidence fallback) is visible, never silent.
+            "pad": "minifasnet" if _pad_available() else "detector_confidence",
+        }
+        if eligible:
+            # Best frame's embedding, for returning-applicant / face-reuse
+            # comparisons API-side. Selfie-vs-selfie cosine, same model space.
+            out["embed"] = [round(float(x), 4) for x in eligible[0][1]]
         if body.challenge_prompt in ("turn_left", "turn_right"):
             out["challenge"] = challenge_verdict(body.challenge_prompt, yaws, face_counts)
             out["liveness_mode"] = "active"
