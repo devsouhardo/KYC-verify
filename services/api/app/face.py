@@ -11,12 +11,16 @@ from app.config import settings
 
 
 class FaceClient(Protocol):
+    def warm(self) -> None: ...
     def rectify(self, session_id: str, corners: dict) -> dict: ...
     def portrait(self, session_id: str) -> dict: ...
     def liveness_match(self, session_id: str, frame_count: int, challenge: str | None = None) -> dict: ...
 
 
 class StubFaceClient:
+    def warm(self) -> None:
+        return None
+
     def rectify(self, session_id: str, corners: dict) -> dict:
         return {"rectified": bool(corners)}
 
@@ -46,6 +50,11 @@ class HttpFaceClient:
             # No ADC (compose/dev-local): the face container has open ingress
             # locally; in the cloud Cloud Run IAM enforces the OIDC identity.
             return {}
+
+    def warm(self) -> None:
+        # Boots an instance AND loads its models; generous timeout because a
+        # cold start is exactly what this call exists to absorb.
+        httpx.post(f"{settings().face_service_url}/warm", headers=self._headers(), timeout=30)
 
     def rectify(self, session_id: str, corners: dict) -> dict:
         r = httpx.post(

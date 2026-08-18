@@ -136,7 +136,11 @@ class DocAiExtractor:
 
         if not images:
             raise ExtractionFailed("no document images")
-        text = "\n".join(_docai_text(img) for img in images)
+        # Both pages OCR concurrently — pure IO wait on Document AI.
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            text = "\n".join(pool.map(_docai_text, images))
         if _wrong_document(text, doc_type):
             raise WrongDocument(doc_type)
 

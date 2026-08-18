@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
@@ -233,6 +233,12 @@ export function CaptureDocument() {
 
   const cameraReady = status === "ready";
   const noCamera = status === "denied" || status === "unavailable";
+
+  // While the applicant frames the shot, the face service boots + loads its
+  // models in the background — /j/extract then hits a warm instance.
+  useEffect(() => {
+    void api.warmup().catch(() => undefined);
+  }, []);
 
   function startUpload(p: Pending) {
     setUploadPct(0);

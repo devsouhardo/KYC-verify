@@ -181,6 +181,11 @@ export const api = {
     return post<ExtractResult>("/j/extract");
   },
 
+  /** Fire-and-forget: warm the face service while the user is still framing. */
+  warmup(): Promise<unknown> {
+    return post("/j/warmup");
+  },
+
   /** Only changed fields are sent — an empty map still advances the flow. */
   confirm(edits: Record<string, string>): Promise<{ status: SessionStatus }> {
     return post<{ status: SessionStatus }>("/j/confirm", { edits });
