@@ -212,7 +212,11 @@ resource "google_cloud_run_v2_service" "api" {
       }
     }
     max_instance_request_concurrency = 80
-    timeout                          = "60s"
+    # /j/face waits synchronously on the face service scoring a 20+-frame
+    # burst; a cold face instance takes 60-90s. Must outlast the face client
+    # timeout (280s) or Cloud Run kills the request mid-scoring and the
+    # applicant is stuck retrying forever.
+    timeout                          = "300s"
   }
 }
 
@@ -253,7 +257,9 @@ resource "google_cloud_run_v2_service" "face" {
       }
     }
     max_instance_request_concurrency = 4
-    timeout                          = "120s"
+    # Worst case: 3rd challenge attempt = 44 frames x (detect+PAD+embed) on a
+    # cold CPU instance. 120s clipped real applicants mid-check.
+    timeout                          = "300s"
   }
 }
 

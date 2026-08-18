@@ -52,7 +52,7 @@ class HttpFaceClient:
             f"{settings().face_service_url}/rectify",
             json={"session_id": session_id, "corners": corners},
             headers=self._headers(),
-            timeout=30,
+            timeout=60,
         )
         r.raise_for_status()
         return r.json()
@@ -62,7 +62,7 @@ class HttpFaceClient:
             f"{settings().face_service_url}/portrait",
             json={"session_id": session_id},
             headers=self._headers(),
-            timeout=30,
+            timeout=60,
         )
         r.raise_for_status()
         return r.json()
@@ -72,7 +72,10 @@ class HttpFaceClient:
             f"{settings().face_service_url}/liveness-match",
             json={"session_id": session_id, "frame_count": frame_count, "challenge_prompt": challenge},
             headers=self._headers(),
-            timeout=60,
+            # A cold face instance scoring a 20-44 frame burst takes 60-90s+;
+            # this must stay under the API's Cloud Run timeout (300s). A read
+            # timeout here strands the applicant in a retry loop.
+            timeout=280,
         )
         r.raise_for_status()
         return r.json()
