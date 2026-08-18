@@ -98,6 +98,20 @@ def test_stale_challenge_is_reminted_not_scored(key):
     assert res["status"] == "challenge" and res.get("reason") == "expired"
 
 
+def test_low_quality_portrait_never_auto_declines():
+    # Real case: an honest owner's washed-out laminated NID scored match 0.05
+    # with a 91px doc portrait — weak evidence must review, never decline.
+    from app.decisions import decide
+
+    extraction = {"fields": {}, "checks": {}}
+    face = {"liveness": 0.95, "match": 0.05, "liveness_mode": "active", "portrait_px": 91}
+    outcome, reasons = decide(extraction, face, {}, 0)
+    assert outcome == "review" and "doc_portrait_low_quality" in reasons
+    # Same match with a healthy portrait stays a clear mismatch.
+    outcome, reasons = decide(extraction, {**face, "portrait_px": 150}, {}, 0)
+    assert outcome == "declined" and reasons == ["face_match_failed"]
+
+
 def test_screening_disabled_is_noop():
     from app.screening import screen
 

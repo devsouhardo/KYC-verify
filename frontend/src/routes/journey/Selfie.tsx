@@ -6,7 +6,7 @@ import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
 import { Icon, type IconName } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { api, isApiError, toJpeg, type ChallengePrompt, type FaceResult } from "../../lib/api";
-import { useCamera } from "../../lib/camera";
+import { isBlackFrame, useCamera } from "../../lib/camera";
 import { journey } from "../../lib/journey";
 import { ProcessingScreen } from "./Processing";
 import s from "./Selfie.module.css";
@@ -122,7 +122,14 @@ export function Selfie() {
         const base = framesSent.current;
         for (let i = 0; i < frames; i++) {
           if (cancelled) return;
-          const shot = await grab(800);
+          let shot = await grab(800);
+          // Camera warm-up hands back all-black frames (every session's frame
+          // 0 was pure black in evidence). Re-grab briefly instead of
+          // uploading a frame the face service can do nothing with.
+          for (let retry = 0; retry < 3 && (await isBlackFrame(shot.blob)); retry++) {
+            await new Promise((r) => setTimeout(r, 150));
+            shot = await grab(800);
+          }
           uploads.push(api.upload("selfie", shot.blob, { frame: base + i }));
           await new Promise((r) => setTimeout(r, interval));
         }

@@ -111,7 +111,9 @@ export function CaptureDocument() {
     setError(null);
     setBusy(true);
     try {
-      const shot = await grab(1600);
+      // Full sensor resolution for documents: at 1600 the NID portrait lands
+      // ~90px in the rectified card — below the face pipeline's quality floor.
+      const shot = await grab(2560);
       const quad = quadRef.current;
       // Live quad when the overlay had a lock, else a second look at the still.
       const corners =
