@@ -219,8 +219,32 @@ export function Selfie() {
                 videoRef={videoRef}
                 mirror
                 locked
-                guidance={checking ? "Checking…" : cam === "ready" ? "Recording…" : "Starting camera…"}
-              />
+                guidance={
+                  checking
+                    ? "Checking…"
+                    : cam !== "ready"
+                      ? "Starting camera…"
+                      : challenge
+                        ? challenge === "turn_left"
+                          ? "Turn left"
+                          : "Turn right"
+                        : "Recording…"
+                }
+              >
+                {/* Variant D turn cue: half-frame lime wash + big chevron on the
+                    turn side. Mirrored preview, so no direction flip needed. */}
+                {challenge && !checking ? (
+                  <div
+                    className={`${s.turnCue} ${challenge === "turn_right" ? s["turnCue--right"] : ""}`}
+                    aria-hidden="true"
+                  >
+                    <span className={s.turnWash} />
+                    <svg className={s.turnArrow} width="30" height="44" viewBox="0 0 30 44">
+                      <path d="M24 4 L8 22 L24 40" strokeWidth="7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </div>
+                ) : null}
+              </CameraFrame>
             </div>
           ) : null}
         </div>
