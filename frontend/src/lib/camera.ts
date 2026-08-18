@@ -141,6 +141,22 @@ export function useCamera(facing: "environment" | "user") {
       el.srcObject = streamRef.current;
       void el.play().catch(() => undefined);
     }
+    // iOS Safari paints the stream letterboxed against a stale intrinsic size
+    // when frames start or the track resolution changes (WebKit 229792) — the
+    // feed shows as a small band with the frame background around it. Nudging
+    // object-fit forces the paint to recompute. Bound once per element; the
+    // listeners die with it.
+    if (el && !el.dataset.paintFix) {
+      el.dataset.paintFix = "1";
+      const nudge = () => {
+        el.style.objectFit = "none";
+        requestAnimationFrame(() => {
+          el.style.objectFit = "cover";
+        });
+      };
+      el.addEventListener("loadedmetadata", nudge);
+      el.addEventListener("resize", nudge);
+    }
   });
 
   const grab = useCallback(

@@ -31,6 +31,7 @@ export function Extracting() {
       .then((res) => {
         if (res.status === "face_pending") {
           journey.fields = res.fields;
+          journey.portrait = res.portrait ?? null;
           navigate("/confirm", { replace: true });
           return;
         }

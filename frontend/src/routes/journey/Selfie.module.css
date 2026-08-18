@@ -38,6 +38,51 @@
   margin-inline: auto;
 }
 
+/* Head-turn challenge cue: the target half of the camera window glows lime and
+   a big chevron nudges toward the turn side — the direction lives in the frame,
+   not in text. The preview is mirrored, so screen-left IS the applicant's left;
+   the right-turn variant just flips the whole cue. */
+.turnCue {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.turnCue--right {
+  transform: scaleX(-1);
+}
+.turnWash {
+  position: absolute;
+  inset: 0 45% 0 0;
+  background: linear-gradient(90deg, rgba(159, 232, 112, 0.45), rgba(159, 232, 112, 0));
+  animation: washPulse 1.4s infinite ease-in-out;
+}
+.turnArrow {
+  position: absolute;
+  top: 46%;
+  left: 14px;
+  translate: 0 -50%;
+  z-index: 1; /* above the oval guide's scrim; the wash stays beneath it */
+  animation: turnNudge 1.4s infinite ease-in-out;
+}
+.turnArrow path {
+  stroke: var(--primary);
+}
+@keyframes washPulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@keyframes turnNudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(-5px); }
+}
+/* Static arrow + steady wash still carry the direction without motion. */
+@media (prefers-reduced-motion: reduce) {
+  .turnWash,
+  .turnArrow {
+    animation: none;
+  }
+}
+
 /* Camera-unavailable fallback: icon-chip + calm instruction, never colour alone. */
 .fallback {
   display: flex;

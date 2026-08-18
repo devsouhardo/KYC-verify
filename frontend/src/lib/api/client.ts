@@ -193,6 +193,15 @@ export const api = {
     return res.data;
   },
 
+  /** Tweak a level's decision thresholds (admin). Future decisions only. */
+  updateThresholds(levelId: string, thresholds: Record<string, number>): Promise<{ id: string; thresholds: Record<string, number> }> {
+    return req(`/d/levels/${encodeURIComponent(levelId)}/thresholds`, {
+      method: "POST",
+      json: { thresholds },
+      dashboard: true,
+    });
+  },
+
   /** Mint a hosted verification link. Dashboard-created sessions are live. */
   createLink(input: CreateLinkInput): Promise<CreatedLink> {
     return req<CreatedLink>("/d/sessions/create", { method: "POST", json: input, dashboard: true });

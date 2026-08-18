@@ -46,6 +46,9 @@ export const journey = {
   /** Fields returned by /j/extract, handed to the confirm screen. */
   fields: null as ExtractedFields | null,
 
+  /** Portrait cropped from the ID (data URL), shown on the confirm screen. */
+  portrait: null as string | null,
+
   /** Which doc sides have been uploaded this attempt (drives capture ordering). */
   captured: [] as DocumentSide[],
 
@@ -68,6 +71,7 @@ export const journey = {
   reset(): void {
     this.bootstrap = null;
     this.fields = null;
+    this.portrait = null;
     this.captured = [];
     sessionStorage.removeItem(DOC_KEY);
     sessionStorage.removeItem(REDIRECT_KEY);

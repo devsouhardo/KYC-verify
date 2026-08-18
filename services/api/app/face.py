@@ -21,10 +21,12 @@ class StubFaceClient:
         return {"rectified": bool(corners)}
 
     def portrait(self, session_id: str) -> dict:
-        return {"found": True, "cached": True}
+        return {"found": True, "cached": True, "ghost_match": 0.82}
 
     def liveness_match(self, session_id: str, frame_count: int, challenge: str | None = None) -> dict:
-        out = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
+        # Deterministic embed so returning-applicant / face-reuse paths are
+        # exercisable locally (every stub session is "the same face").
+        out = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive", "pad": "stub", "embed": [0.1, 0.3, 0.5, 0.7]}
         if challenge:
             out["liveness_mode"] = "active"
             out["challenge"] = {"ok": True, "observed": challenge.removeprefix("turn_"), "issue": None}
@@ -50,7 +52,7 @@ class HttpFaceClient:
             f"{settings().face_service_url}/rectify",
             json={"session_id": session_id, "corners": corners},
             headers=self._headers(),
-            timeout=30,
+            timeout=60,
         )
         r.raise_for_status()
         return r.json()
@@ -60,7 +62,7 @@ class HttpFaceClient:
             f"{settings().face_service_url}/portrait",
             json={"session_id": session_id},
             headers=self._headers(),
-            timeout=30,
+            timeout=60,
         )
         r.raise_for_status()
         return r.json()
@@ -70,7 +72,10 @@ class HttpFaceClient:
             f"{settings().face_service_url}/liveness-match",
             json={"session_id": session_id, "frame_count": frame_count, "challenge_prompt": challenge},
             headers=self._headers(),
-            timeout=60,
+            # A cold face instance scoring a 20-44 frame burst takes 60-90s+;
+            # this must stay under the API's Cloud Run timeout (300s). A read
+            # timeout here strands the applicant in a retry loop.
+            timeout=280,
         )
         r.raise_for_status()
         return r.json()

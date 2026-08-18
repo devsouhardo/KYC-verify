@@ -277,6 +277,22 @@
   color: var(--body);
 }
 
+/* Diagnosis: threshold editor row + raw JSON dump. */
+.diagEdit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-md);
+  margin-top: var(--space-lg);
+}
+.jsonPre {
+  font-size: 0.8rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  background: var(--canvas-soft);
+  border-radius: var(--r-md);
+  padding: var(--space-sm) var(--space-md);
+}
+
 .evidenceLinks {
   display: flex;
   flex-wrap: wrap;

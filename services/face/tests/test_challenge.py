@@ -44,3 +44,11 @@ def test_multiple_faces_flagged():
 
 def test_no_face_flagged():
     assert challenge_verdict("turn_left", [], [0, 0, 0])["issue"] == "no_face"
+
+
+def test_both_ways_clip_never_passes():
+    # Replay footage that turns BOTH ways to satisfy either prompt: equal
+    # peaks must not pass on the tie (dominance margin).
+    yaws = STRAIGHT + [0.3, -0.3, 0.3, -0.3]
+    assert challenge_verdict("turn_left", yaws, [1] * len(yaws))["ok"] is False
+    assert challenge_verdict("turn_right", yaws, [1] * len(yaws))["ok"] is False

@@ -1,0 +1,24 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "docs/index.html"
+        ],
+        "createdAt": "2026-08-18T03:48:37.712Z"
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "frontend/src/routes/dashboard/SessionDetail.module.css"
+        ],
+        "createdAt": "2026-08-18T03:48:37.735Z"
+      }
+    ]
+  }
+}

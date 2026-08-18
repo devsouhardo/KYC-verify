@@ -23,6 +23,10 @@ DEFAULT_THRESHOLDS = {
 # Below the decline floor a match is a clear mismatch, not a borderline case.
 MATCH_DECLINE_FLOOR = 0.20
 LIVENESS_DECLINE_FLOOR = 0.50
+# Smart-NID ghost image vs main portrait: a reprint of the same photo, so a
+# low cosine smells like photo substitution. Review-only — the ghost crop is
+# tiny and grainy, never decline on it. ponytail: calibrate on real cards.
+GHOST_MATCH_FLOOR = 0.25
 
 # BD smart NID validity: portrait age ~ expiry minus 10 years when no issue date.
 NID_VALIDITY_YEARS = 10
@@ -72,6 +76,8 @@ def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -
             reasons.append("old_document_portrait")
     if extraction["checks"].get("cross_zone") == "fail":
         reasons.append("cross_zone_mismatch")
+    if extraction["checks"].get("ghost_portrait") == "fail":
+        reasons.append("doc_portrait_mismatch")
     if edited_fields:
         reasons.append("fields_edited")
     # Edited fields carry confidence 0 by design and already flag via

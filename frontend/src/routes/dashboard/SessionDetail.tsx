@@ -13,17 +13,235 @@ import s from "./SessionDetail.module.css";
 
 const LOW_CONFIDENCE = 0.9;
 
-/** Evidence keys the API can return, in the order a reviewer wants them. */
+/** Evidence keys the API can return. Portrait + selfie are the pair the face
+    match compared; the rectified sides are what extraction read. */
 const EVIDENCE_LABELS: Record<string, string> = {
-  doc_front: "Document — front",
-  doc_back: "Document — back",
-  doc_front_raw: "Document — as captured",
-  selfie: "Selfie",
+  doc_front: "Document — front (rectified)",
+  doc_back: "Document — back (rectified)",
+  portrait: "Portrait from ID (compared)",
+  selfie: "Selfie (compared)",
+  doc_front_raw: "Front — as captured",
+  doc_back_raw: "Back — as captured",
 };
 
 function scoreClass(score: number, floor: number): string {
   if (score >= floor) return s.scoreOk;
   return score >= floor - 0.15 ? s.scoreWarn : s.scoreBad;
+}
+
+/** Thresholds the dashboard lets an admin tweak, with display labels. */
+const TWEAKABLE: [key: string, label: string][] = [
+  ["match_min", "Face match min"],
+  ["liveness_min", "Liveness min"],
+  ["ocr_conf_min", "OCR confidence min"],
+  ["old_doc_years", "Old-doc years"],
+  ["old_doc_match_delta", "Old-doc match delta"],
+];
+
+/** pass (≥ min) / borderline (≥ floor, goes to review) / fail (below floor). */
+function gateClass(value: number, min: number, floor: number): string {
+  return value >= min ? s.scoreOk : value >= floor ? s.scoreWarn : s.scoreBad;
+}
+
+const fmtTime = (at?: number) =>
+  at ? new Date(at * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "medium" }) : "";
+
+/** Diagnosis: the compared photo pair, raw signals vs the thresholds the
+    decision engine applied, a threshold editor, the event log, and raw JSON.
+    Built for "is the face match actually working?" — not for applicants. */
+function DiagnosisCard({
+  detail,
+  busy,
+  tweaks,
+  setTweaks,
+  tweakMsg,
+  onSave,
+}: {
+  detail: Detail;
+  busy: boolean;
+  tweaks: Record<string, string>;
+  setTweaks: (fn: (t: Record<string, string>) => Record<string, string>) => void;
+  tweakMsg: string | null;
+  onSave: () => void;
+}) {
+  const diag = detail.diagnosis;
+  if (!diag) return null;
+  const t = diag.thresholds;
+  const face = detail.face;
+  const oldDoc = diag.portrait_age_years !== null && diag.portrait_age_years >= (t.old_doc_years ?? 7);
+  const matchMin = (t.match_min ?? 0) - (oldDoc ? (t.old_doc_match_delta ?? 0) : 0);
+
+  const pair: [caption: string, url: string][] = (
+    [
+      ["ID portrait", detail.evidence.portrait],
+      ["Selfie", detail.evidence.selfie],
+    ] as [string, string | undefined][]
+  ).filter((e): e is [string, string] => !!e[1] && /^https?:/.test(e[1]));
+
+  const log = (detail.events ?? []).filter((e) => e.type !== "evidence_url_issued");
+  const evidenceViews = (detail.events ?? []).length - log.length;
+
+  const jsonBlocks: [label: string, obj: unknown][] = [
+    ["Extraction", detail.extraction],
+    ["Face + decision", { face: detail.face, decision: detail.decision, challenge: diag.face_challenge, checks: diag.checks }],
+  ];
+
+  return (
+    <Card className={s.decision}>
+      <p className="t-body-strong">Diagnosis</p>
+      <p className={`t-caption ${s.dim}`}>
+        Raw scores against the thresholds the decision engine applied. Cosine scale, not percent.
+      </p>
+
+      {pair.length === 2 ? (
+        <div className={s.compare}>
+          {pair.map(([caption, url]) => (
+            <figure key={caption} className={s.compareFig}>
+              <span className={`${s.thumb} ${s.compareThumb}`}>
+                <img className={s.faceBackdrop} src={url} alt="" aria-hidden="true" />
+                <img className={s.faceContain} src={url} alt={caption} />
+              </span>
+              <figcaption className="t-caption">{caption}</figcaption>
+            </figure>
+          ))}
+        </div>
+      ) : (
+        <p className={`t-small ${s.dim}`}>
+          Compared photos unavailable — the portrait/selfie pair appears once the face step ran (cloud evidence only).
+        </p>
+      )}
+
+      <dl className={s.kvList}>
+        {face ? (
+          <>
+            <div className={s.kv}>
+              <dt>Face match (cosine)</dt>
+              <dd className={gateClass(face.match, matchMin, diag.floors.match)}>
+                {face.match.toFixed(2)} · approve ≥ {matchMin.toFixed(2)} · decline &lt; {diag.floors.match.toFixed(2)}
+              </dd>
+            </div>
+            <div className={s.kv}>
+              <dt>Liveness ({face.liveness_mode})</dt>
+              <dd className={gateClass(face.liveness, t.liveness_min ?? 0.9, diag.floors.liveness)}>
+                {face.liveness.toFixed(2)} · approve ≥ {(t.liveness_min ?? 0.9).toFixed(2)} · decline &lt; {diag.floors.liveness.toFixed(2)}
+              </dd>
+            </div>
+            {face.pad ? (
+              <div className={s.kv}>
+                <dt>PAD engine</dt>
+                <dd className={face.pad === "detector_confidence" ? s.scoreWarn : undefined}>
+                  {face.pad}
+                  {face.pad === "detector_confidence" ? " — model missing, weak signal" : ""}
+                </dd>
+              </div>
+            ) : null}
+            {face.returning_match !== undefined ? (
+              <div className={s.kv}>
+                <dt>Returning applicant</dt>
+                <dd className={s.scoreOk}>selfie matches prior approval · {face.returning_match.toFixed(2)}</dd>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div className={s.kv}>
+            <dt>Face match</dt>
+            <dd className={s.dim}>not run yet</dd>
+          </div>
+        )}
+        {diag.ocr_mean_confidence !== null ? (
+          <div className={s.kv}>
+            <dt>OCR mean confidence</dt>
+            <dd className={gateClass(diag.ocr_mean_confidence, t.ocr_conf_min ?? 0.85, 0)}>
+              {diag.ocr_mean_confidence.toFixed(2)} · review &lt; {(t.ocr_conf_min ?? 0.85).toFixed(2)}
+            </dd>
+          </div>
+        ) : null}
+        <div className={s.kv}>
+          <dt>Portrait age</dt>
+          <dd>
+            {diag.portrait_age_years !== null ? `${diag.portrait_age_years.toFixed(1)} y` : "unknown"}
+            {oldDoc ? ` · old doc, match min relaxed by ${(t.old_doc_match_delta ?? 0).toFixed(2)}` : ""}
+          </dd>
+        </div>
+        {diag.extraction_path ? (
+          <div className={s.kv}>
+            <dt>Extraction tier</dt>
+            <dd>{diag.extraction_path}</dd>
+          </div>
+        ) : null}
+        {Object.entries(diag.checks).map(([k, v]) => (
+          <div key={k} className={s.kv}>
+            <dt>Check: {k.replaceAll("_", " ")}</dt>
+            <dd className={v === "fail" ? s.scoreBad : s.scoreOk}>{v}</dd>
+          </div>
+        ))}
+        {Object.keys(diag.attempts).length ? (
+          <div className={s.kv}>
+            <dt>Attempts</dt>
+            <dd>
+              {Object.entries(diag.attempts)
+                .map(([k, v]) => `${k.replaceAll("_", " ")} ${v}`)
+                .join(" · ")}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+
+      <div className={s.diagEdit}>
+        {TWEAKABLE.map(([key, label]) => (
+          <label key={key} className="field">
+            <span className="field__label">{label}</span>
+            <input
+              className="field__input"
+              type="number"
+              step="0.01"
+              value={tweaks[key] ?? String(t[key] ?? "")}
+              onChange={(e) => setTweaks((prev) => ({ ...prev, [key]: e.target.value }))}
+            />
+          </label>
+        ))}
+      </div>
+      <div className={s.matchRow}>
+        <Button variant="secondary" loading={busy} onClick={onSave}>
+          Save thresholds for {detail.level}
+        </Button>
+        {tweakMsg ? <span className={`t-small ${s.dim}`}>{tweakMsg}</span> : null}
+      </div>
+
+      {log.length ? (
+        <ol className={s.timeline}>
+          {log.map((e, i) => (
+            <li key={i} className={s.event}>
+              <span className={s.dot} aria-hidden="true" />
+              <span className="t-body-strong">
+                {e.type === "status" && typeof e.to === "string" ? `→ ${e.to.replaceAll("_", " ")}` : e.type.replaceAll("_", " ")}
+              </span>
+              {e.prompt ? (
+                <span className="t-small">
+                  {e.prompt.replaceAll("_", " ")}
+                  {e.issue ? ` · ${e.issue.replaceAll("_", " ")} (saw ${e.observed ?? "?"})` : ""}
+                </span>
+              ) : null}
+              <span className={`t-caption ${s.eventTime}`}>{fmtTime(e.at)}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      {evidenceViews ? <p className={`t-caption ${s.dim}`}>{evidenceViews} evidence views logged (hidden above).</p> : null}
+
+      <div className={s.jsonViewers}>
+        {jsonBlocks.map(([label, obj]) => (
+          <details key={label} className={s.jsonDetails}>
+            <summary className={s.jsonSummary}>
+              <span className={s.jsonChevron} aria-hidden="true" />
+              <span className="t-body-strong">{label}</span>
+            </summary>
+            <pre className={s.jsonPre}>{JSON.stringify(obj, null, 2)}</pre>
+          </details>
+        ))}
+      </div>
+    </Card>
+  );
 }
 
 /** One session, everything a reviewer needs to decide: what was read, how the
@@ -36,6 +254,10 @@ export function SessionDetail() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // Diagnosis threshold editor: draft values keyed by threshold name; only
+  // fields the operator actually changed are sent.
+  const [tweaks, setTweaks] = useState<Record<string, string>>({});
+  const [tweakMsg, setTweakMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -49,6 +271,28 @@ export function SessionDetail() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function saveThresholds() {
+    const current = detail?.diagnosis?.thresholds ?? {};
+    const changed: Record<string, number> = {};
+    for (const [k, v] of Object.entries(tweaks)) {
+      const n = Number(v);
+      if (v !== "" && Number.isFinite(n) && n !== current[k]) changed[k] = n;
+    }
+    if (!detail || !Object.keys(changed).length) return;
+    setBusy(true);
+    setTweakMsg(null);
+    try {
+      await api.updateThresholds(detail.level, changed);
+      setTweaks({});
+      setTweakMsg("Saved. Applies to future decisions on this level.");
+      await load();
+    } catch (e) {
+      setTweakMsg(isApiError(e) ? e.message : "Couldn't save thresholds.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function decide(outcome: "approved" | "declined") {
     setBusy(true);
@@ -206,6 +450,8 @@ export function SessionDetail() {
           </div>
         </Card>
       ) : null}
+
+      {detail.diagnosis ? <DiagnosisCard detail={detail} busy={busy} tweaks={tweaks} setTweaks={setTweaks} tweakMsg={tweakMsg} onSave={() => void saveThresholds()} /> : null}
 
       {detail.status === "review" ? (
         <Card className={s.decision}>
