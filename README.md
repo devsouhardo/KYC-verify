@@ -2,53 +2,56 @@
 
 Veritas KYC rebuilt on a fully serverless Google Cloud stack: scale-to-zero GCP services, Google OCR for text extraction, and the InsightFace pipeline for ID-portrait vs live-camera match with liveness.
 
-## Dev quickstart
+## Dev quickstart — one command
 
 ```bash
-python3 -m venv .venv && ./.venv/bin/pip install fastapi httpx pydantic pytest uvicorn
-cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q   # hermetic, no cloud creds
-VERITAS_LOCAL=1 ../../.venv/bin/uvicorn app.main:app --reload                   # local API on :8000
+scripts/dev-local.sh up          # ~2s: in-memory API :8000 + built GUI :8088, stub face
+scripts/dev-local.sh up full     # compose: Firestore/GCS emulators + the real face container
 ```
 
-`VERITAS_LOCAL=1` swaps Firestore/GCS/Tasks/face-service for in-memory fakes and
-stub scores; the full journey (session → consent → uploads → extract → confirm →
+Quick mode swaps Firestore/GCS/Tasks/face-service for in-memory fakes and stub
+scores; the full journey (session → consent → uploads → extract → confirm →
 face → decision → webhook outbox) runs end to end locally, seeded with test key
-`vk_test_localdevlocaldevlocal000`.
-
-## GUI
-
-`frontend/` is a build-free static GUI wired to the real API contract: the
-applicant journey (`index.html`, mobile-first: consent, capture with EXIF/HEIC
-normalization, extraction confirm, selfie burst + active challenge, results)
-and the ops dashboard (`dashboard.html`: review queue, session detail,
-approve/decline, usage). Served by Firebase Hosting in the cloud; locally:
+`vk_test_localdevlocaldevlocal000`. Unit tests are hermetic and sub-second:
 
 ```bash
-cd frontend && python3 -m http.server 8088   # then open
-# http://localhost:8088/index.html?api=http://localhost:8000&token=<from create-session>
-# http://localhost:8088/dashboard.html?api=http://localhost:8000&cust=cus_local
+cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q
 ```
 
-This is the test-grade GUI; the polished Wise-look product frontend replaces
-these files without touching the backend contract.
-
-## Deploy
+The GUI (`frontend/`, Vite + React) serves the applicant journey and the ops
+dashboard from one app; dev-local builds and serves it. URLs are printed by
+`up`. The e2e gate before shipping:
 
 ```bash
-gcloud auth login && gcloud auth application-default login
-PROJECT=veritas-dev ./scripts/deploy.sh          # bootstrap + build + terraform + smoke
-PROJECT=veritas-prod ENV=prod ./scripts/deploy.sh
+API_URL=http://localhost:8000 TEST_KEY=vk_test_localdevlocaldevlocal000 \
+  GUI_URL=http://localhost:8088 ./e2e/run.sh
 ```
 
-CI (`cloudbuild.yaml`) runs the same pipeline on push once the Cloud Build
-trigger is connected to the repo. Runtime is Cloud Run only — no Kubernetes,
-no VMs (see the architecture spec's scalability section).
+## Ship — merge to main, everything else is automatic
 
-Note on PAD weights: the passive-liveness adapter (MiniFASNet ONNX) activates
-when `PASSIVE_PAD_MODEL_PATH` points at baked weights; until then detection
-confidence stands in and borderline scores route through the randomized active
-challenge. AdaFace likewise activates via `FACE_EMBEDDER=adaface` +
-`ADAFACE_ONNX_PATH` once licensed weights ship in the image.
+```
+dev push        → trigger ci-dev     (cloudbuild.ci.yaml): unit tests + typecheck, ~3 min, no deploy
+merge dev→main  → trigger deploy-main (cloudbuild.yaml):   tests → build api+face images →
+                                                            terraform apply → firebase hosting →
+                                                            e2e smoke against the live API, ~20 min
+```
+
+One GCP project (`veritas-serverless`) is the live environment. Nobody runs
+deploy commands by hand; the fallback (`PROJECT=veritas-serverless
+./scripts/deploy.sh` + `firebase deploy --only hosting`) exists for when CI
+itself is broken. Loop-safe: builds never write back to GitHub, so a build
+cannot retrigger itself. The e2e smoke key lives in Secret Manager
+(`e2e-test-key`); builds run as the user-managed `sa-cicd` service account.
+
+The fast loop: code → `dev-local` (seconds) → pytest/tsc (seconds) → push to
+`dev` (CI safety net) → PR → merge (hands-off deploy).
+
+Model notes: MiniFASNet PAD weights are baked into the face image at build
+time (pinned + checksummed in `services/face/Dockerfile`); a model-less image
+warns at startup and reports `pad: detector_confidence` in every score.
+AdaFace activates via `FACE_EMBEDDER=adaface` + `ADAFACE_ONNX_PATH` once
+licensed weights ship in the image — that is the planned unlock for
+old/grainy NID portraits, which ArcFace matches poorly.
 
 ## How it works — the GIF tour
 
@@ -89,10 +92,11 @@ review, never silent decline.
 ![pipeline](docs/diagrams/pipeline.gif)
 
 `scripts/dev-local.sh` runs the same code locally (in-memory quick mode, or
-compose with Firestore/GCS emulators + the real face container). The e2e gate
-(`e2e/run.sh`) guards `dev` (auto-deployed to veritas-dev), and merging to
-`main` stages the exact build in veritas-prod at **0% traffic**, re-runs e2e
-against the stage URL, then shifts traffic 10→50→100 with health gates.
+compose with Firestore/GCS emulators + the real face container). Pushing `dev`
+runs tests-only CI; merging `dev → main` auto-deploys the single live
+environment end to end and gates it with an e2e smoke. (The diagram still
+shows the future dev/prod split with staged traffic — `cloudbuild.prod.yaml`
+and `scripts/promote.sh` are written for it, not wired yet.)
 
 ## Cost per verification — 1 person, 1 ID card
 

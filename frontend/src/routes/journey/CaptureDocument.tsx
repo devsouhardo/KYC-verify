@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
@@ -6,7 +6,7 @@ import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { api, sidesFor, toJpeg, type DocumentSide } from "../../lib/api";
 import { useCamera } from "../../lib/camera";
-import { analyzeFrame, analyzeSource, quadToPixels, smoothQuad, type Quad } from "../../lib/docdetect";
+import { analyzeSource, quadToPixels } from "../../lib/docdetect";
 import { journey } from "../../lib/journey";
 import s from "./CaptureDocument.module.css";
 
@@ -16,38 +16,20 @@ const STEPS = [
   { id: "result", label: "Result" },
 ];
 
-// Auto-capture tuning (device-dependent — calibration knobs, not magic numbers).
-const SAMPLE_MS = 200;
-const ENERGY_MIN = 0.03; // edge-density focus floor; raise if it snaps on blur
-const MOTION_MAX = 0.02; // steadiness threshold; lower = must hold stiller
-const STEADY_SAMPLES = 5; // consecutive good samples (~1 s) before it auto-snaps
-
-const LOCK_COLOR = "#9fe870";
-const SEEK_COLOR = "#ffc091";
-
-/** Normalized frame coords → displayed video coords (the preview is object-fit: cover). */
-function coverMap(video: HTMLVideoElement) {
-  const cw = video.clientWidth;
-  const ch = video.clientHeight;
-  const vw = video.videoWidth || cw;
-  const vh = video.videoHeight || ch;
-  const scale = Math.max(cw / vw, ch / vh);
-  const offX = (cw - vw * scale) / 2;
-  const offY = (ch - vh * scale) / 2;
-  return (p: { x: number; y: number }): [number, number] => [
-    p.x * vw * scale + offX,
-    p.y * vh * scale + offY,
-  ];
-}
-
 interface Pending {
   blob: Blob;
+  width: number;
+  height: number;
+  /** Cropped-to-card preview (bounding box of the detected corners). */
   previewUrl: string;
+  /** Full frame, for the corner editor. */
+  fullUrl: string;
   corners: number[][] | null;
 }
 
-/** Quad detection on a still — for gallery picks and manual snaps where the
-    live overlay had no lock. Corners are in the still's pixel space. */
+/** Quad detection on the captured still — one pass per photo instead of a
+    live per-frame loop (which pegged phone CPUs for little gain). Corners are
+    in the still's pixel space; the server does the true rectification. */
 async function detectCorners(blob: Blob): Promise<number[][] | null> {
   const bmp = await createImageBitmap(blob);
   const quad = analyzeSource(bmp, bmp.width, bmp.height, null)?.quad ?? null;
@@ -57,8 +39,7 @@ async function detectCorners(blob: Blob): Promise<number[][] | null> {
 }
 
 /** Preview cropped to the quad's bounding box (+4% margin) so the applicant
-    sees the card, not the room. The upload keeps the full frame — the server
-    does the true perspective rectification from the corners. */
+    sees the card, not the room. The upload keeps the full frame. */
 async function previewUrlFor(blob: Blob, corners: number[][] | null): Promise<string> {
   if (!corners) return URL.createObjectURL(blob);
   const bmp = await createImageBitmap(blob);
@@ -80,6 +61,150 @@ async function previewUrlFor(blob: Blob, corners: number[][] | null): Promise<st
   );
 }
 
+/** 16x16 luminance thumbprint — enough to catch "submitted the front again as
+    the back" (near-identical photos), cheap enough to not notice. */
+async function frameHash(blob: Blob): Promise<number[]> {
+  const bmp = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return [];
+  ctx.drawImage(bmp, 0, 0, 16, 16);
+  bmp.close();
+  const px = ctx.getImageData(0, 0, 16, 16).data;
+  const out: number[] = [];
+  for (let i = 0; i < px.length; i += 4) out.push((px[i] + px[i + 1] + px[i + 2]) / 3);
+  return out;
+}
+
+function hashDistance(a: number[], b: number[]): number {
+  if (!a.length || a.length !== b.length) return 255;
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+// ponytail: mean-abs-diff under 6/255 on a 16x16 thumb = essentially the same
+// photo. Different sides of the same card on the same table land ~15-40.
+const SAME_SIDE_DISTANCE = 6;
+
+/** Which side to shoot, drawn instead of described: front = portrait left +
+    text lines; back = text block + barcode strip (BD NID layout). */
+function CardSideArt({ back }: { back: boolean }) {
+  return (
+    <svg viewBox="0 0 86 54" className={s.cardArt} aria-hidden="true">
+      <rect x="1.5" y="1.5" width="83" height="51" rx="6" fill="none" stroke="currentColor" strokeWidth="3" />
+      {back ? (
+        <>
+          <line x1="10" y1="13" x2="76" y2="13" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+          <line x1="10" y1="22" x2="64" y2="22" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+          <line x1="10" y1="31" x2="72" y2="31" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+          {[10, 15, 19, 25, 30, 34, 40, 44, 49, 55, 59, 64, 69, 73].map((x) => (
+            <line key={x} x1={x} y1="40" x2={x} y2="47" stroke="currentColor" strokeWidth="2" />
+          ))}
+        </>
+      ) : (
+        <>
+          <rect x="9" y="14" width="20" height="26" rx="2" fill="none" stroke="currentColor" strokeWidth="3" />
+          <circle cx="19" cy="23" r="4" fill="currentColor" />
+          <path d="M12 38 Q19 30 26 38" fill="currentColor" />
+          <line x1="36" y1="17" x2="76" y2="17" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+          <line x1="36" y1="27" x2="68" y2="27" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+          <line x1="36" y1="37" x2="72" y2="37" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Manual perspective adjust: the full frame with four draggable corner
+    handles. Coordinates live in image pixel space (the SVG viewBox), so the
+    result feeds the server's rectification unchanged. */
+function CornerEditor({
+  url,
+  width,
+  height,
+  corners,
+  onDone,
+  onCancel,
+}: {
+  url: string;
+  width: number;
+  height: number;
+  corners: number[][];
+  onDone: (corners: number[][]) => void;
+  onCancel: () => void;
+}) {
+  const [quad, setQuad] = useState(corners);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const drag = useRef<number | null>(null);
+  const r = Math.max(width, height) * 0.03;
+
+  function toImage(e: ReactPointerEvent): [number, number] {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect) return [0, 0];
+    return [
+      Math.min(width, Math.max(0, ((e.clientX - rect.left) * width) / rect.width)),
+      Math.min(height, Math.max(0, ((e.clientY - rect.top) * height) / rect.height)),
+    ];
+  }
+
+  return (
+    <div className="stack-md">
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${width} ${height}`}
+        className={s.editorSvg}
+        onPointerMove={(e) => {
+          if (drag.current === null) return;
+          const p = toImage(e);
+          setQuad((q) => q.map((c, i) => (i === drag.current ? p : c)));
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerLeave={() => (drag.current = null)}
+      >
+        <image href={url} width={width} height={height} />
+        <polygon
+          points={quad.map((p) => p.join(",")).join(" ")}
+          fill="rgba(159, 232, 112, 0.15)"
+          stroke="#9fe870"
+          strokeWidth={r / 3}
+        />
+        {quad.map((p, i) => (
+          <circle
+            key={i}
+            cx={p[0]}
+            cy={p[1]}
+            r={r}
+            strokeWidth={r / 4}
+            className={s.editorHandle}
+            onPointerDown={(e) => {
+              drag.current = i;
+              (e.target as Element).setPointerCapture(e.pointerId);
+            }}
+          />
+        ))}
+      </svg>
+      <p className="t-small">Drag the corners onto the card&apos;s edges.</p>
+      <div className="stack-sm">
+        <Button block onClick={() => onDone(quad)}>
+          Done
+        </Button>
+        <Button block variant="tertiary" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Fallback quad when detection found nothing: an inset frame the user can
+    drag from — better than making them guess where handles start. */
+function insetQuad(w: number, h: number): number[][] {
+  const mx = w * 0.08;
+  const my = h * 0.08;
+  return [[mx, my], [w - mx, my], [w - mx, h - my], [mx, h - my]];
+}
+
 export function CaptureDocument() {
   const navigate = useNavigate();
   const retakeMessage = (useLocation().state as { message?: string } | null)?.message ?? null;
@@ -87,26 +212,61 @@ export function CaptureDocument() {
 
   const sides = sidesFor(journey.documentType);
   const side: DocumentSide = sides[Math.min(journey.captured.length, sides.length - 1)];
+  const back = side === "doc-back";
+  const shotNo = Math.min(journey.captured.length, sides.length - 1) + 1;
 
   const [pending, setPending] = useState<Pending | null>(null);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [aligned, setAligned] = useState(false);
-  const [holdLeft, setHoldLeft] = useState(0);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+  const [sameSideWarn, setSameSideWarn] = useState(false);
+  // Upload starts the moment a photo is confirmed on screen, so the network
+  // time overlaps the applicant's own review. Resolves true/false, never throws.
+  const uploadJob = useRef<Promise<boolean> | null>(null);
+  const frontHash = useRef<number[] | null>(null);
 
   const cameraReady = status === "ready";
   const noCamera = status === "denied" || status === "unavailable";
 
-  // Detection bookkeeping (refs so the sampling interval always sees fresh values).
-  const prevGray = useRef<Uint8ClampedArray | null>(null);
-  const quadRef = useRef<Quad | null>(null);
-  const steady = useRef(0);
-  const armed = useRef(false); // fire once per alignment; re-arm only after it drifts
-  const captureRef = useRef<() => void>(() => {});
-  const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  function startUpload(p: Pending) {
+    setUploadPct(0);
+    uploadJob.current = api
+      .upload(side, p.blob, {
+        docType: journey.documentType,
+        corners: p.corners ?? undefined,
+        onProgress: (f) => setUploadPct(f),
+      })
+      .then(() => {
+        setUploadPct(1);
+        return true;
+      })
+      .catch(() => {
+        setUploadPct(null);
+        return false;
+      });
+  }
 
-  /** Snap the current frame together with the detected quad. The corner set is
-      what lets the API rectify the card flat, so it travels with the upload. */
+  async function present(blob: Blob) {
+    const bmp = await createImageBitmap(blob);
+    const [width, height] = [bmp.width, bmp.height];
+    bmp.close();
+    const corners = await detectCorners(blob);
+    const p: Pending = {
+      blob,
+      width,
+      height,
+      corners,
+      previewUrl: await previewUrlFor(blob, corners),
+      fullUrl: URL.createObjectURL(blob),
+    };
+    setPending(p);
+    startUpload(p);
+    if (back && frontHash.current) {
+      setSameSideWarn(hashDistance(frontHash.current, await frameHash(blob)) < SAME_SIDE_DISTANCE);
+    }
+  }
+
   async function snap() {
     setError(null);
     setBusy(true);
@@ -114,43 +274,52 @@ export function CaptureDocument() {
       // Full sensor resolution for documents: at 1600 the NID portrait lands
       // ~90px in the rectified card — below the face pipeline's quality floor.
       const shot = await grab(2560);
-      const quad = quadRef.current;
-      // Live quad when the overlay had a lock, else a second look at the still.
-      const corners =
-        (quad ? quadToPixels(quad, shot.width, shot.height) : null) ?? (await detectCorners(shot.blob));
-      setPending({ blob: shot.blob, previewUrl: await previewUrlFor(shot.blob, corners), corners });
+      await present(shot.blob);
     } catch {
       setError("Couldn't read the camera. Upload a photo instead.");
     } finally {
       setBusy(false);
     }
   }
-  captureRef.current = () => void snap();
 
-  async function upload(blob: Blob, corners: number[][] | null) {
+  async function confirm() {
+    if (!pending) return;
     setBusy(true);
     setError(null);
-    try {
-      await api.upload(side, blob, { docType: journey.documentType, corners: corners ?? undefined });
-    } catch {
-      setError("Upload couldn't reach verification. Check your connection and try again.");
-      setBusy(false);
-      return;
+    let ok = uploadJob.current ? await uploadJob.current : false;
+    if (!ok) {
+      // The eager upload failed (flaky network): one visible retry.
+      try {
+        await api.upload(side, pending.blob, {
+          docType: journey.documentType,
+          corners: pending.corners ?? undefined,
+          onProgress: (f) => setUploadPct(f),
+        });
+        ok = true;
+      } catch {
+        setError("Upload couldn't reach verification. Check your connection and try again.");
+      }
     }
-    journey.captured = [...journey.captured, side];
     setBusy(false);
+    if (!ok) return;
+    if (!back) frontHash.current = await frameHash(pending.blob);
+    journey.captured = [...journey.captured, side];
     clearPending();
     if (journey.captured.length >= sides.length) navigate("/extracting");
   }
 
   function clearPending() {
     setPending((p) => {
-      if (p) URL.revokeObjectURL(p.previewUrl);
+      if (p) {
+        URL.revokeObjectURL(p.previewUrl);
+        URL.revokeObjectURL(p.fullUrl);
+      }
       return null;
     });
-    prevGray.current = null;
-    steady.current = 0;
-    armed.current = false;
+    setEditing(false);
+    setSameSideWarn(false);
+    setUploadPct(null);
+    uploadJob.current = null;
   }
 
   async function onFilePicked(e: ChangeEvent<HTMLInputElement>) {
@@ -158,122 +327,47 @@ export function CaptureDocument() {
     e.target.value = ""; // allow re-picking the same file after a retake
     if (!file) return;
     setBusy(true);
+    setError(null);
     try {
-      // Gallery picks go through the same confirm screen: detect the quad on
-      // the still so the preview crops and the server gets corners to rectify.
-      const jpeg = await toJpeg(file);
-      const corners = await detectCorners(jpeg);
-      setPending({ blob: jpeg, previewUrl: await previewUrlFor(jpeg, corners), corners });
-      setBusy(false);
+      await present(await toJpeg(file));
     } catch {
       setError("That file couldn't be read. Try another photo.");
+    } finally {
       setBusy(false);
     }
   }
 
-  // Live detection + auto-capture: one canvas readback per tick feeds both the
-  // edge overlay and the focus/steadiness gate. The manual Capture button stays
-  // as a fallback for when the heuristic won't settle.
-  useEffect(() => {
-    prevGray.current = null;
-    quadRef.current = null;
-    steady.current = 0;
-    armed.current = false;
-    setAligned(false);
-    setHoldLeft(0);
-    if (!cameraReady || busy || noCamera || pending) return;
+  async function applyCorners(corners: number[][]) {
+    if (!pending) return;
+    URL.revokeObjectURL(pending.previewUrl);
+    const p: Pending = { ...pending, corners, previewUrl: await previewUrlFor(pending.blob, corners) };
+    setPending(p);
+    setEditing(false);
+    startUpload(p); // re-mint: corners travel with the upload
+  }
 
-    const clear = () => {
-      const cv = overlayRef.current;
-      cv?.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
-    };
+  const sideLabel = back ? "back of your ID" : sides.length > 1 ? "front of your ID" : "photo page";
 
-    const draw = (quad: Quad, locked: boolean) => {
-      const cv = overlayRef.current;
-      const video = videoRef.current;
-      if (!cv || !video) return;
-      const dpr = window.devicePixelRatio || 1;
-      cv.width = video.clientWidth * dpr;
-      cv.height = video.clientHeight * dpr;
-      cv.style.width = `${video.clientWidth}px`;
-      cv.style.height = `${video.clientHeight}px`;
-      const ctx = cv.getContext("2d");
-      if (!ctx) return;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, video.clientWidth, video.clientHeight);
-      const map = coverMap(video);
-      ctx.beginPath();
-      quad.forEach((p, i) => {
-        const [x, y] = map(p);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.closePath();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = locked ? LOCK_COLOR : SEEK_COLOR;
-      ctx.fillStyle = locked ? "rgba(159, 232, 112, 0.12)" : "rgba(255, 192, 145, 0.10)";
-      ctx.fill();
-      ctx.stroke();
-    };
+  // ---- Manual corner adjustment ----
+  if (pending && editing) {
+    return (
+      <JourneyShell steps={STEPS} current={0} onBack={() => setEditing(false)}>
+        <div className="stack-lg">
+          <h1 className={`t-h1 ${s.title}`}>Adjust the corners</h1>
+          <CornerEditor
+            url={pending.fullUrl}
+            width={pending.width}
+            height={pending.height}
+            corners={pending.corners ?? insetQuad(pending.width, pending.height)}
+            onDone={(q) => void applyCorners(q)}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      </JourneyShell>
+    );
+  }
 
-    const id = setInterval(() => {
-      const v = videoRef.current;
-      if (!v || document.hidden) return;
-      const sample = analyzeFrame(v, prevGray.current);
-      if (!sample) return;
-      prevGray.current = sample.gray;
-
-      if (!sample.quad) {
-        quadRef.current = null;
-        clear();
-        steady.current = 0;
-        armed.current = true;
-        setAligned(false);
-        setHoldLeft(0);
-        return;
-      }
-      const quad = smoothQuad(quadRef.current, sample.quad);
-      quadRef.current = quad;
-
-      const focused = sample.energy >= ENERGY_MIN;
-      const ok = focused && sample.motion <= MOTION_MAX;
-      if (!ok) armed.current = true; // re-arm once the ID moves or blurs
-      steady.current = ok ? steady.current + 1 : 0;
-      draw(quad, ok);
-      setAligned(focused);
-      setHoldLeft(ok && armed.current ? Math.max(0, STEADY_SAMPLES - steady.current) : 0);
-
-      if (ok && armed.current && steady.current >= STEADY_SAMPLES) {
-        armed.current = false;
-        steady.current = 0;
-        captureRef.current();
-      }
-    }, SAMPLE_MS);
-
-    return () => {
-      clearInterval(id);
-      clear();
-    };
-  }, [cameraReady, busy, noCamera, pending, videoRef]);
-
-  useEffect(() => () => clearPending(), []);
-
-  const sideLabel =
-    side === "doc-back" ? "back of your ID" : sides.length > 1 ? "front of your ID" : "photo page";
-
-  const guidance = busy
-    ? "Capturing…"
-    : status === "starting"
-      ? "Starting camera…"
-      : noCamera
-        ? "Camera unavailable — upload a photo"
-        : aligned
-          ? holdLeft > 0
-            ? `Hold steady… ${holdLeft}`
-            : "Hold steady…"
-          : "Fit your ID inside the box";
-
-  // ---- Confirm the shot before it leaves the device ----
+  // ---- Confirm the shot before moving on (upload already racing ahead) ----
   if (pending) {
     return (
       <JourneyShell
@@ -282,8 +376,11 @@ export function CaptureDocument() {
         onBack={clearPending}
         footer={
           <div className="stack-sm">
-            <Button block loading={busy} onClick={() => void upload(pending.blob, pending.corners)}>
+            <Button block loading={busy} onClick={() => void confirm()}>
               Use this photo
+            </Button>
+            <Button block variant="secondary" disabled={busy} onClick={() => setEditing(true)}>
+              Adjust corners
             </Button>
             <Button block variant="tertiary" disabled={busy} onClick={clearPending}>
               Retake
@@ -294,9 +391,29 @@ export function CaptureDocument() {
         <div className="stack-lg">
           <div className="stack-sm">
             <h1 className={`t-h1 ${s.title}`}>Check your photo</h1>
-            <p className="t-body-lg">Is your ID sharp, flat and fully inside the frame?</p>
+            <p className="t-body-lg">
+              Is the {sideLabel} sharp, flat and fully inside the frame?
+            </p>
           </div>
           <img className={s.preview} src={pending.previewUrl} alt="The ID photo you just captured" />
+          {uploadPct !== null ? (
+            <div
+              className={s.uploadBar}
+              role="progressbar"
+              aria-valuenow={Math.round(uploadPct * 100)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Upload progress"
+            >
+              <span className={s.uploadFill} style={{ width: `${Math.round(uploadPct * 100)}%` }} />
+            </div>
+          ) : null}
+          {sameSideWarn ? (
+            <p className={`${s.note} ${s.noteRetake} t-body`} role="alert">
+              <Icon name="retake" size={20} className={s.noteIcon} />
+              <span>This looks like the front again — flip the card over and retake.</span>
+            </p>
+          ) : null}
           {error ? (
             <p className={`${s.note} ${s.noteError} t-body`} role="alert">
               <Icon name="alert" size={20} className={s.noteIcon} />
@@ -316,7 +433,7 @@ export function CaptureDocument() {
         <div className="stack-sm">
           {!noCamera ? (
             <Button block loading={busy} disabled={!cameraReady} onClick={() => void snap()}>
-              Capture
+              Take photo
             </Button>
           ) : null}
           <Button block variant={noCamera ? "primary" : "secondary"} disabled={busy}>
@@ -331,24 +448,42 @@ export function CaptureDocument() {
       }
     >
       <div className="stack-lg">
-        <div className="stack-sm">
-          <h1 className={`t-h1 ${s.title}`}>Photograph the {sideLabel}</h1>
-          <p className="t-body-lg">
-            Fit your ID inside the box and hold steady — we&apos;ll capture it automatically.
-          </p>
+        <div className={s.sideRow}>
+          <span className={`${s.sideBadge} ${back ? s.sideBadgeBack : ""}`}>
+            <CardSideArt back={back} />
+          </span>
+          <div>
+            <h1 className={`t-h1 ${s.title}`}>{back ? "Now the back" : `Photograph the ${sideLabel}`}</h1>
+            {sides.length > 1 ? (
+              <p className={`t-caption ${s.stepChip}`}>
+                Photo {shotNo} of {sides.length} · {back ? "BACK side" : "FRONT side"}
+              </p>
+            ) : null}
+          </div>
         </div>
+        <p className="t-body-lg">
+          {back
+            ? "Flip your card over. Fit the back inside the box and take the photo."
+            : "Fit your ID inside the box and take the photo."}
+        </p>
 
         <CameraFrame
           shape="rect"
           videoRef={videoRef}
           guideBox={cameraReady}
-          locked={aligned && !busy}
-          guidance={guidance}
+          guidance={
+            busy ? "Capturing…" : status === "starting" ? "Starting camera…" : noCamera ? "Camera unavailable — upload a photo" : back ? "Back side — fit it in the box" : "Front side — fit it in the box"
+          }
           action={!noCamera ? <CameraSelect devices={devices} activeId={activeId} onSelect={selectDevice} /> : null}
         >
           {!cameraReady ? <span className={s.silhouette} aria-hidden="true" /> : null}
-          {/* Detected document edges, computed on-device from the camera frame. */}
-          <canvas ref={overlayRef} className={s.edgeOverlay} aria-hidden="true" />
+          {/* Ghost of the side we need, inside the aligner: read the picture,
+              not the text. */}
+          {cameraReady ? (
+            <span className={s.sideGhost} aria-hidden="true">
+              <CardSideArt back={back} />
+            </span>
+          ) : null}
         </CameraFrame>
 
         {retakeMessage ? (

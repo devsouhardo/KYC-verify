@@ -371,6 +371,10 @@ def liveness_match(body: LivenessMatchBody):
             # Doc-portrait size: below PORTRAIT_MIN_PX the embedding is weak
             # evidence and the decision layer must not decline on match alone.
             "portrait_px": portrait_px,
+            # How many frames actually contributed a match. Zero means the
+            # selfies were unusable (dark/blurred/tiny) — absence of evidence,
+            # which must review, not decline.
+            "eligible_frames": len(eligible),
         }
         if eligible:
             # Best frame's embedding, for returning-applicant / face-reuse
