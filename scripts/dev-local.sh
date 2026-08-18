@@ -15,10 +15,11 @@ up() {
   mode="${1:-quick}"
   command -v tmux >/dev/null || { echo "tmux required"; exit 1; }
   tmux has-session -t $S 2>/dev/null && { echo "already up (scripts/dev-local.sh status)"; exit 0; }
-  [ -d .venv ] || { python3 -m venv .venv && ./.venv/bin/pip -q install fastapi httpx pydantic pytest uvicorn; }
+  # Bootstrap through setup.sh so the dep list can never drift from
+  # requirements.txt (it used to: a hardcoded pip list lived here).
+  [ -d .venv ] && [ -d frontend/node_modules ] || ./scripts/setup.sh
   # The GUI is a Vite app: serve the built bundle, never raw src (a static
   # server can't run /src/main.tsx). Rebuild each up — it's sub-second.
-  [ -d frontend/node_modules ] || (cd frontend && npm ci)
   (cd frontend && npm run build >/dev/null)
   tmux new-session -d -s $S -n gui "cd frontend/dist && python3 -m http.server $GUI_PORT"
   if [ "$mode" = full ]; then
