@@ -172,3 +172,54 @@ def test_rate_count(sql_store):
     assert s.rate_count("k1", 100) == 2
     assert s.rate_count("k1", 101) == 1  # new window
     assert s.rate_count("k2", 100, n=5) == 5
+
+
+def test_transition_race_exactly_one_wins(sql_store):
+    """G0.4: two devices race conflicting transitions pinned to the same
+    from-state; SELECT ... FOR UPDATE serializes them, the expect pin fails the
+    loser, and exactly one status audit event lands."""
+    import threading
+
+    from app import state
+
+    s = sql_store
+    s.put("sessions", "vs_race", _session("vs_race"))
+    barrier = threading.Barrier(2)
+    results = []
+
+    def go(to: str):
+        barrier.wait()
+        try:
+            state.transition(s, "vs_race", to, expect=state.CREATED)
+            results.append(("won", to))
+        except state.BadTransition:
+            results.append(("lost", to))
+
+    threads = [threading.Thread(target=go, args=(t,)) for t in (state.DOC_CAPTURED, state.CANCELED)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    wins = [to for outcome, to in results if outcome == "won"]
+    assert len(wins) == 1
+    assert s.get("sessions", "vs_race")["status"] == wins[0]
+    status_events = [e for e in s.events("vs_race") if e["type"] == "status"]
+    assert [e["to"] for e in status_events] == wins
+
+
+def test_bad_transition_rolls_back_row_unchanged(sql_store):
+    from app import state
+
+    s = sql_store
+    doc = _session("vs_bad")
+    doc["extraction"] = {"path": "stub", "checks": {},
+                        "fields": {"full_name": {"value": "X", "confidence": 0.9, "edited": False}}}
+    s.put("sessions", "vs_bad", doc)
+    pre = s.get("sessions", "vs_bad")
+
+    with pytest.raises(state.BadTransition):
+        state.transition(s, "vs_bad", state.APPROVED)  # created -> approved is illegal
+
+    assert s.get("sessions", "vs_bad") == pre  # rollback left every column and field row intact
+    assert s.events("vs_bad") == []  # no audit event for a failed transition
