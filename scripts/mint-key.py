@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
-"""Bootstrap a customer + default level + API key against the deployed
-Firestore (keys are dashboard-minted in steady state; this covers first-run
-and testing). Runs with ADC; prints the raw key exactly once.
+"""Onboard a customer against the deployed Firestore: customer + default level
++ API key in one shot (keys are dashboard-minted in steady state; this covers
+first-run and testing). Runs with ADC; prints the raw key exactly once.
 
-  GCP_PROJECT=veritas-dev python scripts/mint-key.py "Acme Bank" [--live]
+  GCP_PROJECT=veritas-serverless python scripts/mint-key.py "Acme Bank" \
+      [--live] [--retention 90] [--cap 10000] [--domain app.acme.com --domain acme.com]
+
+redirect_domains and caps are then self-serve via the dashboard (/d/settings).
 """
 
+import argparse
 import hashlib
 import os
 import secrets
-import sys
 
 
 def main() -> None:
-    name = sys.argv[1]
-    live = "--live" in sys.argv
+    ap = argparse.ArgumentParser()
+    ap.add_argument("name")
+    ap.add_argument("--live", action="store_true")
+    ap.add_argument("--retention", type=int, default=90, help="evidence retention in days")
+    ap.add_argument("--cap", type=int, default=None, help="monthly session cap (unset = uncapped)")
+    ap.add_argument("--domain", action="append", default=[], help="redirect_url domain allowlist entry (repeatable)")
+    args = ap.parse_args()
     project = os.environ["GCP_PROJECT"]
 
     from google.cloud import firestore, secretmanager
@@ -27,16 +35,19 @@ def main() -> None:
     db = firestore.Client(project=project)
 
     customer_id = "cus_" + secrets.token_hex(6)
-    raw = ("vk_live_" if live else "vk_test_") + secrets.token_urlsafe(24)
+    raw = ("vk_live_" if args.live else "vk_test_") + secrets.token_urlsafe(24)
     level_id = "lv_" + secrets.token_hex(6)
 
-    db.collection("customers").document(customer_id).set({
-        "name": name, "retentionDays": 90, "redirect_domains": [],
-    })
+    customer = {"name": args.name, "retentionDays": args.retention, "redirect_domains": args.domain}
+    if args.cap is not None:
+        customer["monthly_cap"] = args.cap
+    db.collection("customers").document(customer_id).set(customer)
+    # Same doc shape as app.auth.mint_key — keep in sync.
     db.collection("apiKeys").document(raw[:16]).set({
+        "prefix": raw[:16],
         "customer_id": customer_id,
         "hash": hashlib.sha256((pepper + raw).encode()).hexdigest(),
-        "live": live, "revoked": False,
+        "live": args.live, "revoked": False, "scopes": ["*"],
     })
     db.collection("levels").document(level_id).set({
         "id": level_id, "customer_id": customer_id, "name": "default",

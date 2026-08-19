@@ -40,7 +40,7 @@ def expire_stale(authorization: str = Header(default="")):
     expired = 0
     for doc in store().sweep_sessions(before_epoch=time.time(), statuses=sorted(state.EXPIRABLE)):
         d = state.transition(store(), doc["id"], state.EXPIRED)
-        emit(d["customer_id"], "verification.expired", {"session_id": doc["id"], "reference": d["reference"], "status": d["status"]})
+        emit(d["customer_id"], "verification.expired", {"session_id": doc["id"], "reference": d["reference"], "status": d["status"]}, live=d.get("live", True))
         expired += 1
     return {"expired": expired}
 

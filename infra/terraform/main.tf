@@ -106,6 +106,14 @@ resource "google_firestore_database" "db" {
   point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
 }
 
+# Rate-limit window counters expire themselves (app.db rate_count writes expireAt).
+resource "google_firestore_field" "rate_limit_ttl" {
+  database   = google_firestore_database.db.name
+  collection = "rateLimits"
+  field      = "expireAt"
+  ttl_config {}
+}
+
 # ---------- Document AI ----------
 resource "google_document_ai_processor" "ocr" {
   location     = var.docai_location

@@ -29,5 +29,5 @@ def erase_session(session_id: str, actor: str, notify: bool = True) -> bool:
     store().update_session(session_id, tombstone)
     store().append_event(session_id, {"type": "erasure", "objects_deleted": deleted, "actor": actor})
     if notify:
-        emit(doc["customer_id"], "verification.data_deleted", {"session_id": session_id, "reference": doc["reference"]})
+        emit(doc["customer_id"], "verification.data_deleted", {"session_id": session_id, "reference": doc["reference"]}, live=doc.get("live", True))
     return True

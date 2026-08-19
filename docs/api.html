@@ -67,6 +67,7 @@
     <table>
       <tr><th>Concern</th><th>Rule</th></tr>
       <tr><td>Authentication</td><td><code>Authorization: Bearer vk_live_…</code> or <code>vk_test_…</code>. Keys are created in the dashboard only (never via API), shown once, stored hashed. Test keys hit the sandbox environment: same API shape, canned document behavior, no real Document AI spend.</td></tr>
+      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
       <tr><td>Versioning</td><td>Path-versioned (<code>/v1</code>). Additive changes (new fields, new event types) are not breaking; consumers must tolerate unknown JSON fields.</td></tr>
       <tr><td>Idempotency</td><td><code>Idempotency-Key</code> header honored on all POSTs for 24 h; same key + same body returns the original response, same key + different body returns <code>409 idempotency_conflict</code>.</td></tr>
       <tr><td>Rate limits</td><td>Per key; defaults 10 req/s sustained, burst 50. Every response carries <code>RateLimit-Limit</code> / <code>RateLimit-Remaining</code> / <code>RateLimit-Reset</code>; exceeding returns <code>429</code> with <code>Retry-After</code>.</td></tr>
@@ -224,7 +225,10 @@
       <tr><td>result_not_ready</td><td>409</td><td>Result requested before a terminal/review status</td></tr>
       <tr><td>session_terminal</td><td>409</td><td>Cancel or mutate on an already-final session</td></tr>
       <tr><td>idempotency_conflict</td><td>409</td><td>Idempotency-Key reused with a different body</td></tr>
-      <tr><td>rate_limited</td><td>429</td><td>Over per-key limits; honor Retry-After</td></tr>
+      <tr><td>insufficient_scope</td><td>403</td><td>Valid key, but minted without the scope this endpoint needs</td></tr>
+      <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
+      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached; raise it in dashboard settings</td></tr>
+      <tr><td>rate_limited</td><td>429</td><td>Over per-key limits (enforced account-wide, not per server); honor Retry-After</td></tr>
       <tr><td>internal</td><td>500</td><td>Our fault; safe to retry with the same Idempotency-Key</td></tr>
     </table>
     </div>

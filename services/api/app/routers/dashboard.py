@@ -60,24 +60,83 @@ def create_link(body: dict, authorization: str = Header(default=""), x_dev_custo
     return create_session_for(user["customer_id"], True, CreateSession(**body))
 
 
+@router.get("/settings")
+def get_settings(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    doc = store().get("customers", user["customer_id"]) or {}
+    return {
+        "name": doc.get("name", ""),
+        "redirect_domains": doc.get("redirect_domains", []),
+        "retention_days": doc.get("retentionDays", 90),
+        "monthly_cap": doc.get("monthly_cap"),
+    }
+
+
+@router.patch("/settings")
+def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Tenant self-service (admin): the redirect_url allowlist, evidence
+    retention, and the monthly spend cap — previously Firestore-console-only."""
+    import re
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    doc = store().get("customers", user["customer_id"])
+    if not doc:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such customer."}})
+
+    if "redirect_domains" in body:
+        domains = body["redirect_domains"]
+        if not isinstance(domains, list) or not all(
+            isinstance(d, str) and re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+", d)
+            for d in domains
+        ):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": "redirect_domains must be bare hostnames (no scheme or path)."}})
+        doc["redirect_domains"] = domains
+    if "retention_days" in body:
+        if not isinstance(body["retention_days"], int) or not 1 <= body["retention_days"] <= 3650:
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": "retention_days must be 1-3650."}})
+        doc["retentionDays"] = body["retention_days"]
+    if "monthly_cap" in body:
+        cap = body["monthly_cap"]
+        if cap is not None and (not isinstance(cap, int) or cap < 0):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": "monthly_cap must be a non-negative integer or null."}})
+        if cap is None:
+            doc.pop("monthly_cap", None)
+        else:
+            doc["monthly_cap"] = cap
+
+    store().put("customers", user["customer_id"], doc)
+    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap"})})
+    return {
+        "name": doc.get("name", ""),
+        "redirect_domains": doc.get("redirect_domains", []),
+        "retention_days": doc.get("retentionDays", 90),
+        "monthly_cap": doc.get("monthly_cap"),
+    }
+
+
 @router.get("/keys")
 def list_keys(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     user = _dashboard_auth(authorization, x_dev_customer)
     rows = store().list_by_customer("apiKeys", user["customer_id"])
-    return {"data": [{"prefix": r.get("prefix") or "", "live": r["live"], "revoked": r["revoked"]} for r in rows]}
+    return {"data": [{"prefix": r.get("prefix") or "", "live": r["live"], "revoked": r["revoked"], "scopes": r.get("scopes", ["*"])} for r in rows]}
 
 
 @router.post("/keys", status_code=201)
 def create_key(body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     """Mint a key; the raw value appears exactly once in this response."""
-    from app.auth import mint_key
+    from app.auth import SCOPES, mint_key
 
     user = _dashboard_auth(authorization, x_dev_customer)
     if user["role"] != "admin":
         raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
-    raw = mint_key(user["customer_id"], live=bool(body.get("live", False)))
+    scopes = body.get("scopes") or ["*"]
+    if scopes != ["*"] and not set(scopes) <= SCOPES:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"Unknown scope; valid: {sorted(SCOPES)} or [\"*\"]."}})
+    raw = mint_key(user["customer_id"], live=bool(body.get("live", False)), scopes=scopes)
     store().append_event("keys", {"type": "key_created", "customer_id": user["customer_id"], "prefix": raw[:16]})
-    return {"key": raw, "prefix": raw[:16]}
+    return {"key": raw, "prefix": raw[:16], "scopes": scopes}
 
 
 @router.post("/keys/{prefix}/revoke")
@@ -102,9 +161,18 @@ def d_list_levels(authorization: str = Header(default=""), x_dev_customer: str =
 
 @router.get("/webhook")
 def d_get_webhook(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Both environments' endpoints, for the ops view (config itself is set via
+    PATCH /v1/webhook with a key of the matching env)."""
+    from app.webhooks import config_id
+
     user = _dashboard_auth(authorization, x_dev_customer)
-    doc = store().get("webhookConfig", user["customer_id"]) or {}
-    return {"url": doc.get("url"), "events": doc.get("events", [])}
+    legacy = store().get("webhookConfig", user["customer_id"])
+    out = {}
+    for env, live in (("live", True), ("test", False)):
+        doc = store().get("webhookConfig", config_id(user["customer_id"], live)) or legacy or {}
+        out[env] = {"url": doc.get("url"), "events": doc.get("events", [])}
+    # Top-level url/events mirror live so the existing dashboard page keeps working.
+    return {**out["live"], **out}
 
 
 @router.get("/sessions")
@@ -229,7 +297,7 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
     emit(doc["customer_id"], "verification.review.resolved", {
         "session_id": session_id, "reference": doc["reference"], "status": doc["status"],
         "outcome": outcome, "decided_by": "reviewer",
-    })
+    }, live=doc.get("live", True))
     return {"id": session_id, "status": doc["status"]}
 
 

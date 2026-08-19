@@ -16,13 +16,20 @@ class Store(Protocol):
     def update_session(self, session_id: str, fn: Callable[[dict], dict]) -> dict: ...
     def append_event(self, session_id: str, event: dict) -> None: ...
     def events(self, session_id: str) -> list[dict]: ...
-    def list_sessions(self, customer_id: str, status: str | None, limit: int) -> list[dict]: ...
+    def list_sessions(
+        self, customer_id: str, status: str | None, limit: int,
+        *, live: bool | None = None, before_created: str | None = None,
+    ) -> list[dict]: ...
+    def list_events(
+        self, customer_id: str, live: bool, limit: int, before_created: str | None = None
+    ) -> list[dict]: ...
     def list_by_customer(self, collection: str, customer_id: str) -> list[dict]: ...
     def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None: ...
     def sweep_sessions(
         self, *, before_epoch: float, statuses: list[str] | None = None,
         live: bool | None = None, unerased: bool = False, limit: int = 500,
     ) -> list[dict]: ...
+    def rate_count(self, key: str, window: int, n: int = 1) -> int: ...
 
 
 class MemoryStore:
@@ -53,13 +60,30 @@ class MemoryStore:
     def events(self, session_id: str) -> list[dict]:
         return list(self._events.get(session_id, []))
 
-    def list_sessions(self, customer_id: str, status: str | None, limit: int) -> list[dict]:
+    def list_sessions(
+        self, customer_id: str, status: str | None, limit: int,
+        *, live: bool | None = None, before_created: str | None = None,
+    ) -> list[dict]:
         rows = [
             dict(s)
             for s in self._data.get("sessions", {}).values()
-            if s["customer_id"] == customer_id and (status is None or s["status"] == status)
+            if s["customer_id"] == customer_id
+            and (status is None or s["status"] == status)
+            and (live is None or s.get("live", True) == live)
+            and (before_created is None or s["created_at"] < before_created)
         ]
         rows.sort(key=lambda s: s["created_at"], reverse=True)
+        return rows[:limit]
+
+    def list_events(self, customer_id: str, live: bool, limit: int, before_created: str | None = None) -> list[dict]:
+        rows = [
+            dict(e)
+            for e in self._data.get("events", {}).values()
+            if e["customer_id"] == customer_id
+            and e.get("live", True) == live
+            and (before_created is None or e["created_at"] < before_created)
+        ]
+        rows.sort(key=lambda e: e["created_at"], reverse=True)
         return rows[:limit]
 
     def list_by_customer(self, collection: str, customer_id: str) -> list[dict]:
@@ -84,6 +108,12 @@ class MemoryStore:
             and not (unerased and s.get("erased"))
         ]
         return rows[:limit]
+
+    def rate_count(self, key: str, window: int, n: int = 1) -> int:
+        with self._lock:
+            doc = self._data.setdefault("rateLimits", {}).setdefault(f"{key}_{window}", {"n": 0})
+            doc["n"] += n
+            return doc["n"]
 
 
 class FirestoreStore:
@@ -121,10 +151,24 @@ class FirestoreStore:
         q = self._db.collection("sessions").document(session_id).collection("events").order_by("at")
         return [d.to_dict() for d in q.stream()]
 
-    def list_sessions(self, customer_id: str, status: str | None, limit: int) -> list[dict]:
+    def list_sessions(
+        self, customer_id: str, status: str | None, limit: int,
+        *, live: bool | None = None, before_created: str | None = None,
+    ) -> list[dict]:
         q = self._db.collection("sessions").where("customer_id", "==", customer_id)
         if status:
             q = q.where("status", "==", status)
+        if live is not None:
+            q = q.where("live", "==", live)
+        if before_created:
+            q = q.where("created_at", "<", before_created)
+        q = q.order_by("created_at", direction=self._fs.Query.DESCENDING).limit(limit)
+        return [d.to_dict() for d in q.stream()]
+
+    def list_events(self, customer_id: str, live: bool, limit: int, before_created: str | None = None) -> list[dict]:
+        q = self._db.collection("events").where("customer_id", "==", customer_id).where("live", "==", live)
+        if before_created:
+            q = q.where("created_at", "<", before_created)
         q = q.order_by("created_at", direction=self._fs.Query.DESCENDING).limit(limit)
         return [d.to_dict() for d in q.stream()]
 
@@ -153,6 +197,17 @@ class FirestoreStore:
         if unerased:
             q = q.where("erased", "==", False)
         return [d.to_dict() for d in q.limit(limit).stream()]
+
+    def rate_count(self, key: str, window: int, n: int = 1) -> int:
+        """Shared fixed-window counter (rate limiting across instances).
+        Blind increment + read = 2 small in-region RPCs; expireAt is reaped by
+        the Firestore TTL policy (infra/terraform)."""
+        from datetime import datetime, timedelta, timezone
+
+        ref = self._db.collection("rateLimits").document(f"{key}_{window}")
+        ref.set({"n": self._fs.Increment(n), "expireAt": datetime.now(timezone.utc) + timedelta(hours=1)}, merge=True)
+        snap = ref.get()
+        return (snap.to_dict() or {}).get("n", n)
 
 
 _store: Store | None = None
