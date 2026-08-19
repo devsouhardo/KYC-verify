@@ -1,0 +1,67 @@
+"""migrations/0001_init.sql must stay in lockstep with the live code: every
+status in state.py, every collection the Store touches, and every field of the
+session doc built in v1.py create_session_for needs a home in the DDL.
+Hermetic — parses the SQL text, no database."""
+
+import re
+from pathlib import Path
+
+from app import state
+
+SQL = (Path(__file__).parents[3] / "migrations" / "0001_init.sql").read_text()
+
+# collection -> table (session subcollection events -> session_events, etc.)
+COLLECTION_TABLES = {
+    "customers": "tenants",
+    "apiKeys": "api_keys",
+    "levels": "levels",
+    "sessions": "sessions",
+    "sessions/{id}/events": "session_events",
+    "tokens": "tokens",
+    "webhookConfig": "webhook_configs",
+    "events": "events",
+    "files": "files",
+    "usage": "usage",
+    "idempotency": "idempotency",
+    "rateLimits": "rate_windows",
+    "audit": "audit",
+    "outbox": "outbox",
+}
+
+# session doc field -> column (expires_at_epoch becomes TIMESTAMPTZ expires_at;
+# extraction.fields is normalized into the extracted_fields table).
+SESSION_COLUMNS = {
+    "id": "id", "customer_id": "customer_id", "live": "live", "level": "level",
+    "reference": "reference", "redirect_url": "redirect_url", "locale": "locale",
+    "status": "status", "erased": "erased", "attempts": "attempts",
+    "created_at": "created_at", "expires_at_epoch": "expires_at",
+}
+
+
+def _table_body(name: str) -> str:
+    m = re.search(rf"CREATE TABLE {name} \((.*?)\n\);", SQL, re.DOTALL)
+    assert m, f"no CREATE TABLE {name}"
+    return m.group(1)
+
+
+def test_every_collection_has_a_table():
+    for collection, table in COLLECTION_TABLES.items():
+        assert re.search(rf"CREATE TABLE {table} \(", SQL), f"{collection} -> {table} missing"
+
+
+def test_status_enum_matches_state_machine():
+    enum = re.search(r"CREATE TYPE session_status AS ENUM \((.*?)\);", SQL, re.DOTALL).group(1)
+    in_sql = set(re.findall(r"'(\w+)'", enum))
+    in_code = state.TERMINAL | set(state.ALLOWED) | {s for tos in state.ALLOWED.values() for s in tos}
+    assert in_sql == in_code
+
+
+def test_create_session_fields_have_columns():
+    body = _table_body("sessions")
+    for field, column in SESSION_COLUMNS.items():
+        assert re.search(rf"^\s+{column}\s", body, re.MULTILINE), f"{field} -> {column} missing"
+
+
+def test_extracted_field_values_are_envelope_ready():
+    body = _table_body("extracted_fields")
+    assert "value" in body and "BYTEA" in body and "key_version" in body

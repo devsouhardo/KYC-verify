@@ -22,7 +22,7 @@ resource "google_project_service" "apis" {
     "storage.googleapis.com", "cloudtasks.googleapis.com", "cloudscheduler.googleapis.com",
     "secretmanager.googleapis.com", "cloudbuild.googleapis.com",
     "artifactregistry.googleapis.com", "identitytoolkit.googleapis.com",
-    "aiplatform.googleapis.com",
+    "aiplatform.googleapis.com", "sqladmin.googleapis.com",
   ])
   service            = each.key
   disable_on_destroy = false
@@ -112,6 +112,67 @@ resource "google_firestore_field" "rate_limit_ttl" {
   collection = "rateLimits"
   field      = "expireAt"
   ttl_config {}
+}
+
+# ---------- Cloud SQL (G0: PostgreSQL replaces Firestore) ----------
+# Access model: the Cloud SQL Python Connector with IAM auth (issue #19's
+# preferred option) — mTLS + IAM authorization end to end, no VPC / private
+# services access needed (this stack deliberately avoids a VPC, see the face
+# ingress note). No password auth, no authorized networks, and
+# connector_enforcement blocks any direct ip connection path.
+resource "google_sql_database_instance" "pg" {
+  name                = "veritas-pg"
+  database_version    = "POSTGRES_16"
+  region              = var.region
+  deletion_protection = true
+
+  settings {
+    edition               = "ENTERPRISE"
+    tier                  = "db-f1-micro" # smallest that fits; scale later (issue #19)
+    connector_enforcement = "REQUIRED"
+
+    ip_configuration {
+      ipv4_enabled = true # reachable only through the connector; no authorized networks
+      ssl_mode     = "ENCRYPTED_ONLY"
+    }
+
+    backup_configuration {
+      enabled                        = true
+      point_in_time_recovery_enabled = true
+      transaction_log_retention_days = 7
+      backup_retention_settings {
+        retained_backups = 7
+      }
+    }
+
+    database_flags {
+      name  = "cloudsql.iam_authentication"
+      value = "on"
+    }
+  }
+}
+
+resource "google_sql_database" "veritas" {
+  name     = "veritas"
+  instance = google_sql_database_instance.pg.name
+}
+
+# IAM database user for the api runtime SA (username = email sans the
+# .gserviceaccount.com suffix, per Cloud SQL IAM-auth convention).
+resource "google_sql_user" "api" {
+  name     = trimsuffix(google_service_account.api.email, ".gserviceaccount.com")
+  instance = google_sql_database_instance.pg.name
+  type     = "CLOUD_IAM_SERVICE_ACCOUNT"
+}
+
+resource "google_project_iam_member" "api_cloudsql" {
+  for_each = toset([
+    "roles/cloudsql.client",       # connect through the connector
+    "roles/cloudsql.instanceUser", # IAM database authentication
+  ])
+  project = var.project
+  role    = each.key
+  member  = "serviceAccount:${google_service_account.api.email}"
 }
 
 # ---------- Document AI ----------
