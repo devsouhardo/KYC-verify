@@ -168,6 +168,7 @@ async def upload_local(kind: str, token: str, request: Request, frame: int = 0):
 
 
 QUALITY_MIN_DEFAULT = 0.55  # PDF: below this the capture is not worth an OCR call
+CLASSIFY_MIN_DEFAULT = 0.60  # below this, doc-type classification is unreliable -> review, not a retake
 
 
 class QualityRejected(Exception):
@@ -236,25 +237,34 @@ def extract(body: TokenBody):
         # content-type header, but only the bytes themselves prove JPEG.
         if any(not img.startswith(b"\xff\xd8\xff") for img in images):
             raise ExtractionFailed("not a JPEG")
-        # Auto-skip the document picker's job (G1.4): a level offering more than
-        # one doc type made the applicant guess up front. When the classifier is
-        # confident about the captured front, correct doc_type here instead of
-        # bouncing the applicant back to a picker — the manual choice from
-        # DocumentSelect still wins whenever confidence falls short.
-        offered = level.get("documents", [])
-        if doc.get("live", True) and images and len(offered) > 1:
+        # One classify() call on the captured front feeds two consequences off
+        # the same thresholds.classify_min bar (G1.4 + G1.5): at/above it the
+        # classifier is trusted enough to auto-skip the document picker's job
+        # on multi-doc levels (correct doc_type here instead of bouncing the
+        # applicant back to a picker — the manual choice still wins below the
+        # bar); below it extraction still runs, but the low-confidence call is
+        # flagged after extraction (below) so decide() routes to manual review.
+        classification = None
+        if doc.get("live", True) and images:
             from app.classify import classify
 
-            # Fail open like _doc_quality: this correction is a nicety, so a
-            # Gemini hiccup must never 500 the mandatory extract path — the
-            # zero-confidence fallback just keeps the applicant's own choice.
+            # Fail open like _doc_quality: classification is a nicety, so a
+            # Gemini hiccup must never 500 the mandatory extract path. None =
+            # no correction and no review flag — the applicant's choice stands.
             try:
-                guess = classify(images[0])
+                classification = classify(images[0])
             except Exception:
-                guess = {"doc_type": "unknown", "confidence": 0.0}
-            conf_min = thresholds.get("classify_min", 0.85)
-            if guess["confidence"] >= conf_min and guess["doc_type"] in offered and guess["doc_type"] != doc.get("doc_type"):
-                doc = store().update_session(doc["id"], lambda d: {**d, "doc_type": guess["doc_type"]})
+                classification = None
+        conf_min = thresholds.get("classify_min", CLASSIFY_MIN_DEFAULT)
+        offered = level.get("documents", [])
+        if (
+            classification
+            and classification["confidence"] >= conf_min
+            and len(offered) > 1
+            and classification["doc_type"] in offered
+            and classification["doc_type"] != doc.get("doc_type")
+        ):
+            doc = store().update_session(doc["id"], lambda d: {**d, "doc_type": classification["doc_type"]})
         from app.extraction import StubExtractor
 
         chosen = extractor() if doc.get("live", True) else StubExtractor()
@@ -271,6 +281,10 @@ def extract(body: TokenBody):
         result = chosen.extract(doc.get("doc_type", "bd_nid_smart"), images)
         if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
             raise ExtractionFailed("all tiers below gate")
+        # Low-confidence doc-type classification isn't grounds for a retake
+        # (extraction already succeeded) — it routes to manual review instead.
+        if classification and classification["confidence"] < conf_min:
+            result["checks"]["classification"] = "fail"
     except QualityRejected as exc:
         attempts = _attempt(doc, "extract")
         doc = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)

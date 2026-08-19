@@ -275,6 +275,24 @@ def test_settings_self_service(key):
     client.patch("/d/settings", json={"redirect_domains": [], "monthly_cap": None}, headers=h)
 
 
+def test_patch_level_thresholds_whitelisted(key):
+    """G1.5: thresholds.quality_min / classify_min PATCH and persist; the
+    PATCH body is still whitelisted by top-level key (golden rule: thresholds
+    live in level config, not code)."""
+    r = client.post("/v1/levels", json={"name": "strict", "documents": ["bd_nid_smart"]}, headers=auth(key))
+    lid = r.json()["id"]
+
+    r = client.patch(f"/v1/levels/{lid}", json={"thresholds": {"quality_min": 0.7, "classify_min": 0.65}}, headers=auth(key))
+    assert r.status_code == 200
+    assert r.json()["thresholds"] == {"quality_min": 0.7, "classify_min": 0.65}
+    assert store().get("levels", lid)["thresholds"] == {"quality_min": 0.7, "classify_min": 0.65}
+
+    r = client.patch(f"/v1/levels/{lid}", json={"not_a_real_field": True}, headers=auth(key))
+    assert r.status_code == 200
+    assert "not_a_real_field" not in r.json()
+    assert "not_a_real_field" not in store().get("levels", lid)
+
+
 def test_hosting_prefix_stripped(key):
     # Firebase Hosting forwards the /api prefix; both forms must work.
     assert client.get("/api/health").json()["ok"] is True

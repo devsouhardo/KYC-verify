@@ -168,7 +168,11 @@
   "name": "high-assurance",
   "documents": ["bd_nid", "passport"],
   "steps": ["document", "face"],           // "face" implies liveness
-  "thresholds": { "match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85 },
+  "thresholds": {
+    "match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85,
+    "quality_min": 0.55,   // pre-OCR capture-readability floor; below it the applicant is sent back for a retake instead of spending an OCR call
+    "classify_min": 0.60   // doc-type classification confidence floor; at/above it a multi-doc level auto-corrects doc_type instead of round-tripping the picker, below it extraction still runs but the session is routed to manual review
+  },
   "auto_approve": true                      // false = everything lands in review
 }
 201 → { "id": "lv_h1a9…", …echo… }</code></pre>
