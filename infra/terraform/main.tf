@@ -301,6 +301,20 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+      # G0.8 store flip: present only when var.sql_store=true. Rollback is the
+      # same lever back (Firestore data stays untouched — see the cutover
+      # runbook, scripts/RUNBOOK-g0-cutover.md).
+      dynamic "env" {
+        for_each = var.sql_store ? {
+          VERITAS_SQL_INSTANCE = google_sql_database_instance.pg.connection_name
+          VERITAS_SQL_DB       = google_sql_database.veritas.name
+          VERITAS_SQL_USER     = google_sql_user.api.name
+        } : {}
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
     }
     max_instance_request_concurrency = 80
     # /j/face waits synchronously on the face service scoring a 20+-frame

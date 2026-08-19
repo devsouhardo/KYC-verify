@@ -427,17 +427,39 @@ class SQLStore:
     Core, no ORM; small pre-ping pool (Cloud Run: few connections per instance,
     works over a plain DSN or the Cloud SQL Python Connector's local socket)."""
 
-    def __init__(self, dsn: str) -> None:
+    _POOL = {"pool_pre_ping": True, "pool_size": 2, "max_overflow": 3, "pool_recycle": 1800}
+
+    def __init__(self, dsn: str = "", *, instance: str = "", db: str = "", user: str = "") -> None:
         import sqlalchemy as sa
 
         self._sa = sa
-        self._engine = sa.create_engine(
-            dsn.replace("postgresql://", "postgresql+psycopg://", 1),
-            pool_pre_ping=True, pool_size=2, max_overflow=3, pool_recycle=1800,
-        )
-        md = sa.MetaData()
-        md.reflect(bind=self._engine)
-        self._t = md.tables
+        if instance:
+            # Cloud path (G0.8 flip): the Cloud SQL Python Connector with IAM
+            # auth — the instance enforces connector-only access, so a plain
+            # DSN cannot reach it. mTLS + IAM, no password anywhere.
+            from google.cloud.sql.connector import Connector  # lazy: hermetic tests never import this
+
+            connector = Connector()
+            self._engine = sa.create_engine(
+                "postgresql+pg8000://",
+                creator=lambda: connector.connect(instance, "pg8000", user=user, db=db, enable_iam_auth=True),
+                **self._POOL,
+            )
+        else:
+            self._engine = sa.create_engine(
+                dsn.replace("postgresql://", "postgresql+psycopg://", 1), **self._POOL
+            )
+        self._md: "sa.MetaData | None" = None
+
+    @property
+    def _t(self):
+        """Tables reflected from the live schema, lazily — construction stays
+        connection-free so a Cloud Run boot never blocks on the database."""
+        if self._md is None:
+            md = self._sa.MetaData()
+            md.reflect(bind=self._engine)
+            self._md = md
+        return self._md.tables
 
     def _upsert(self, conn, table, row: dict) -> None:
         from sqlalchemy.dialects.postgresql import insert
@@ -633,7 +655,9 @@ _store: Store | None = None
 def store() -> Store:
     global _store
     if _store is None:
-        if settings().sql_dsn:
+        if settings().sql_instance:
+            _store = SQLStore(instance=settings().sql_instance, db=settings().sql_db, user=settings().sql_user)
+        elif settings().sql_dsn:
             _store = SQLStore(settings().sql_dsn)
         elif settings().local:
             _store = MemoryStore()
