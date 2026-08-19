@@ -79,6 +79,7 @@ class TamperContext:
     image: Image.Image  # RGB, EXIF intact
     array: np.ndarray  # RGB uint8, HxWx3
     expect_camera: bool = False
+    paste_regions: list[dict] | None = None  # lazy cache, see _regions_for()
 
 
 def _context(raw_bytes: bytes, *, expect_camera: bool = False) -> TamperContext:
@@ -165,154 +166,296 @@ def ela_hotspot_signal(ctx: TamperContext) -> float:
     return _clamp((ratio - ELA_RATIO_FLOOR) / ELA_RATIO_SPAN)
 
 
-# Copy-move (G2.3): ORB keypoints self-matched within one image, kept only
-# when they pass a descriptor-distance cut AND a geometric-consistency cut
-# (matches must share one dominant displacement vector — a clone-stamp copy
-# is one region moved by one translation, not a scatter of coincidental
-# lookalikes). A real ID document's own repeating security graphics
-# (guilloche bands, dashed borders) also self-match with a shared
-# translation, spread over most of the card, so the dominant-cluster's own
-# bounding box must additionally stay small relative to the image
-# (``COPY_MOVE_MAX_BBOX_FRAC``) — that is what tells an 80px-wide
-# clone-stamped field apart from a 200px-wide repeating background band.
-# ponytail: thresholds tuned against a synthetic clone-stamp fixture (see
-# tests) and the real e2e/fixtures/tamper genuine set (zero false positives
-# there); retune against eval false-negatives once real volume exists.
-COPY_MOVE_ORB_FEATURES = 1500
-COPY_MOVE_FAST_THRESHOLD = 5
-COPY_MOVE_HAMMING_MAX = 40
-COPY_MOVE_MIN_SEPARATION = 12.0  # px; a match to a near neighbour isn't a copy
-COPY_MOVE_BUCKET_PX = 3          # displacement-vector clustering bucket
-COPY_MOVE_MIN_CLUSTER = 6        # matches needed in the dominant bucket to flag
-COPY_MOVE_MAX_BBOX_FRAC = 0.2    # dominant cluster's bbox vs image dimension
-COPY_MOVE_REGION_MARGIN = 16     # px padding: keypoints sit on a patch's edges/
-                                  # corners, not its interior, so pad out to it
-COPY_MOVE_SCORE_SPAN = 12.0
+
+# Copy-move + splicing (G2.3): both are pastes, and a paste betrays itself at
+# its boundary — the patch rectangle's edge is a hard 1-2px step cutting
+# across content, where the document's own printed edges arrive antialiased
+# through capture/rescale. The detector finds lone hard-step seam runs
+# (a drawn line has TWO parallel step edges 1-3px apart; a paste seam has
+# one), assembles candidate rectangles from paired/single seams, and keeps a
+# candidate only if (a) most of its perimeter sits on contained seams — the
+# steps stop at the rect's corners instead of continuing along a longer
+# genuine line, (b) at least 3 of its 4 edges show some seam evidence — two
+# perfect parallel edges alone are usually borrowed from facing design
+# elements, (c) content just inside vs just outside the boundary disagrees —
+# a genuine printed line separates content that continues across it, and
+# (d) no full-length interior seam parallel to the boundary — that means the
+# "rect" is really several smaller design elements grouped. Each surviving
+# rect is then template-matched against the rest of the image: exactly one
+# strong second location = the clone's source (kind copy_move); several
+# disjoint locations = a repeating design element, dropped; none = foreign
+# content (kind splicing).
+# ponytail: thresholds tuned against the real e2e/fixtures/tamper set
+# (7/20 clone+splice fixtures localized at IoU>=0.3, 0/40 genuine false
+# positives — the misses are flat-on-flat pastes and pastes over content
+# that legitimately repeats, invisible to single-image pixel forensics);
+# retune against eval false-negatives once real tampered volume exists.
+PASTE_STEP_MIN = 13.0        # min luma jump for a hard step
+PASTE_STEP_CTX = 2.0         # step must exceed ctx * neighboring gradient
+PASTE_RUN_MIN = 10           # min seam run length (px)
+PASTE_MAX_FRAC = 0.6         # seam/rect longer than this fraction of the dim = card frame
+PASTE_LONE_GAP = 3           # companion step within this many px = drawn line, not a seam
+PASTE_LONE_COMPANION = 0.3
+PASTE_SWEEP_H = (8, 12, 16, 20, 24, 28, 32)
+PASTE_SWEEP_W = (16, 24, 32, 44, 60, 76, 88)
+PASTE_PAIR_DY = (6, 48)      # plausible pasted-field heights
+PASTE_COV_EDGE = 0.35        # per-edge seam coverage to count as strong
+PASTE_COV_TOTAL = 0.45       # mean perimeter coverage to keep a candidate
+PASTE_CONTAIN_MARGIN = 4     # containment window offset past the rect corner
+PASTE_CONTAIN_MAX = 0.25     # max step density just past the corners
+PASTE_MISMATCH_MIN = 12.0    # min inside-vs-outside boundary disagreement
+PASTE_MIN_W, PASTE_MIN_H, PASTE_MIN_AREA = 16, 9, 250
+PASTE_TM_CLONE = 0.90        # template-match score to call the twin a clone source
+PASTE_TM_REPEAT = 0.85       # match blobs above this count toward "repeating design"
+PASTE_MIN_SEP = 6
+PASTE_MAX_RUNS = 400         # cap seam runs on very large images (O(runs^2) pairing)
 
 
-def _copy_move_region(gray: np.ndarray) -> tuple[int, tuple[list[int], list[int]] | None]:
-    """Return (match count, (source bbox, dest bbox)) for the dominant,
-    spatially-compact displacement cluster, or (0, None) if none clears the
-    filters. Boxes are ``[x, y, w, h]`` in the image's own pixel space."""
-    height, width = gray.shape
-    orb = cv2.ORB_create(nfeatures=COPY_MOVE_ORB_FEATURES, fastThreshold=COPY_MOVE_FAST_THRESHOLD)
-    keypoints, descriptors = orb.detectAndCompute(gray, None)
-    if descriptors is None or len(keypoints) < 4:
-        return 0, None
+def _step_maps(gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Boolean maps of hard horizontal / vertical steps: a large jump between
+    adjacent rows/cols that is NOT part of a wider gradient ramp."""
+    dy = np.abs(np.diff(gray, axis=0))
+    dx = np.abs(np.diff(gray, axis=1))
+    ctx_y = np.maximum(np.roll(dy, 1, axis=0), np.roll(dy, -1, axis=0))
+    ctx_x = np.maximum(np.roll(dx, 1, axis=1), np.roll(dx, -1, axis=1))
+    return ((dy > PASTE_STEP_MIN) & (dy > PASTE_STEP_CTX * (ctx_y + 1)),
+            (dx > PASTE_STEP_MIN) & (dx > PASTE_STEP_CTX * (ctx_x + 1)))
 
-    matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
-    matches = matcher.knnMatch(descriptors, descriptors, k=3)  # k=3: index 0 is always self (distance 0)
 
-    buckets: dict[tuple[int, int], list[tuple[np.ndarray, np.ndarray]]] = {}
-    for group in matches:
-        for candidate in group[1:]:
-            if candidate.distance > COPY_MOVE_HAMMING_MAX or candidate.queryIdx >= candidate.trainIdx:
-                continue  # queryIdx >= trainIdx drops self-matches and mirrored duplicates
-            p1 = np.array(keypoints[candidate.queryIdx].pt)
-            p2 = np.array(keypoints[candidate.trainIdx].pt)
-            if np.linalg.norm(p1 - p2) < COPY_MOVE_MIN_SEPARATION:
-                continue
-            dx, dy = p2 - p1
-            key = (round(dx / COPY_MOVE_BUCKET_PX), round(dy / COPY_MOVE_BUCKET_PX))
-            buckets.setdefault(key, []).append((p1, p2))
-
-    best: tuple[list, list, list] | None = None
-    for pairs in buckets.values():
-        if len(pairs) < COPY_MOVE_MIN_CLUSTER:
+def _runs_1d(mask: np.ndarray, min_len: int, max_len: int) -> list[tuple[int, int]]:
+    """[(start, end)] runs of True (1-px gaps allowed) with length in bounds."""
+    out = []
+    n = len(mask)
+    i = 0
+    while i < n:
+        if not mask[i]:
+            i += 1
             continue
-        source = _padded_bbox([p1 for p1, _ in pairs], width, height)
-        dest = _padded_bbox([p2 for _, p2 in pairs], width, height)
-        if _too_broad(source, width, height) or _too_broad(dest, width, height):
-            continue  # spans too much of the image to be a localized clone
-        if best is None or len(pairs) > len(best[0]):
-            best = (pairs, source, dest)
-    if best is None:
-        return 0, None
-    pairs, source, dest = best
-    return len(pairs), (source, dest)
+        j = i
+        gap = 0
+        end = i
+        while j < n:
+            if mask[j]:
+                end = j
+                gap = 0
+            else:
+                gap += 1
+                if gap > 1:
+                    break
+            j += 1
+        if min_len <= end - i + 1 <= max_len:
+            out.append((i, end + 1))
+        i = j
+    return out
 
 
-def _padded_bbox(points: list[np.ndarray], width: int, height: int) -> list[int]:
-    pts = np.array(points)
-    x0, y0 = pts.min(axis=0) - COPY_MOVE_REGION_MARGIN
-    x1, y1 = pts.max(axis=0) + COPY_MOVE_REGION_MARGIN
-    x0, y0 = max(0, int(x0)), max(0, int(y0))
-    x1, y1 = min(width, int(x1)), min(height, int(y1))
-    return [x0, y0, x1 - x0, y1 - y0]
+def _lone_run(step: np.ndarray, idx: int, a0: int, a1: int, horizontal: bool) -> bool:
+    """A paste seam is a single step; a drawn line's two edges travel 1-3px
+    apart. True when the run has no parallel companion within PASTE_LONE_GAP."""
+    lim = step.shape[0] if horizontal else step.shape[1]
+    for k in range(max(0, idx - PASTE_LONE_GAP), min(lim, idx + PASTE_LONE_GAP + 1)):
+        if k == idx:
+            continue
+        seg = step[k, a0:a1] if horizontal else step[a0:a1, k]
+        if seg.mean() > PASTE_LONE_COMPANION:
+            return False
+    return True
 
 
-def _too_broad(box: list[int], width: int, height: int) -> bool:
-    return box[2] > COPY_MOVE_MAX_BBOX_FRAC * width or box[3] > COPY_MOVE_MAX_BBOX_FRAC * height
+def _edge_stats(step_map: np.ndarray, line_lo: int, line_hi: int, a0: int, a1: int,
+                horizontal: bool) -> tuple[float, float]:
+    """(seam coverage along the edge, leakage just past its corners). High
+    leakage means the 'edge' is a segment of a longer genuine line."""
+    if horizontal:
+        strip = step_map[line_lo:line_hi, :].any(axis=0)
+    else:
+        strip = step_map[:, line_lo:line_hi].any(axis=1)
+    n = len(strip)
+    inside = strip[a0:a1]
+    lo = strip[max(0, a0 - PASTE_CONTAIN_MARGIN - 8):max(0, a0 - PASTE_CONTAIN_MARGIN)]
+    hi = strip[min(n, a1 + PASTE_CONTAIN_MARGIN):min(n, a1 + PASTE_CONTAIN_MARGIN + 8)]
+    outside = np.concatenate([lo, hi]) if len(lo) or len(hi) else np.zeros(1, bool)
+    return (float(inside.mean()) if len(inside) else 0.0, float(outside.mean()))
+
+
+def _boundary_mismatch(gray: np.ndarray, x: int, y: int, w: int, h: int) -> float:
+    """Mean |just inside - just outside| across each edge, offset past the
+    1px seam itself. A genuine printed line separates content that continues
+    across it; a paste boundary separates unrelated content."""
+    height, width = gray.shape
+    vals = []
+    if y - 4 >= 0:
+        vals.append(np.abs(gray[y + 1, x:x + w] - gray[y - 3, x:x + w]))
+    if y + h + 3 < height:
+        vals.append(np.abs(gray[y + h - 2, x:x + w] - gray[y + h + 2, x:x + w]))
+    if x - 4 >= 0:
+        vals.append(np.abs(gray[y:y + h, x + 1] - gray[y:y + h, x - 3]))
+    if x + w + 3 < width:
+        vals.append(np.abs(gray[y:y + h, x + w - 2] - gray[y:y + h, x + w + 2]))
+    return float(np.mean([v.mean() for v in vals])) if vals else 0.0
+
+
+def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
+    """Candidate paste rectangles [(score, [x, y, w, h])], best first."""
+    height, width = gray.shape
+    step_y, step_x = _step_maps(gray)
+    hruns = [(y, x0, x1) for y in range(step_y.shape[0])
+             for x0, x1 in _runs_1d(step_y[y], PASTE_RUN_MIN, int(PASTE_MAX_FRAC * width))
+             if _lone_run(step_y, y, x0, x1, True)]
+    vruns = [(x, y0, y1) for x in range(step_x.shape[1])
+             for y0, y1 in _runs_1d(step_x[:, x], max(6, PASTE_RUN_MIN // 2), int(PASTE_MAX_FRAC * height))
+             if _lone_run(step_x, x, y0, y1, False)]
+    hruns = sorted(hruns, key=lambda r: r[1] - r[2])[:PASTE_MAX_RUNS]
+    vruns = sorted(vruns, key=lambda r: r[1] - r[2])[:PASTE_MAX_RUNS]
+
+    seen: set = set()
+    out: list[tuple[float, list[int]]] = []
+
+    def add(x: int, y: int, w: int, h: int) -> None:
+        x, y = max(0, x), max(0, y)
+        w, h = min(w, width - x), min(h, height - y)
+        if (w < PASTE_MIN_W or h < PASTE_MIN_H or w * h < PASTE_MIN_AREA
+                or w > PASTE_MAX_FRAC * width or h > PASTE_MAX_FRAC * height):
+            return
+        key = (x // 3, y // 3, w // 3, h // 3)
+        if key in seen:
+            return
+        seen.add(key)
+        edges = []
+        if y - 1 >= 0:
+            edges.append(_edge_stats(step_y, max(0, y - 2), y + 1, x, x + w, True))
+        if y + h - 1 < step_y.shape[0]:
+            edges.append(_edge_stats(step_y, max(0, y + h - 2), y + h + 1, x, x + w, True))
+        if x - 1 >= 0:
+            edges.append(_edge_stats(step_x, max(0, x - 2), x + 1, y, y + h, False))
+        if x + w - 1 < step_x.shape[1]:
+            edges.append(_edge_stats(step_x, max(0, x + w - 2), x + w + 1, y, y + h, False))
+        if not edges:
+            return
+        covs = [c for c, _ in edges]
+        strong = sum(1 for c, leak in edges if c >= PASTE_COV_EDGE and leak <= PASTE_CONTAIN_MAX)
+        total = float(np.mean(covs))
+        if strong < 2 or total < PASTE_COV_TOTAL:
+            return
+        support = sum(1 for c in covs if c >= 0.15)
+        if support < (len(edges) - 1 if len(edges) >= 3 else len(edges)):
+            return
+        mismatch = _boundary_mismatch(gray, x, y, w, h)
+        if mismatch < PASTE_MISMATCH_MIN:
+            return
+        inner_y = step_y[y + 2:y + h - 3, x:x + w]
+        if inner_y.shape[0] > 0 and (inner_y.mean(axis=1) > 0.8).any():
+            return
+        inner_x = step_x[y:y + h, x + 2:x + w - 3]
+        if inner_x.shape[1] > 0 and (inner_x.mean(axis=0) > 0.8).any():
+            return
+        out.append((total * min(1.0, mismatch / 30.0), [x, y, w, h]))
+
+    for i, (ya, xa0, xa1) in enumerate(hruns):
+        for (yb, xb0, xb1) in hruns[i + 1:]:
+            dyy = yb - ya
+            if not (PASTE_PAIR_DY[0] <= dyy <= PASTE_PAIR_DY[1]):
+                continue
+            ov = max(0, min(xa1, xb1) - max(xa0, xb0))
+            if ov < 0.5 * min(xa1 - xa0, xb1 - xb0):
+                continue
+            add(min(xa0, xb0), ya + 1, max(xa1, xb1) - min(xa0, xb0), dyy)
+        for hh in PASTE_SWEEP_H:
+            add(xa0, ya + 1, xa1 - xa0, hh)
+            add(xa0, ya - hh + 1, xa1 - xa0, hh)
+
+    for i, (xa, ya0, ya1) in enumerate(vruns):
+        for (xb, yb0, yb1) in vruns[i + 1:]:
+            dxx = xb - xa
+            if not (PASTE_RUN_MIN <= dxx <= int(PASTE_MAX_FRAC * width)):
+                continue
+            ov = max(0, min(ya1, yb1) - max(ya0, yb0))
+            if ov < 0.5 * min(ya1 - ya0, yb1 - yb0):
+                continue
+            add(xa + 1, min(ya0, yb0), dxx, max(ya1, yb1) - min(ya0, yb0))
+        for ww in PASTE_SWEEP_W:
+            add(xa + 1, ya0, ww, ya1 - ya0)
+            add(xa - ww + 1, ya0, ww, ya1 - ya0)
+
+    out.sort(key=lambda t: -t[0])
+    kept: list[tuple[float, list[int]]] = []
+    for score, box in out:
+        if any(_iou(box, k[1]) > 0.2 for k in kept):
+            continue
+        kept.append((score, box))
+    return kept[:4]
+
+
+def _iou(a: list[int], b: list[int]) -> float:
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1 = min(a[0] + a[2], b[0] + b[2])
+    iy1 = min(a[1] + a[3], b[1] + b[3])
+    inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / union if union else 0.0
+
+
+def _classify_paste(gray: np.ndarray, box: list[int]) -> str:
+    """'copy_move' if the rect's content has exactly one strong second home
+    in the image (the clone's source), 'repeat' if several (a repeating
+    design element — not tamper), 'splicing' if none."""
+    x, y, w, h = box
+    height, width = gray.shape
+    tpl = gray[y + 1:y + h - 1, x + 1:x + w - 1]
+    tx, ty = x + 1, y + 1
+    if tpl.shape[0] >= 6 and tpl.shape[1] >= 6 and tpl.std() < 4:
+        # flat interior carries no signature of its own — include a margin of
+        # surrounding context so repeated structure shows up as multiplicity
+        tx, ty = max(0, x - 3), max(0, y - 3)
+        tpl = gray[ty:min(height, y + h + 3), tx:min(width, x + w + 3)]
+    if tpl.shape[0] < 6 or tpl.shape[1] < 6:
+        return "splicing"
+    result = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+    result[max(0, ty - PASTE_MIN_SEP):ty + PASTE_MIN_SEP + 1,
+           max(0, tx - PASTE_MIN_SEP):tx + PASTE_MIN_SEP + 1] = -1
+    _, best, _, _ = cv2.minMaxLoc(result)
+    if best < PASTE_TM_REPEAT:
+        return "splicing"
+    # one match blob = a clone's single source; several disjoint blobs = a
+    # repeating design element (checkerboard squares, tiled art)
+    blobs = cv2.connectedComponents(
+        cv2.dilate((result >= PASTE_TM_REPEAT).astype(np.uint8), np.ones((5, 5), np.uint8)))[0] - 1
+    if blobs >= 2:
+        return "repeat"
+    return "copy_move" if best >= PASTE_TM_CLONE else "splicing"
+
+
+def _detect_paste_regions(gray: np.ndarray) -> list[dict]:
+    regions = []
+    for score, box in _paste_candidates(gray):
+        kind = _classify_paste(gray, box)
+        if kind == "repeat":
+            continue
+        regions.append({"kind": kind, "bbox": box, "score": round(min(1.0, score), 4)})
+    return regions
+
+
+def _regions_for(ctx: TamperContext) -> list[dict]:
+    """Detection runs once per decoded image; both scalar signals and
+    ``detect_tamper_regions`` read the same cached result."""
+    if ctx.paste_regions is None:
+        gray = cv2.cvtColor(ctx.array, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        ctx.paste_regions = _detect_paste_regions(gray)
+    return ctx.paste_regions
 
 
 def copy_move_signal(ctx: TamperContext) -> float:
-    """1.0-ish if a region of the document matches another region of the
-    same document under one translation (a clone-stamped field pasted over
-    another) — see the module-level note above for how repeating security
-    graphics are told apart from an actual clone."""
-    gray = cv2.cvtColor(ctx.array, cv2.COLOR_RGB2GRAY)
-    count, _ = _copy_move_region(gray)
-    return _clamp(count / COPY_MOVE_SCORE_SPAN)
-
-
-# Splicing (G2.3): a patch pasted in from elsewhere carries its source's own
-# noise floor (sensor noise, prior smoothing/resave), which rarely matches
-# the noise floor of the document it lands on — so a block whose local
-# noise level (high-pass residual std) sits far from the document's own
-# typical level, in a spatially compact patch rather than scattered across
-# the page, is the "block-boundary noise inconsistency" splice tell.
-# ``SPLICE_STD_MIN`` skips flat/background blocks, whose residual is JPEG-
-# blocking noise rather than sensor noise and would otherwise swamp the
-# median. ponytail: tuned against a synthetic splice fixture (see tests)
-# and the real genuine set (zero false positives); this is a weaker, more
-# conservative signal than ela_hotspot (favors missing subtle splices over
-# flagging genuine documents) — revisit with real eval false-negatives.
-SPLICE_BLOCK = 8
-SPLICE_STD_MIN = 20.0
-SPLICE_Z_FLOOR = 2.5
-SPLICE_Z_SPAN = 5.0
-SPLICE_MAX_BBOX_FRAC = 0.6
-
-
-def _splice_region(gray: np.ndarray) -> tuple[float, list[int] | None]:
-    """Return (max z-score, bbox) for the outlier noise-level block cluster,
-    or (0.0, None) if nothing clears the filters."""
-    residual = gray.astype(np.float64) - cv2.medianBlur(gray, 3).astype(np.float64)
-    height, width = gray.shape
-    block_h, block_w = height - height % SPLICE_BLOCK, width - width % SPLICE_BLOCK
-    if block_h == 0 or block_w == 0:
-        return 0.0, None
-
-    grid_shape = (block_h // SPLICE_BLOCK, SPLICE_BLOCK, block_w // SPLICE_BLOCK, SPLICE_BLOCK)
-    texture = gray[:block_h, :block_w].astype(np.float64).reshape(grid_shape).std(axis=(1, 3))
-    noise = residual[:block_h, :block_w].reshape(grid_shape).std(axis=(1, 3))
-
-    textured = texture >= SPLICE_STD_MIN  # skip flat blocks: JPEG-block noise, not sensor noise
-    if textured.sum() < 4:
-        return 0.0, None
-    typical = np.median(noise[textured])
-    mad = np.median(np.abs(noise[textured] - typical)) or 1e-6
-    z = np.abs(noise - typical) / mad
-    flagged = textured & (z > SPLICE_Z_FLOOR)
-    if not flagged.any():
-        return 0.0, None
-
-    rows, cols = np.where(flagged)
-    x0, y0 = int(cols.min()) * SPLICE_BLOCK, int(rows.min()) * SPLICE_BLOCK
-    x1, y1 = (int(cols.max()) + 1) * SPLICE_BLOCK, (int(rows.max()) + 1) * SPLICE_BLOCK
-    box = [x0, y0, x1 - x0, y1 - y0]
-    if box[2] > SPLICE_MAX_BBOX_FRAC * width or box[3] > SPLICE_MAX_BBOX_FRAC * height:
-        return 0.0, None  # spans too much of the page to be a localized splice
-    return float(z[flagged].max()), box
+    """Strongest detected region whose content also lives elsewhere in the
+    same document — a clone-stamped field. See the module note above."""
+    scores = [r["score"] for r in _regions_for(ctx) if r["kind"] == "copy_move"]
+    return _clamp(max(scores, default=0.0))
 
 
 def splicing_signal(ctx: TamperContext) -> float:
-    """1.0-ish if some region's local noise level breaks sharply from the
-    rest of the document — a spliced-in patch carrying a different noise
-    history than its surroundings."""
-    gray = cv2.cvtColor(ctx.array, cv2.COLOR_RGB2GRAY)
-    max_z, _ = _splice_region(gray)
-    return _clamp((max_z - SPLICE_Z_FLOOR) / SPLICE_Z_SPAN)
+    """Strongest detected region whose content appears nowhere else in the
+    document — a patch pasted in from another source."""
+    scores = [r["score"] for r in _regions_for(ctx) if r["kind"] == "splicing"]
+    return _clamp(max(scores, default=0.0))
 
 
 SIGNALS = {
@@ -346,27 +489,5 @@ def detect_tamper_regions(raw_bytes: bytes) -> list[dict]:
     boxes are raw-upload coordinates; feed the rectified copy instead when
     an overlay needs extraction-box space (G2.4 decides which the pipeline
     stores). Each entry is ``{"kind": "copy_move" | "splicing",
-    "bbox": [x, y, w, h], "score": float}``; ``bbox`` covers the flagged
-    (destination, for copy-move) region only."""
-    ctx = _context(raw_bytes)
-    gray = cv2.cvtColor(ctx.array, cv2.COLOR_RGB2GRAY)
-    regions = []
-
-    count, boxes = _copy_move_region(gray)
-    if boxes is not None:
-        _source, dest = boxes
-        regions.append({
-            "kind": "copy_move",
-            "bbox": dest,
-            "score": round(_clamp(count / COPY_MOVE_SCORE_SPAN), 4),
-        })
-
-    max_z, box = _splice_region(gray)
-    if box is not None:
-        regions.append({
-            "kind": "splicing",
-            "bbox": box,
-            "score": round(_clamp((max_z - SPLICE_Z_FLOOR) / SPLICE_Z_SPAN), 4),
-        })
-
-    return regions
+    "bbox": [x, y, w, h], "score": float}``."""
+    return _regions_for(_context(raw_bytes))

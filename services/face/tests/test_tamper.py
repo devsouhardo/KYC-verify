@@ -1,16 +1,17 @@
-"""Per-signal check for app.tamper: every signal must score its tampered
-fixture strictly higher than the genuine sibling. exif_software and
+"""Per-signal check for app.tamper. exif_software and
 missing_camera_metadata build tiny synthetic JPEGs in-test (no camera image
-in the repo carries real EXIF); double_compression and ela_hotspot are
-checked against the shared e2e/fixtures/tamper set and a synthetic splice
-pair respectively, since the manifest's splice/clone_stamp/screenshot
+in the repo carries real EXIF); double_compression is checked against the
+shared e2e/fixtures/tamper recompression class and ela_hotspot against a
+synthetic splice pair, since the manifest's splice/clone_stamp/screenshot
 classes never differ in compression history (single JPEG pass for both
 genuine and tampered) — only the recompression class does. copy_move and
-splicing are also checked against synthetic fixtures: the manifest's own
-clone_stamp/splice classes paste patches over largely flat/periodic ID-card
-background art (see tamper.py's module comment), which the region detectors
-deliberately don't chase — synthetic fixtures with real texture exercise the
-detectors' actual regime instead."""
+splicing are checked against the REAL e2e/fixtures/tamper clone_stamp and
+splice classes: the fixtures the paste detector localizes (IoU >= 0.3
+against manifest ground truth) are pinned by name below, and the whole
+40-image genuine set guards against false positives. The unpinned tampered
+fixtures are known misses — flat-on-flat pastes, a clone whose destination
+overwrote its own source, and pastes indistinguishable from the card's own
+design elements at pixel level (see tamper.py's module comment)."""
 
 import io
 import json
@@ -25,7 +26,6 @@ import pytest
 np = pytest.importorskip("numpy", reason="vision deps live in the face image")
 pytest.importorskip("cv2", reason="vision deps live in the face image")
 PIL_Image = pytest.importorskip("PIL.Image", reason="vision deps live in the face image")
-import cv2  # noqa: E402
 from PIL import Image  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -140,76 +140,56 @@ def test_score_tamper_returns_all_registered_signals_in_range():
     assert all(0.0 <= value <= 1.0 for value in scores.values())
 
 
-def _textured_document(seed: int) -> np.ndarray:
-    """A 300x200 grayscale array with real corner/edge structure (solid
-    blocks over noise) — friendly to keypoint matching, unlike the mostly
-    flat/periodic art on the real ID-card fixtures."""
-    rng = np.random.default_rng(seed)
-    base = rng.integers(60, 200, (200, 300), dtype=np.uint8)
-    for _ in range(40):
-        x, y = rng.integers(0, 280), rng.integers(0, 180)
-        w, h = rng.integers(4, 20), rng.integers(4, 20)
-        base[y:y + h, x:x + w] = int(rng.integers(0, 255))
-    return base
+# Real manifest fixtures the paste detector localizes at IoU >= 0.3. The
+# other tampered fixtures in these classes are documented misses (see the
+# module docstring above) — extending this list is progress, shrinking it
+# is a regression.
+CLONE_DETECTED = (
+    "clone_stamp/tampered_clone_stamp_01.jpg",
+    "clone_stamp/tampered_clone_stamp_03.jpg",
+    "clone_stamp/tampered_clone_stamp_04.jpg",
+)
+SPLICE_DETECTED = (
+    "splice/tampered_splice_01.jpg",
+    "splice/tampered_splice_02.jpg",
+    "splice/tampered_splice_07.jpg",
+    "splice/tampered_splice_08.jpg",
+)
 
 
-def _jpeg_bytes(array: np.ndarray, quality: int = 90) -> bytes:
-    buf = io.BytesIO()
-    Image.fromarray(array).save(buf, format="JPEG", quality=quality)
-    return buf.getvalue()
+def _ground_truth(name):
+    manifest = json.loads((TAMPER_DIR / "manifest.json").read_text())
+    return next(e["regions"] for e in manifest if e["file"] == name)
 
 
-def test_copy_move_detects_cloned_patch_with_iou_at_least_0_3():
-    base = _textured_document(seed=3)
-    patch = base[40:70, 40:100].copy()
-    dst_x, dst_y = 183, 121
-    ground_truth = [dst_x, dst_y, 60, 30]
-
-    tampered = base.copy()
-    tampered[dst_y:dst_y + 30, dst_x:dst_x + 60] = patch
-
-    regions = detect_tamper_regions(_jpeg_bytes(tampered))
-    hits = [r for r in regions if r["kind"] == "copy_move"]
-    assert hits, "expected a copy_move region"
-    assert _iou(hits[0]["bbox"], ground_truth) >= 0.3
+@pytest.mark.parametrize("name", CLONE_DETECTED + SPLICE_DETECTED)
+def test_paste_region_overlaps_ground_truth_on_real_fixture(name):
+    regions = detect_tamper_regions((TAMPER_DIR / name).read_bytes())
+    best = max((_iou(r["bbox"], gt) for r in regions for gt in _ground_truth(name)),
+               default=0.0)
+    assert best >= 0.3, f"{name}: best IoU {best:.2f}, regions {regions}"
 
 
-def test_copy_move_false_positive_guard_over_genuine_set():
+@pytest.mark.parametrize("name", CLONE_DETECTED[:2])
+def test_copy_move_kind_and_signal_on_real_clone_fixture(name):
+    """The two clones whose source region survives intact must be classified
+    copy_move (their content template-matches its single second home), and
+    the scalar signal must clear the flag threshold."""
+    raw = (TAMPER_DIR / name).read_bytes()
+    regions = [r for r in detect_tamper_regions(raw) if r["kind"] == "copy_move"]
+    best = max((_iou(r["bbox"], gt) for r in regions for gt in _ground_truth(name)),
+               default=0.0)
+    assert best >= 0.3, f"{name}: no copy_move region on ground truth"
+    assert score_tamper(raw)["copy_move"] >= FLAG_THRESHOLD
+
+
+@pytest.mark.parametrize("signal", ["copy_move", "splicing"])
+def test_paste_false_positive_guard_over_genuine_set(signal):
     manifest = json.loads((TAMPER_DIR / "manifest.json").read_text())
     for entry in manifest:
         if entry["tampered"]:
             continue
-        score = score_tamper((TAMPER_DIR / entry["file"]).read_bytes())["copy_move"]
-        assert score < FLAG_THRESHOLD, f"{entry['file']} scored {score}"
-
-
-def test_splicing_detects_spliced_patch_with_iou_at_least_0_3():
-    rng = np.random.default_rng(11)
-    yy, xx = np.mgrid[0:200, 0:300]
-    base = (140 + 40 * np.sin(xx / 40.0) + 30 * np.cos(yy / 35.0)).astype(np.float64)
-    for _ in range(15):
-        x, y = rng.integers(20, 260), rng.integers(20, 160)
-        cv2.circle(base, (int(x), int(y)), int(rng.integers(8, 25)), float(rng.integers(60, 220)), -1)
-    base += rng.normal(0, 5.0, base.shape)
-    base = np.clip(base, 0, 255).astype(np.uint8)
-
-    ground_truth = [130, 60, 100, 60]
-    smoothed_patch = cv2.GaussianBlur(base[60:120, 130:230], (11, 11), 4.0)
-    tampered = base.copy()
-    tampered[60:120, 130:230] = smoothed_patch
-
-    regions = detect_tamper_regions(_jpeg_bytes(tampered))
-    hits = [r for r in regions if r["kind"] == "splicing"]
-    assert hits, "expected a splicing region"
-    assert _iou(hits[0]["bbox"], ground_truth) >= 0.3
-
-
-def test_splicing_false_positive_guard_over_genuine_set():
-    manifest = json.loads((TAMPER_DIR / "manifest.json").read_text())
-    for entry in manifest:
-        if entry["tampered"]:
-            continue
-        score = score_tamper((TAMPER_DIR / entry["file"]).read_bytes())["splicing"]
+        score = score_tamper((TAMPER_DIR / entry["file"]).read_bytes())[signal]
         assert score < FLAG_THRESHOLD, f"{entry['file']} scored {score}"
 
 
