@@ -37,6 +37,26 @@ app.include_router(internal.router)
 
 DOCS_URL = "https://pp.tuiber.com/veritas-api"
 
+_openapi_v1: dict | None = None
+
+
+@app.get("/v1/openapi.json", include_in_schema=False)
+def public_openapi():
+    """Public machine-readable spec for the customer API only — what partners
+    codegen clients from. /j, /d and /internal are internal surfaces and stay
+    out of it (interactive docs remain disabled outside local, see above)."""
+    global _openapi_v1
+    if _openapi_v1 is None:
+        from fastapi.openapi.utils import get_openapi
+
+        _openapi_v1 = get_openapi(
+            title="Veritas API",
+            version="v1",
+            description=f"Customer API. Human-readable reference: {DOCS_URL}",
+            routes=v1.router.routes,
+        )
+    return _openapi_v1
+
 
 @app.exception_handler(HTTPException)
 async def error_shape(request: Request, exc: HTTPException):

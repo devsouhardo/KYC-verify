@@ -10,6 +10,7 @@ const API_KEY = "veritas.api";
 const DOC_KEY = "veritas.docType";
 const REDIRECT_KEY = "veritas.redirectUrl";
 const CUSTOMER_KEY = "veritas.devCustomer";
+const EMBED_KEY = "veritas.embed";
 
 /** `/s/<token>` (hosted link) or `?token=` (local/dev entry). */
 function tokenFromUrl(): string {
@@ -31,6 +32,7 @@ function boot(key: string, fromUrl: string): string {
 const resolvedToken = boot(TOKEN_KEY, tokenFromUrl());
 const resolvedApi = boot(API_KEY, apiFromUrl()) || `${window.location.origin}/api`;
 const resolvedCustomer = boot(CUSTOMER_KEY, new URLSearchParams(window.location.search).get("cust") ?? "");
+const resolvedEmbed = boot(EMBED_KEY, new URLSearchParams(window.location.search).get("embed") ?? "");
 
 export const journey = {
   /** Session token from the hosted link. Empty → no verification to run. */
@@ -39,6 +41,16 @@ export const journey = {
   apiBase: resolvedApi.replace(/\/+$/, ""),
   /** Dashboard identity in local mode (X-Dev-Customer); unused in cloud. */
   devCustomer: resolvedCustomer,
+
+  /** True when framed by the Web SDK (`?embed=1`, set by veritas.js). */
+  embedded: resolvedEmbed === "1",
+
+  /** Notify the SDK host page of a lifecycle event. Payloads are status/code
+      strings only — never applicant data — which is why "*" is a safe target
+      (the host page's origin is unknowable from inside the frame). */
+  emit(type: "ready" | "step" | "completed" | "error", data: Record<string, string> = {}): void {
+    if (this.embedded) window.parent.postMessage({ veritas: true, type, ...data }, "*");
+  },
 
   /** GET /j/session payload — set by the bootstrap screen, read everywhere. */
   bootstrap: null as SessionBootstrap | null,

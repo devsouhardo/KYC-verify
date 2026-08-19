@@ -224,13 +224,55 @@ def test_abandon_fires_webhook(key):
 def test_event_filter_and_redeliver(key):
     store().put("webhookConfig", "cus_p", {"url": "https://acme.example/h", "secret": "s", "events": ["verification.completed"]})
     from app.webhooks import emit
-    ev = emit("cus_p", "verification.started", {"session_id": "vs_x"})
+    ev = emit("cus_p", "verification.started", {"session_id": "vs_x"}, live=False)
     assert store().get("outbox", ev["id"]) is None          # filtered out
-    ev2 = emit("cus_p", "verification.completed", {"session_id": "vs_x"})
+    ev2 = emit("cus_p", "verification.completed", {"session_id": "vs_x"}, live=False)
     assert store().get("outbox", ev2["id"]) is not None     # wanted
     r = client.post(f"/v1/events/{ev2['id']}/redeliver", headers=auth(key))
     assert r.json()["redelivered"] is True
     store().put("webhookConfig", "cus_p", {"url": "https://acme.example/h", "secret": "whsec_p"})
+
+
+def test_webhook_env_split(key):
+    """Test and live keys deliver to independent endpoints; legacy single-doc
+    config still works as the fallback for both."""
+    from app.webhooks import emit
+
+    store().put("webhookConfig", "cus_p_test", {"url": "https://acme.example/test", "secret": "s"})
+    store().put("webhookConfig", "cus_p_live", {"url": "https://acme.example/live", "secret": "s"})
+    ev_test = emit("cus_p", "verification.started", {"session_id": "vs_env"}, live=False)
+    ev_live = emit("cus_p", "verification.started", {"session_id": "vs_env"}, live=True)
+    assert store().get("outbox", ev_test["id"])["url"].endswith("/test")
+    assert store().get("outbox", ev_live["id"])["url"].endswith("/live")
+    # Event bodies tell the receiver which environment they came from.
+    assert '"live": false' in store().get("outbox", ev_test["id"])["body"]
+
+
+def test_key_scopes_enforced(key):
+    """A sessions-only key creates sessions but cannot touch webhook config or
+    erase data; legacy keys without a scopes field behave as full-access."""
+    narrow = mint_key("cus_p", live=False, scopes=["sessions"])
+    r = client.post("/v1/sessions", json={"level": "lv_p", "reference": "scoped"}, headers=auth(narrow))
+    assert r.status_code == 201
+    assert client.get("/v1/webhook", headers=auth(narrow)).status_code == 403
+    denied = client.delete(f"/v1/sessions/{r.json()['id']}/data", headers=auth(narrow))
+    assert denied.status_code == 403 and denied.json()["error"]["code"] == "insufficient_scope"
+    assert client.get("/v1/webhook", headers=auth(key)).status_code == 200  # default key: full access
+
+
+def test_settings_self_service(key):
+    """Admin edits the redirect allowlist via /d/settings and it takes effect
+    on session creation; bad hostnames are rejected."""
+    h = {"X-Dev-Customer": "cus_p"}
+    r = client.patch("/d/settings", json={"redirect_domains": ["app.acme.com"], "monthly_cap": None}, headers=h)
+    assert r.status_code == 200 and r.json()["redirect_domains"] == ["app.acme.com"]
+    assert client.patch("/d/settings", json={"redirect_domains": ["https://nope.com"]}, headers=h).status_code == 400
+    assert client.patch("/d/settings", json={"monthly_cap": -1}, headers=h).status_code == 400
+    ok = client.post("/v1/sessions", json={"level": "lv_p", "reference": "rd", "redirect_url": "https://app.acme.com/done"}, headers=auth(key))
+    assert ok.status_code == 201
+    bad = client.post("/v1/sessions", json={"level": "lv_p", "reference": "rd", "redirect_url": "https://evil.com/x"}, headers=auth(key))
+    assert bad.status_code == 400
+    client.patch("/d/settings", json={"redirect_domains": [], "monthly_cap": None}, headers=h)
 
 
 def test_hosting_prefix_stripped(key):

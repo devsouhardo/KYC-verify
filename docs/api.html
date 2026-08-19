@@ -67,12 +67,14 @@
     <table>
       <tr><th>Concern</th><th>Rule</th></tr>
       <tr><td>Authentication</td><td><code>Authorization: Bearer vk_live_…</code> or <code>vk_test_…</code>. Keys are created in the dashboard only (never via API), shown once, stored hashed. Test keys hit the sandbox environment: same API shape, canned document behavior, no real Document AI spend.</td></tr>
+      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
       <tr><td>Versioning</td><td>Path-versioned (<code>/v1</code>). Additive changes (new fields, new event types) are not breaking; consumers must tolerate unknown JSON fields.</td></tr>
       <tr><td>Idempotency</td><td><code>Idempotency-Key</code> header honored on all POSTs for 24 h; same key + same body returns the original response, same key + different body returns <code>409 idempotency_conflict</code>.</td></tr>
       <tr><td>Rate limits</td><td>Per key; defaults 10 req/s sustained, burst 50. Every response carries <code>RateLimit-Limit</code> / <code>RateLimit-Remaining</code> / <code>RateLimit-Reset</code>; exceeding returns <code>429</code> with <code>Retry-After</code>.</td></tr>
       <tr><td>Pagination</td><td>Cursor-based: <code>?limit=50&amp;cursor=…</code>; responses include <code>next_cursor</code> (null at end). No offsets.</td></tr>
       <tr><td>Errors</td><td>Non-2xx bodies are always <code>{ "error": { "code", "message", "doc_url" } }</code>. Codes are stable identifiers (<code>invalid_level</code>, <code>session_expired</code>, <code>idempotency_conflict</code>…); messages are human-readable and may change.</td></tr>
       <tr><td>Timestamps / IDs</td><td>RFC 3339 UTC timestamps. Prefixed IDs: <code>vs_</code> session, <code>lv_</code> level, <code>ev_</code> event, <code>fl_</code> file.</td></tr>
+      <tr><td>Machine-readable spec</td><td><code>GET /v1/openapi.json</code> — public, no auth; the customer API only. Generate a typed client from it instead of hand-writing one.</td></tr>
     </table>
     </div>
   </section>
@@ -223,7 +225,10 @@
       <tr><td>result_not_ready</td><td>409</td><td>Result requested before a terminal/review status</td></tr>
       <tr><td>session_terminal</td><td>409</td><td>Cancel or mutate on an already-final session</td></tr>
       <tr><td>idempotency_conflict</td><td>409</td><td>Idempotency-Key reused with a different body</td></tr>
-      <tr><td>rate_limited</td><td>429</td><td>Over per-key limits; honor Retry-After</td></tr>
+      <tr><td>insufficient_scope</td><td>403</td><td>Valid key, but minted without the scope this endpoint needs</td></tr>
+      <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
+      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached; raise it in dashboard settings</td></tr>
+      <tr><td>rate_limited</td><td>429</td><td>Over per-key limits (enforced account-wide, not per server); honor Retry-After</td></tr>
       <tr><td>internal</td><td>500</td><td>Our fault; safe to retry with the same Idempotency-Key</td></tr>
     </table>
     </div>

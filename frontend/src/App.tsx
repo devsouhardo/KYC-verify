@@ -1,5 +1,5 @@
-import { lazy, Suspense, type ReactNode } from "react";
-import { createBrowserRouter, Navigate, RouterProvider, useRouteError } from "react-router-dom";
+import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useRouteError } from "react-router-dom";
 import { useIsDesktop } from "./lib/device";
 import { journey } from "./lib/journey";
 
@@ -62,6 +62,17 @@ function PhoneOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Tells the Web SDK host page which screen the applicant is on (a route name,
+    never data). No-op outside embed mode, so it costs nothing everywhere else. */
+function EmitStep() {
+  const location = useLocation();
+  useEffect(() => {
+    const path = location.pathname.replace(/^\/(s\/.*)?/, "");
+    journey.emit("step", { name: !path || path === "index.html" ? "resolve" : path });
+  }, [location.pathname]);
+  return <Outlet />;
+}
+
 /** Branded fallback for any unhandled render/loader error (global boundary). */
 function RouteError() {
   const error = useRouteError();
@@ -80,6 +91,7 @@ function RouteError() {
 const router = createBrowserRouter([
   {
     path: "/",
+    element: <EmitStep />,
     errorElement: <RouteError />,
     children: [
       { index: true, element: <Root /> },

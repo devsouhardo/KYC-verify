@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Veritas Web SDK harness</title>
+<!-- Stand-in for a customer's page: loads veritas.js from the GUI under test,
+     mounts the journey in the iframe, and prints every SDK event into #log so
+     the gui-walk screenshot is proof the postMessage bridge works.
+     Open as file://…?gui=<GUI_URL>&api=<API base>&token=<session token> -->
+<body style="margin:0;background:#000;color:#fff;font-family:monospace">
+  <div id="log" style="padding:8px;font-size:13px">harness: waiting for SDK events…</div>
+  <div id="kyc" style="height:620px"></div>
+  <script>
+    const q = new URLSearchParams(location.search);
+    const gui = q.get("gui");
+    const log = (line) => (document.getElementById("log").textContent += " | " + line);
+    const s = document.createElement("script");
+    s.src = gui + "/veritas.js";
+    s.onerror = () => log("FAIL: veritas.js did not load");
+    s.onload = () => {
+      Veritas.mount({
+        url: gui + "/index.html?api=" + encodeURIComponent(q.get("api")) + "&token=" + q.get("token"),
+        container: "#kyc",
+        onEvent: (type, data) => log("EVENT " + type + " " + (data.status || data.code || data.name || "")),
+      });
+    };
+    document.body.appendChild(s);
+  </script>
+</body>

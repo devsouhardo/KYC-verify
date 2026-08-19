@@ -28,7 +28,7 @@ def _session(token: str) -> dict:
     doc = require_session_token(token)
     if doc["status"] not in state.TERMINAL and time.time() > doc["expires_at_epoch"]:
         doc = state.transition(store(), doc["id"], state.EXPIRED)
-        emit(doc["customer_id"], "verification.expired", _thin(doc))
+        emit(doc["customer_id"], "verification.expired", _thin(doc), live=doc.get("live", True))
     return doc
 
 
@@ -63,7 +63,7 @@ def consent(body: TokenBody, request: Request):
     ip = request.client.host if request.client else ""
     store().append_event(doc["id"], {"type": "consent", "text_version": "v1", "ip": ip})
     doc = state.transition(store(), doc["id"], state.DOC_CAPTURED, expect=state.CREATED)
-    emit(doc["customer_id"], "verification.started", _thin(doc))
+    emit(doc["customer_id"], "verification.started", _thin(doc), live=doc.get("live", True))
     return {"status": doc["status"]}
 
 
@@ -77,7 +77,7 @@ def abandon(body: TokenBody):
         return {"status": doc["status"]}
     to = state.ABANDONED_CONSENT if doc["status"] == state.CREATED else state.CANCELED
     doc = state.transition(store(), doc["id"], to)
-    emit(doc["customer_id"], "verification.abandoned", _thin(doc))
+    emit(doc["customer_id"], "verification.abandoned", _thin(doc), live=doc.get("live", True))
     return {"status": doc["status"]}
 
 
@@ -305,7 +305,7 @@ def _sandbox_extract(doc: dict) -> dict | None:
 def _extract_failed(doc: dict, attempts: int, reason: str) -> dict:
     if attempts >= settings().max_attempts_per_stage:
         doc = state.transition(store(), doc["id"], state.REVIEW)
-        emit(doc["customer_id"], "verification.review.opened", _thin(doc))
+        emit(doc["customer_id"], "verification.review.opened", _thin(doc), live=doc.get("live", True))
         return {"status": doc["status"], "reason": reason}
     # Back to capture for another try.
     doc = state.transition(store(), doc["id"], state.DOC_CAPTURED)
@@ -550,5 +550,5 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
     store().bump_usage(doc["customer_id"], f"hist_match_{outcome}_{_bucket(scores['match'])}")
     store().bump_usage(doc["customer_id"], f"hist_liveness_{outcome}_{_bucket(scores['liveness'])}")
     event = "verification.review.opened" if outcome == "review" else "verification.completed"
-    emit(doc["customer_id"], event, {**_thin(doc), "outcome": outcome, "decided_by": "auto"})
+    emit(doc["customer_id"], event, {**_thin(doc), "outcome": outcome, "decided_by": "auto"}, live=doc.get("live", True))
     return {"status": doc["status"], "redirect_url": doc["redirect_url"]}

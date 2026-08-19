@@ -1,12 +1,14 @@
 """Customer-facing /v1 API (see the API reference doc)."""
 
+import base64
 import time
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app import state
-from app.auth import require_key
+from app.auth import scoped
 from app.config import settings
 from app.db import store
 from app.ids import new_id, new_session_token
@@ -17,7 +19,20 @@ router = APIRouter(prefix="/v1")
 
 
 def _now() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    # Microseconds: created_at doubles as the pagination cursor, so
+    # same-second rows must still order (and cursor) unambiguously.
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _cursor(v: str) -> str:
+    return base64.urlsafe_b64encode(v.encode()).decode().rstrip("=")
+
+
+def _uncursor(c: str) -> str:
+    try:
+        return base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode()
+    except Exception:
+        raise HTTPException(400, {"error": {"code": "invalid_cursor", "message": "Malformed cursor."}})
 
 
 class CreateSession(BaseModel):
@@ -69,6 +84,7 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         "redirect_url": body.redirect_url,
         "locale": body.locale,
         "status": state.CREATED,
+        "erased": False,  # present-at-creation so the cron sweeps can query it
         "attempts": {},
         "created_at": _now(),
         "expires_at_epoch": time.time() + expires_in,
@@ -87,7 +103,7 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
 
 
 @router.post("/sessions", status_code=201)
-def create_session(body: CreateSession, key=Depends(require_key)):
+def create_session(body: CreateSession, key=Depends(scoped("sessions"))):
     return create_session_for(key["customer_id"], key["live"], body)
 
 
@@ -101,13 +117,13 @@ def _own_session(session_id: str, key: dict) -> dict:
 
 
 @router.get("/sessions/{session_id}")
-def get_session(session_id: str, key=Depends(require_key)):
+def get_session(session_id: str, key=Depends(scoped("sessions"))):
     doc = _own_session(session_id, key)
     return {k: doc[k] for k in ("id", "status", "reference", "level", "created_at")}
 
 
 @router.get("/sessions/{session_id}/result")
-def get_result(session_id: str, key=Depends(require_key)):
+def get_result(session_id: str, key=Depends(scoped("sessions"))):
     doc = _own_session(session_id, key)
     if doc["status"] not in state.TERMINAL | {state.REVIEW}:
         raise HTTPException(409, {"error": {"code": "result_not_ready", "message": f"Session is {doc['status']}."}})
@@ -129,16 +145,20 @@ def get_result(session_id: str, key=Depends(require_key)):
 
 
 @router.get("/sessions")
-def list_sessions(status: str | None = None, created_after: str | None = None, limit: int = 50, key=Depends(require_key)):
-    rows = store().list_sessions(key["customer_id"], status, min(limit, 100))
-    rows = [s for s in rows if s.get("live", True) == key["live"]]
+def list_sessions(status: str | None = None, created_after: str | None = None, limit: int = 50, cursor: str | None = None, key=Depends(scoped("sessions"))):
+    limit = min(limit, 100)
+    rows = store().list_sessions(
+        key["customer_id"], status, limit,
+        live=key["live"], before_created=_uncursor(cursor) if cursor else None,
+    )
+    next_cursor = _cursor(rows[-1]["created_at"]) if len(rows) == limit else None
     if created_after:
         rows = [s for s in rows if s["created_at"] > created_after]
-    return {"data": [{k: s[k] for k in ("id", "status", "reference", "level", "created_at")} for s in rows], "next_cursor": None}
+    return {"data": [{k: s[k] for k in ("id", "status", "reference", "level", "created_at")} for s in rows], "next_cursor": next_cursor}
 
 
 @router.post("/sessions/{session_id}/cancel")
-def cancel(session_id: str, key=Depends(require_key)):
+def cancel(session_id: str, key=Depends(scoped("sessions"))):
     doc = _own_session(session_id, key)
     if doc["status"] in state.TERMINAL:
         raise HTTPException(409, {"error": {"code": "session_terminal", "message": "Already final."}})
@@ -147,7 +167,7 @@ def cancel(session_id: str, key=Depends(require_key)):
 
 
 @router.delete("/sessions/{session_id}/data", status_code=202)
-def erase_session_data(session_id: str, key=Depends(require_key)):
+def erase_session_data(session_id: str, key=Depends(scoped("erasure"))):
     """Erasure with tombstone (data-protection doc): PII gone, audit intact."""
     from app.erasure import erase_session
 
@@ -165,7 +185,7 @@ class LevelBody(BaseModel):
 
 
 @router.post("/levels", status_code=201)
-def create_level(body: LevelBody, key=Depends(require_key)):
+def create_level(body: LevelBody, key=Depends(scoped("levels"))):
     lid = new_id("lv")
     doc = {"id": lid, "customer_id": key["customer_id"], **body.model_dump()}
     store().put("levels", lid, doc)
@@ -173,13 +193,13 @@ def create_level(body: LevelBody, key=Depends(require_key)):
 
 
 @router.get("/levels")
-def list_levels(key=Depends(require_key)):
+def list_levels(key=Depends(scoped("levels"))):
     rows = store().list_by_customer("levels", key["customer_id"])
     return {"data": rows, "next_cursor": None}
 
 
 @router.patch("/levels/{level_id}")
-def patch_level(level_id: str, body: dict, key=Depends(require_key)):
+def patch_level(level_id: str, body: dict, key=Depends(scoped("levels"))):
     doc = store().get("levels", level_id)
     if not doc or doc["customer_id"] != key["customer_id"]:
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
@@ -196,13 +216,17 @@ class WebhookBody(BaseModel):
 
 
 @router.get("/webhook")
-def get_webhook(key=Depends(require_key)):
-    doc = store().get("webhookConfig", key["customer_id"]) or {}
+def get_webhook(key=Depends(scoped("webhooks"))):
+    """Webhook config is per environment: the key's env (test/live) selects it,
+    so integrating against vk_test_ can never touch the production endpoint."""
+    from app.webhooks import config_id
+
+    doc = store().get("webhookConfig", config_id(key["customer_id"], key["live"])) or store().get("webhookConfig", key["customer_id"]) or {}
     return {"url": doc.get("url"), "events": doc.get("events", [])}
 
 
 @router.patch("/webhook")
-def set_webhook(body: WebhookBody, key=Depends(require_key)):
+def set_webhook(body: WebhookBody, key=Depends(scoped("webhooks"))):
     if not body.url.startswith("https://"):
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook URL must be https."}})
     import ipaddress
@@ -219,28 +243,31 @@ def set_webhook(body: WebhookBody, key=Depends(require_key)):
 
     import secrets
 
+    from app.webhooks import config_id
+
     secret = "whsec_" + secrets.token_urlsafe(24)  # reissued on every URL change
-    store().put("webhookConfig", key["customer_id"], {"url": body.url, "events": body.events, "secret": secret})
+    store().put("webhookConfig", config_id(key["customer_id"], key["live"]), {"url": body.url, "events": body.events, "secret": secret})
     return {"url": body.url, "events": body.events, "secret": secret}
 
 
 @router.post("/webhook/test")
-def webhook_test(key=Depends(require_key)):
-    return emit(key["customer_id"], "test.ping", {})
+def webhook_test(key=Depends(scoped("webhooks"))):
+    return emit(key["customer_id"], "test.ping", {}, live=key["live"])
 
 
 @router.get("/events")
-def list_events(limit: int = 50, key=Depends(require_key)):
-    rows = [
-        {k: v for k, v in e.items() if k != "customer_id"}
-        for e in store().list_by_customer("events", key["customer_id"])
-    ]
-    rows.sort(key=lambda e: e["created_at"], reverse=True)
-    return {"data": rows[: min(limit, 100)], "next_cursor": None}
+def list_events(limit: int = 50, cursor: str | None = None, key=Depends(scoped("events"))):
+    limit = min(limit, 100)
+    rows = store().list_events(
+        key["customer_id"], key["live"], limit,
+        before_created=_uncursor(cursor) if cursor else None,
+    )
+    next_cursor = _cursor(rows[-1]["created_at"]) if len(rows) == limit else None
+    return {"data": [{k: v for k, v in e.items() if k != "customer_id"} for e in rows], "next_cursor": next_cursor}
 
 
 @router.post("/events/{event_id}/redeliver")
-def redeliver_event(event_id: str, key=Depends(require_key)):
+def redeliver_event(event_id: str, key=Depends(scoped("events"))):
     """Replay a stored event through the delivery path (webhooks doc: DLQ
     recovery). Same signature scheme, fresh timestamp."""
     from app.webhooks import deliver
@@ -249,12 +276,12 @@ def redeliver_event(event_id: str, key=Depends(require_key)):
     if not rec or rec["customer_id"] != key["customer_id"]:
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such event."}})
     event = {k: v for k, v in rec.items() if k != "customer_id"}
-    delivered = deliver(key["customer_id"], event)
+    delivered = deliver(key["customer_id"], event, live=rec.get("live", key["live"]))
     return {"id": event_id, "redelivered": delivered}
 
 
 @router.get("/files/{file_id}")
-def get_file(file_id: str, key=Depends(require_key)):
+def get_file(file_id: str, key=Depends(scoped("files"))):
     from fastapi.responses import RedirectResponse
 
     rec = store().get("files", file_id)

@@ -1,0 +1,79 @@
+# Contributing — humans and AI agents
+
+This repo is worked by a small team plus AI coding agents (Claude Opus/Sonnet
+and similar) that are handed a single GitHub issue each. Every issue in the
+G0–G12 program is written to be self-contained; this file is the standing
+protocol around them.
+
+## Read order, always
+
+1. `CLAUDE.md` — golden rules, branch rules, dev commands. Non-negotiable.
+2. `DEVIATIONS.md` — technology decisions already made, with reasons. Do not
+   relitigate them (Python stays, Cloud Run stays, model choices are settled).
+3. Your assigned issue, fully — including its Boundaries and Verify sections.
+
+## Picking work
+
+- Work **only issues assigned to you**, and only from **your group** (the
+  `group:GN` label / milestone). One issue at a time.
+- Respect **Blocked by** in the issue body: if the blocking PRs are not merged
+  into `dev`, do not start — comment that you're waiting instead.
+- Never start a `blocked`-labeled issue without checking its blockers first.
+
+## Environment
+
+```bash
+scripts/dev-local.sh up        # in-memory stack: API :8000, GUI :8088 (~2s)
+scripts/dev-local.sh up full   # compose: emulators + real face container
+cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q
+cd frontend && pnpm build      # typecheck + bundle
+```
+
+Seeded local identity: key `vk_test_localdevlocaldevlocal000`, customer
+`cus_local`, level `lv_local`.
+
+## The loop (no drift, no early exit)
+
+1. **Read** every file your issue names before writing code.
+2. **Plan** briefly (PR description or issue comment), then implement **only
+   the issue's scope**. No refactors, no drive-by fixes, no new dependencies
+   unless the issue names them — propose extras in a comment instead.
+3. **Verify**: run every checkbox in the issue's "Verify — task-specific"
+   section AND the generic Definition of done. Loop implement → verify → fix
+   until everything actually passes on your machine. "Should work" is not done.
+4. **Evidence**: paste real command outputs and screenshots into the PR body.
+   A claim without its output doesn't count.
+5. **Finish**: PR into `dev` (never `main`), conventional-commit title
+   (`feat(api): …`, `fix(frontend): …`, `infra:`, `docs:`), `Closes #N`, stop.
+   You do not merge your own PR.
+
+## Staleness rule (context rot)
+
+Issue briefs were written against a snapshot of `dev` (each issue's footer
+names the commit). The repo has moved since. **The repo always wins**: if a
+file/line pointer is stale, find the current location, adapt, and note the
+drift in your PR — a stale pointer is never a blocker and never a reason to
+recreate deleted code.
+
+## Conflict avoidance
+
+- Groups own disjoint paths (each issue's Boundaries section lists yours).
+  Never edit another group's paths; needed interface changes get proposed in a
+  comment, not made.
+- Shared hotspots (`services/api/app/routers/journey.py`, `routers/v1.py`,
+  `app/db.py`): check open PRs before touching; if one is in flight, agree an
+  order in comments and rebase early.
+
+## Hard lines
+
+- Never push `main`, never run production mutations (deploys, cutovers, data
+  migrations) without Siam's explicit go recorded on the issue.
+- Never fake a Verify pass — no mocking away a real dependency to make a check
+  green, no skipping a failing check "temporarily".
+- Secrets only via Secret Manager/Terraform env — never in code, tests, or
+  fixtures. `grep` your diff for keys before pushing.
+- No AI attribution in commits, PRs, or code (no "Generated with…",
+  no Co-Authored-By bots).
+- Blocked (missing access, contradictory instructions, broken precondition)?
+  Comment exactly what's missing on the issue and stop. Guessing around a
+  blocker is how wrong code ships.

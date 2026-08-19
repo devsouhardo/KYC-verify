@@ -19,6 +19,10 @@ CANCELED = "canceled"
 
 TERMINAL = {APPROVED, DECLINED, EXPIRED, ABANDONED_CONSENT, CANCELED}
 
+# Statuses the expiry sweep may move to EXPIRED. Derived from ALLOWED below —
+# notably review and deciding sessions never expire out from under an operator.
+EXPIRABLE = {CREATED, DOC_CAPTURED, EXTRACTING, EXTRACTION_FAILED, FACE_PENDING}
+
 ALLOWED: dict[str, set[str]] = {
     CREATED: {DOC_CAPTURED, ABANDONED_CONSENT, EXPIRED, CANCELED},
     DOC_CAPTURED: {EXTRACTING, EXPIRED, CANCELED},

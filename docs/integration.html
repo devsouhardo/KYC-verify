@@ -152,9 +152,40 @@ app.post("/hooks/veritas", express.raw({ type: "*/*" }), async (req, res) => {
       <tr><td>Async link</td><td>Back-office KYC, remediation, no live UI</td><td>Create session with long <code>expires_in</code> → send URL by SMS/email → webhook closes the loop</td></tr>
       <tr><td>Mobile app</td><td>Native iOS/Android</td><td>Open the URL in SFSafariViewController / Custom Tabs; close on the <code>redirect_url</code> callback to a universal link you own</td></tr>
       <tr><td>Kiosk / assisted</td><td>Branch or agent onboarding</td><td>Agent creates the session from their tool; applicant scans the QR on the agent's screen; agent's screen live-follows the status</td></tr>
-      <tr><td>Embedded SDK</td><td>Seamless in-page UX</td><td>Deferred (see spec's open decisions); the hosted flow is intentionally SDK-shaped so this becomes a wrapper later</td></tr>
+      <tr><td>Embedded SDK</td><td>Seamless in-page UX</td><td>Mount the journey in an iframe on your page with <code>veritas.js</code> — see the Web SDK section below</td></tr>
     </table>
     </div>
+  </section>
+
+  <section>
+    <h2>Web SDK (embedded)</h2>
+    <p class="sub">For in-page UX instead of a redirect. Your backend still creates the session exactly as in the quickstart; the SDK is a ~60-line script served from the verify domain that frames the hosted journey and reports lifecycle events to your page. No npm install, no build step, nothing to version-pin (it must stay updatable, like Stripe.js — do not self-host it or add an <code>integrity</code> hash).</p>
+<pre><code>&lt;script src="https://&lt;verify-domain&gt;/veritas.js"&gt;&lt;/script&gt;
+&lt;div id="kyc" style="height: 640px"&gt;&lt;/div&gt;
+&lt;script&gt;
+  const kyc = Veritas.mount({
+    url: session.url,                 // from POST /v1/sessions, via your backend
+    container: "#kyc",                // element or selector; SDK fills it
+    onComplete: ({ status }) =&gt; {     // approved | declined | review | expired |
+      showPendingState(status);       //   canceled | abandoned_consent
+    },
+    onError: ({ code }) =&gt; retryUi(), // e.g. "unavailable" (bad/expired link)
+    onEvent: (type, data) =&gt; {},      // every event, incl. "ready"
+  });
+  // kyc.unmount() removes the frame and its listener.
+&lt;/script&gt;</code></pre>
+    <div class="scroll">
+    <table>
+      <tr><th>Event</th><th>Fires when</th><th>Payload</th></tr>
+      <tr><td><code>ready</code></td><td>The journey validated the link and rendered its first screen</td><td><code>{ status }</code></td></tr>
+      <tr><td><code>step</code></td><td>The applicant moved to a new screen (<code>welcome</code>, <code>capture</code>, <code>selfie</code>, <code>result</code>, …) — for your analytics/progress UI; the set of names may grow</td><td><code>{ name }</code></td></tr>
+      <tr><td><code>completed</code></td><td>The journey reached a terminal screen. As with the redirect, this is a UX signal only — the webhook + result fetch remain the authoritative outcome</td><td><code>{ status }</code></td></tr>
+      <tr><td><code>error</code></td><td><code>unavailable</code>: the link is missing, expired, or the session can't be loaded. <code>unsupported_browser</code>: your page is inside an in-app webview that blocks the camera — the frame shows escape guidance (one-tap on Android), and you can offer your own</td><td><code>{ code }</code></td></tr>
+    </table>
+    </div>
+    <p class="sub">Payloads carry status strings only, never applicant data. In embedded mode the journey suppresses its own <code>redirect_url</code> hand-back — your page owns what happens after <code>completed</code>, so <code>redirect_url</code> can be omitted from the session.</p>
+    <p class="sub"><strong>Closing and resuming.</strong> The applicant's progress lives server-side, never in the frame: if they close the tab, navigate away, or you call <code>unmount()</code>, nothing is lost. Re-mount the SDK (or open the hosted URL) with the same session <code>url</code> and the journey resumes at the first incomplete step, until the session's <code>expires_in</code> passes — after which the frame shows the expired screen, <code>completed</code> fires with <code>expired</code>, and the <code>verification.expired</code> webhook tells your backend to mint a fresh session for the re-invite. Store the session <code>url</code> against your user for the session's lifetime instead of creating a new session per page view (or set <code>cancel_existing</code> and always create — either prevents orphan half-done sessions).</p>
+    <p class="callout">Camera in an iframe: the SDK sets <code>allow="camera; microphone"</code> on the frame, but if your page sends a <code>Permissions-Policy</code> header it must delegate camera to the verify origin, e.g. <code>camera=(self "https://&lt;verify-domain&gt;")</code> — a blanket <code>camera=()</code> breaks capture even after the user grants permission. Desktop visitors inside the frame get the same QR phone-handoff as the hosted flow, so a small desktop container is fine.</p>
   </section>
 
   <section>

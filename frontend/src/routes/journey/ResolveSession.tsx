@@ -39,12 +39,15 @@ export function ResolveSession() {
   useEffect(() => {
     // No token at all: nothing to verify. Say so rather than failing a call.
     if (!journey.token) {
+      journey.emit("error", { code: "unavailable" });
       navigate("/unavailable?reason=missing", { replace: true });
       return;
     }
     // In-app webviews can't run getUserMedia — send to the copy-link screen
-    // before touching any session state.
+    // before touching any session state. The SDK host page gets told so it can
+    // offer its own "open in browser" affordance.
     if (isInAppWebview()) {
+      journey.emit("error", { code: "unsupported_browser" });
       navigate("/unsupported", { replace: true });
       return;
     }
@@ -54,10 +57,13 @@ export function ResolveSession() {
       .then((boot) => {
         if (cancelled) return;
         setLocale(boot.locale || "en");
+        journey.emit("ready", { status: boot.status });
         navigate(routeForStatus(boot.status), { replace: true });
       })
       .catch(() => {
-        if (!cancelled) navigate("/unavailable", { replace: true });
+        if (cancelled) return;
+        journey.emit("error", { code: "unavailable" });
+        navigate("/unavailable", { replace: true });
       });
     return () => {
       cancelled = true;

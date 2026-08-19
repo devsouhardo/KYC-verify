@@ -741,8 +741,11 @@
         <div class="scroll">
         <table>
           <tr><th>Collection</th><th>Contents</th></tr>
-          <tr><td>customers/{id}</td><td>name, plan, webhookUrl, webhookSecretRef, retentionDays</td></tr>
-          <tr><td>apiKeys/{prefix}</td><td>customerId, keyHash (peppered), scopes, rateLimit, revoked, lastUsedAt</td></tr>
+          <tr><td>customers/{id}</td><td>name, retentionDays, redirect_domains[], monthly_cap (self-serve via /d/settings)</td></tr>
+          <tr><td>webhookConfig/{customerId}_{env}</td><td>url, events[], secret — one endpoint per environment (test/live)</td></tr>
+          <tr><td>apiKeys/{prefix}</td><td>customerId, keyHash (peppered), scopes[], live, revoked</td></tr>
+          <tr><td>events/{id}</td><td>customerId, type, live, data — the delivery log behind /v1/events</td></tr>
+          <tr><td>rateLimits/{key_window}</td><td>shared 10 s rate-limit counters; TTL-reaped via expireAt</td></tr>
           <tr><td>levels/{id}</td><td>customerId, docTypes[], requiredSteps[], thresholds { ocrConfMin, livenessMin, matchMin }</td></tr>
           <tr><td>sessions/{id}</td><td>customerId, levelId, token, status, applicant fields, extraction { fields, confidences, path }, face { liveness, match }, decision { result, reasons[] }, timestamps</td></tr>
           <tr><td>sessions/{id}/events/{n}</td><td>append-only audit trail (status changes, reviewer actions, webhook attempts)</td></tr>

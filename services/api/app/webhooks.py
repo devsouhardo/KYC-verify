@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import datetime, timezone
 
 from app.config import settings
 from app.db import store
@@ -26,25 +27,34 @@ def verify(secret: str, header: str, body: bytes, *, window_s: int = 300) -> boo
     return hmac.compare_digest(parts.get("v1", ""), expected)
 
 
-def emit(customer_id: str, event_type: str, data: dict) -> dict:
+def config_id(customer_id: str, live: bool) -> str:
+    """Test and live keys configure independent endpoints (Persona/Sumsub-style
+    env split) — a test.ping can never hit a production handler."""
+    return f"{customer_id}_{'live' if live else 'test'}"
+
+
+def emit(customer_id: str, event_type: str, data: dict, *, live: bool) -> dict:
     """Store the event (always — the log is the source of truth), then deliver
-    if the customer's config wants this type."""
+    if the customer's config for that environment wants this type."""
     event = {
         "id": new_id("ev"),
         "type": event_type,
-        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "live": live,
+        # Microsecond precision: created_at is also the pagination cursor, so
+        # same-second events must still order (and cursor) unambiguously.
+        "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
         "data": data,
     }
     store().put("events", event["id"], {"customer_id": customer_id, **event})
-    deliver(customer_id, event)
+    deliver(customer_id, event, live=live)
     return event
 
 
-def deliver(customer_id: str, event: dict) -> bool:
+def deliver(customer_id: str, event: dict, *, live: bool) -> bool:
     """Push one event at the customer's endpoint (used by emit and by
     /v1/events/{id}/redeliver). Honors the config's events filter; test.ping
     always delivers so the test endpoint works regardless of filters."""
-    config = store().get("webhookConfig", customer_id)
+    config = store().get("webhookConfig", config_id(customer_id, live)) or store().get("webhookConfig", customer_id)
     if not config or not config.get("url"):
         return False
     wanted = config.get("events") or []

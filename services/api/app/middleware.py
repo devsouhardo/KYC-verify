@@ -1,10 +1,10 @@
 """Cross-cutting /v1 concerns promised by the API reference: Idempotency-Key
 replay, per-key rate limits with RateLimit-* headers, and a 1 MB JSON body cap.
 
-Rate limiting is per-instance token-bucket.
-# ponytail: per-instance buckets; multiply by instance count for the true
-# ceiling. Move the bucket to Firestore/Redis only if precision ever matters.
-"""
+Rate limiting is two gates: a per-instance token bucket (free, absorbs bursts)
+plus, in the cloud, a shared Firestore fixed-window counter so the documented
+10 req/s sustained ceiling holds across all Cloud Run instances. The shared
+gate fails open — a Firestore blip must not take the API down with it."""
 
 import hashlib
 import json
@@ -15,11 +15,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from app.config import settings
 from app.db import store
 
 BODY_LIMIT = 1024 * 1024
 RATE_SUSTAINED = 10.0  # tokens/s
 RATE_BURST = 50.0
+RATE_WINDOW_S = 10  # shared-counter granularity: 100 requests / 10 s
 IDEMPOTENCY_TTL_S = 24 * 3600
 
 
@@ -48,6 +50,19 @@ def _take(key: str) -> tuple[bool, int, int]:
         return False, 0, max(1, int((1 - b.tokens) / RATE_SUSTAINED))
 
 
+def _take_shared(key: str, local_remaining: int) -> tuple[bool, int, int]:
+    """Cross-instance sustained gate: fixed 10 s windows in Firestore."""
+    window = int(time.time()) // RATE_WINDOW_S
+    cap = int(RATE_SUSTAINED * RATE_WINDOW_S)
+    try:
+        count = store().rate_count(key, window)
+    except Exception:
+        return True, local_remaining, 0  # fail open (see module docstring)
+    if count > cap:
+        return False, 0, RATE_WINDOW_S - int(time.time()) % RATE_WINDOW_S
+    return True, min(local_remaining, cap - count), 0
+
+
 class ApiGuards(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         if not request.url.path.startswith("/v1"):
@@ -62,6 +77,8 @@ class ApiGuards(BaseHTTPMiddleware):
         auth = request.headers.get("authorization", "")
         rate_key = auth[7:23] if auth.startswith("Bearer ") else (request.client.host if request.client else "anon")
         allowed, remaining, reset = _take(rate_key)
+        if allowed and not settings().local:
+            allowed, remaining, reset = _take_shared(rate_key, remaining)
         if not allowed:
             resp = _err(429, "rate_limited", "Too many requests.")
             resp.headers["Retry-After"] = str(reset)
