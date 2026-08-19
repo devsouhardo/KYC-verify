@@ -189,6 +189,8 @@
         <td>Two buckets: <code>veritas-uploads</code> (raw captures, 30-day lifecycle delete) and <code>veritas-evidence</code> (ID crops, portrait, selfie frames, extraction JSON). No public access; V4 signed URLs both directions.</td></tr>
       <tr><td>Firestore</td><td>Supabase Postgres</td>
         <td>Sessions, applicants, extraction results, decisions, hashed API keys, level configs, audit events. Real-time listeners replace the dashboard polling loop for free.</td></tr>
+      <tr><td>Cloud SQL (PostgreSQL 16)</td><td>Firestore (G0 migration in progress)</td>
+        <td>Becoming the primary store — the compliance workload is relational (<a href="#sql-schema">SQL schema</a>). Instance <code>veritas-pg</code>: IAM-auth via the Cloud SQL Python Connector (no VPC), automated backups + PITR, smallest tier until load says otherwise.</td></tr>
       <tr><td>Firebase Hosting</td><td>VPS static serving</td>
         <td>Applicant journey + admin dashboard SPA (Vite build), global CDN, <code>/api/**</code> rewrite proxied to Cloud Run so everything stays same-origin.</td></tr>
       <tr><td>Identity Platform</td><td>Supabase Auth</td>
