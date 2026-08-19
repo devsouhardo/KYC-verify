@@ -12,14 +12,15 @@ milestone groups (G0–G12) on the repo issues / project board.
 |---|---|---|
 | Go 1.22 + Gin core API, gRPC microservices | Python FastAPI, two Cloud Run services | The API layer is I/O-bound orchestration — latency lives in Document AI calls (seconds) and face inference, not the runtime. Go's real wins (cold start, RAM) are neutralized by Cloud Run min-instances for cents. The ML half must stay Python regardless, so Go would mean maintaining two languages with a 2–3 person team, permanently, for no user-visible speed. Revisit only if a profiled bottleneck lands in the API layer itself. |
 | Kubernetes (GKE Autopilot), Helm, ArgoCD, Kong + Nginx gateway | Cloud Run + Firebase Hosting rewrite, Cloud Build deploy | Repo golden rule: Cloud Run only. Request-based billing, scale-to-zero, no cluster to operate. Gateway concerns (rate limits, auth, body caps) live in `ApiGuards` middleware — including the cross-instance rate limiter. Revisit at sustained ~10M verifications/day, which is a nice problem to have. |
-| Multi-region active-active | Single region + PITR backups | Active-active doubles infra cost and complexity for an SLA no current customer buys. Tracked as an evaluation spike in G12, not built. |
+| Multi-region active-active | Single region (asia-southeast1) + PITR backups | Active-active doubles infra cost and complexity for an SLA no current customer buys. Data-residency siloing joins the same G12 evaluation spike when a regulated customer requires it. Not built now. |
+| Per-field envelope encryption (per-row DEK + Vault KEK) | Google-managed encryption at rest (Firestore/Cloud SQL/GCS default) | Every byte is already AES-encrypted at rest by GCP; the PDF's envelope layer defends against DB-dump exfiltration specifically. Deliberately deferred: G0.1 designs PII columns so a per-field envelope can be added without schema change, and the G12.4 threat model evaluates when CMEK/envelope is warranted (likely: first enterprise/regulated tenant). |
 
 ## Data layer
 
 | PDF says | We do | Why |
 |---|---|---|
 | Supabase-managed PostgreSQL | **PostgreSQL — but on Cloud SQL** (G0 migration, replacing Firestore) | We agree with the PDF that the compliance-shaped workload (audit exports, jurisdiction rules, risk features, credential registries) is relational — that migration is happening. But Supabase adds a second vendor for auth helpers and realtime we don't need: auth is Identity Platform, and we're GCP-native for IAM, private networking, and Terraform. |
-| Redis 7 + Upstash for cache/rate limits | SQL window counters + Cloud Tasks | Our distributed rate limiter and webhook queue already work without a cache tier. Add Memorystore only when a profiled hot path demands it. |
+| Redis 7 + Upstash for cache/rate limits | Shared window counters in the primary store (Firestore today, SQL after G0) + Cloud Tasks | Our distributed rate limiter and webhook queue already work without a cache tier. Add Memorystore only when a profiled hot path demands it. |
 | ClickHouse for analytics | SQL materialized views first, BigQuery when scale demands | Self-hosting ClickHouse is an ops tax that makes no sense below billions of rows. BigQuery is the GCP-native step when rollups outgrow Postgres (G10.1). |
 
 ## AI / ML stack (model-choice rule: ours if better)

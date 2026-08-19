@@ -5,7 +5,7 @@ Veritas KYC rebuilt on a fully serverless Google Cloud stack: scale-to-zero GCP 
 > **Roadmap program:** the VerifyFlow parity program is tracked as repo issues
 > grouped by milestone G0–G12 (one group = one owner, disjoint file paths — see
 > each issue's Boundaries section), collected on the
-> [program board](https://github.com/users/EhsanulHaqueSiam/projects/7)
+> [program board](https://github.com/ledgercross-team/veritas-serverless/projects)
 > (private; team members have access). Working protocol for humans and AI
 > agents: [CONTRIBUTING.md](CONTRIBUTING.md). Deliberate divergences from the
 > VerifyFlow technical document — models, Go, Supabase, and the rest — are
