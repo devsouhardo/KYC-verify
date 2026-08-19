@@ -71,10 +71,16 @@ export function Result() {
     headingRef.current?.focus();
   }, []);
 
+  // Embedded (Web SDK): the host page owns what happens next — tell it the
+  // outcome instead of redirecting inside the frame.
+  useEffect(() => {
+    journey.emit("completed", { status });
+  }, [status]);
+
   // Approved sessions hand the applicant back to whoever sent them, after a
   // beat so the outcome is actually read.
   useEffect(() => {
-    if (status !== "approved" || !redirectUrl) return;
+    if (journey.embedded || status !== "approved" || !redirectUrl) return;
     const t = window.setTimeout(() => {
       window.location.href = redirectUrl;
     }, REDIRECT_DELAY_MS);
@@ -92,8 +98,9 @@ export function Result() {
       {copy.note ? <p className={`t-body ${s.help}`}>{copy.note}</p> : null}
 
       {/* A real focusable link, so the hand-back still works if a webview
-          blocks the scripted redirect. */}
-      {redirectUrl ? (
+          blocks the scripted redirect. Hidden when embedded: navigating the
+          SDK iframe to the customer's site would nest their page in a frame. */}
+      {redirectUrl && !journey.embedded ? (
         <a className="btn btn--secondary btn--block" href={redirectUrl}>
           Return to the app that sent you
         </a>

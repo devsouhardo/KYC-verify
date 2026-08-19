@@ -73,6 +73,7 @@
       <tr><td>Pagination</td><td>Cursor-based: <code>?limit=50&amp;cursor=…</code>; responses include <code>next_cursor</code> (null at end). No offsets.</td></tr>
       <tr><td>Errors</td><td>Non-2xx bodies are always <code>{ "error": { "code", "message", "doc_url" } }</code>. Codes are stable identifiers (<code>invalid_level</code>, <code>session_expired</code>, <code>idempotency_conflict</code>…); messages are human-readable and may change.</td></tr>
       <tr><td>Timestamps / IDs</td><td>RFC 3339 UTC timestamps. Prefixed IDs: <code>vs_</code> session, <code>lv_</code> level, <code>ev_</code> event, <code>fl_</code> file.</td></tr>
+      <tr><td>Machine-readable spec</td><td><code>GET /v1/openapi.json</code> — public, no auth; the customer API only. Generate a typed client from it instead of hand-writing one.</td></tr>
     </table>
     </div>
   </section>

@@ -26,11 +26,17 @@ shot 1-consent
 j consent;  shot 2-capture
 j extract;  shot 3-selfie
 j confirm; j face; shot 4-result
-for f in 1-consent 2-capture 3-selfie 4-result; do
+# Web SDK: a stand-in customer page mounts veritas.js against the (now
+# terminal) session; the shot must show the framed result AND the on-page
+# event log ("EVENT ready … EVENT completed approved") — LOOK at it.
+playwright screenshot --viewport-size=390,760 --wait-for-timeout="${SHOT_WAIT_MS:-5000}" \
+  "file://$PWD/embed-harness.html?gui=$GUI_URL&api=$GUI_API&token=$TOK" \
+  "artifacts/gui-5-embed.png" >/dev/null 2>&1
+for f in 1-consent 2-capture 3-selfie 4-result 5-embed; do
   [ -s "artifacts/gui-$f.png" ] || { echo "FAIL: screenshot gui-$f missing"; exit 1; }
 done
 # Non-empty is not enough: a boot spinner or error screen is a valid PNG. Four
 # identical shots mean the GUI never advanced, so demand they actually differ.
 [ "$(md5sum artifacts/gui-*.png | cut -d' ' -f1 | sort -u | wc -l)" -gt 1 ] \
   || { echo "FAIL: all 4 screenshots identical — GUI never rendered past boot"; exit 1; }
-echo "gui-walk OK: 4 screens captured in e2e/artifacts/"
+echo "gui-walk OK: 5 screens captured in e2e/artifacts/"
