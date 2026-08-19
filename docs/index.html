@@ -187,9 +187,9 @@
         <td>Text extraction. Primary: <b>Enterprise Document OCR</b> processor ($1.50 per 1k pages). Fallback: <b>Identity processors</b> (passport and driver-license parsers, $0.10 per doc) only when the cheap path fails a confidence gate. See <a href="#cost">cost</a>.</td></tr>
       <tr><td>Cloud Storage</td><td>Cloudflare R2</td>
         <td>Two buckets: <code>veritas-uploads</code> (raw captures, 30-day lifecycle delete) and <code>veritas-evidence</code> (ID crops, portrait, selfie frames, extraction JSON). No public access; V4 signed URLs both directions.</td></tr>
-      <tr><td>Firestore</td><td>Supabase Postgres</td>
+      <tr><td>Cloud SQL PostgreSQL</td><td>Supabase Postgres</td>
         <td>Sessions, applicants, extraction results, decisions, hashed API keys, level configs, audit events. Being replaced by Cloud SQL (G0); the dashboard reads via the <code>/d</code> API with a light poll — client rules deny all access.</td></tr>
-      <tr><td>Cloud SQL (PostgreSQL 16)</td><td>Firestore (G0 migration in progress)</td>
+      <tr><td>Cloud SQL (PostgreSQL 16)</td><td>Document store (G0 migration, complete)</td>
         <td>Becoming the primary store — the compliance workload is relational (<a href="#sql-schema">SQL schema</a>). Instance <code>veritas-pg</code>: IAM-auth via the Cloud SQL Python Connector (no VPC), automated backups + PITR, smallest tier until load says otherwise.</td></tr>
       <tr><td>Firebase Hosting</td><td>VPS static serving</td>
         <td>Applicant journey + admin dashboard SPA (Vite build), global CDN, <code>/api/**</code> rewrite proxied to Cloud Run so everything stays same-origin.</td></tr>
@@ -224,14 +224,14 @@
       <tr><td>InsightFace buffalo_l (RetinaFace det + ArcFace R50 embed)</td><td>kept</td><td>Same model pack in <code>veritas-face</code> on Cloud Run, CPU-first, <code>FACE_MODEL_PACK</code> config</td><td><b>Alternatives:</b> AdaFace R100 (A/B on the old-and-grainy fixture slice, likely winner for doc-to-selfie), antelopev2 (R100 ArcFace, optional arm), post-launch domain fine-tune on our verified pairs (the decisive upgrade). Commercial weight license required before prod</td></tr>
       <tr><td>Haar cascade portrait fallback</td><td>kept</td><td>Unchanged, second detector behind RetinaFace on the doc image</td><td>—</td></tr>
       <tr><td>PAD liveness adapter</td><td>kept</td><td>Same passive model in <code>veritas-face</code></td><td>Gains the randomized active-challenge fallback for the borderline band</td></tr>
-      <tr><td>FastAPI backend (sessions, dashboard, dev API)</td><td>kept</td><td>Ported into <code>services/api</code> on Cloud Run; in-memory state moves to Firestore</td><td>—</td></tr>
-      <tr><td>Supabase Postgres</td><td>replaced</td><td>Firestore (sessions, results, keys, levels, usage)</td><td>Cloud SQL if SQL becomes non-negotiable; costs always-on money</td></tr>
+      <tr><td>FastAPI backend (sessions, dashboard, dev API)</td><td>kept</td><td>Ported into <code>services/api</code> on Cloud Run; in-memory state moves to the managed store</td><td>—</td></tr>
+      <tr><td>Supabase Postgres</td><td>replaced</td><td>Cloud SQL PostgreSQL (sessions, results, keys, levels, usage) — G0 landed exactly the "SQL becomes non-negotiable" case</td><td>—</td></tr>
       <tr><td>Supabase Auth</td><td>replaced</td><td>Identity Platform (dashboard + developer accounts)</td><td>—</td></tr>
       <tr><td>Cloudflare R2</td><td>replaced</td><td>Cloud Storage, V4 signed URLs, lifecycle rules</td><td>—</td></tr>
       <tr><td>In-process webhook delivery</td><td>replaced</td><td>Cloud Tasks queue: HMAC, retries, DLQ</td><td>—</td></tr>
-      <tr><td>Dashboard polling loop</td><td>replaced</td><td>Firestore real-time listeners</td><td>Free consequence of the DB choice</td></tr>
+      <tr><td>Dashboard polling loop</td><td>kept (lighter)</td><td>A 10 s poll of the /d API</td><td>Listeners died with the document store (G0.9)</td></tr>
       <tr><td>VPS cron</td><td>replaced</td><td>Cloud Scheduler with OIDC-authed internal endpoints</td><td>—</td></tr>
-      <tr><td>.env on disk</td><td>replaced</td><td>Secret Manager (secrets) + Terraform-set env (wiring) + Firestore level config (thresholds)</td><td>Split per the configuration reference</td></tr>
+      <tr><td>.env on disk</td><td>replaced</td><td>Secret Manager (secrets) + Terraform-set env (wiring) + level config in the primary store (thresholds)</td><td>Split per the configuration reference</td></tr>
       <tr><td>Vite/React frontend (journey + dashboard)</td><td>kept</td><td>Same SPA on Firebase Hosting; auto-capture keeps its bounding-box UX and starts exporting the corner quad</td><td>—</td></tr>
       <tr><td>Dokploy · Traefik · cloudflared tunnel</td><td>deleted</td><td>Cloud Run HTTPS ingress + Firebase Hosting CDN; no self-managed edge at all</td><td>—</td></tr>
       <tr><td>e2e scripts (shot-journey, shot-dash)</td><td>kept</td><td>Fold into the Cloud Build e2e smoke that gates every deploy</td><td>—</td></tr>
@@ -300,7 +300,7 @@
       <text x="32" y="458" class="s">veritas-uploads (30d TTL)</text>
       <text x="32" y="473" class="s">veritas-evidence</text>
       <rect x="266" y="418" width="200" height="70" rx="4" class="box-b"/>
-      <text x="282" y="442" class="t">Firestore</text>
+      <text x="282" y="442" class="t">Cloud SQL</text>
       <text x="282" y="458" class="s">sessions · results · keys</text>
       <text x="282" y="473" class="s">live listeners for dashboard</text>
       <rect x="494" y="418" width="240" height="70" rx="4" class="box-y"/>
@@ -360,7 +360,7 @@
         <div>
           <h3>Session created</h3>
           <p>Customer backend calls <span class="mono-note">POST /v1/sessions</span> with its API key (hashed lookup + pepper from Secret Manager). <code>veritas-api</code> writes the session doc and returns the hosted link <span class="mono-note">verify.example.com/s/&lt;token&gt;</span>.</p>
-          <span class="tag gcp">Cloud Run</span><span class="tag store">Firestore</span><span class="tag">Secret Manager</span>
+          <span class="tag gcp">Cloud Run</span><span class="tag store">Cloud SQL</span><span class="tag">Secret Manager</span>
         </div>
       </li>
       <li>
@@ -380,8 +380,8 @@
       <li>
         <div>
           <h3>Text extraction (KYC requirement 1)</h3>
-          <p>API sends the GCS object to Document AI <b>Enterprise Document OCR</b> synchronously, then runs the existing parsers on the raw text: MRZ parse + checksum for passports and NIDs, field regexes per doc type. If no MRZ is found, a checksum fails, or field confidence is below threshold, the same image escalates once to the matching <b>Identity processor</b> (passport or driver-license parser) at $0.10. Extracted fields, confidences, and which path ran are written to Firestore; raw OCR JSON goes to <span class="mono-note">veritas-evidence</span>.</p>
-          <span class="tag paid">Document AI</span><span class="tag store">Firestore</span><span class="tag store">Cloud Storage</span>
+          <p>API sends the GCS object to Document AI <b>Enterprise Document OCR</b> synchronously, then runs the existing parsers on the raw text: MRZ parse + checksum for passports and NIDs, field regexes per doc type. If no MRZ is found, a checksum fails, or field confidence is below threshold, the same image escalates once to the matching <b>Identity processor</b> (passport or driver-license parser) at $0.10. Extracted fields, confidences, and which path ran are written to the session row; raw OCR JSON goes to <span class="mono-note">veritas-evidence</span>.</p>
+          <span class="tag paid">Document AI</span><span class="tag store">Cloud SQL</span><span class="tag store">Cloud Storage</span>
         </div>
       </li>
       <li>
@@ -401,8 +401,8 @@
       <li>
         <div>
           <h3>Decision</h3>
-          <p>The decision engine in <code>veritas-api</code> combines extraction confidence, doc-expiry and age checks, liveness score, and match score against the level's thresholds: <span class="mono-note">approved</span>, <span class="mono-note">review</span>, or <span class="mono-note">declined</span>. Firestore update fires the dashboard's live listener; reviewers see it instantly, no polling.</p>
-          <span class="tag gcp">Cloud Run</span><span class="tag store">Firestore</span>
+          <p>The decision engine in <code>veritas-api</code> combines extraction confidence, doc-expiry and age checks, liveness score, and match score against the level's thresholds: <span class="mono-note">approved</span>, <span class="mono-note">review</span>, or <span class="mono-note">declined</span>. The committed status row reaches reviewers on the dashboard's next poll.</p>
+          <span class="tag gcp">Cloud Run</span><span class="tag store">Cloud SQL</span>
         </div>
       </li>
       <li>
@@ -424,7 +424,7 @@
 
   <section id="flows">
     <h2>The three core flows</h2>
-    <p class="sub">The dataflow above is the applicant's journey; these are the three engines underneath it, each written end to end with its robustness and scaling story. All three are stateless services over GCS objects and Firestore state, so every step is retry-safe and horizontal scaling is just instance count.</p>
+    <p class="sub">The dataflow above is the applicant's journey; these are the three engines underneath it, each written end to end with its robustness and scaling story. All three are stateless services over GCS objects and SQL state, so every step is retry-safe and horizontal scaling is just instance count.</p>
 
     <h3>Flow 1 · Text extraction (OCR)</h3>
     <div class="diagram">
@@ -473,7 +473,7 @@
       <text x="596" y="70" class="es">checksums pass · zones agree</text>
 
       <rect x="580" y="120" width="190" height="60" rx="4" class="eb"/>
-      <text x="596" y="143" class="et">Firestore + evidence</text>
+      <text x="596" y="143" class="et">Cloud SQL + evidence</text>
       <text x="596" y="160" class="es">fields · confidences · path</text>
 
       <rect x="580" y="210" width="190" height="60" rx="4" class="eb"/>
@@ -503,7 +503,7 @@
       <li><div><h3>Tier 1: Document OCR</h3><p>Sync call, <span class="mono-note">bn</span>+<span class="mono-note">en</span> hints, 30 s timeout, one retry. MRZ parse + checksums and per-doc-type field extraction. Self-validating: checksums either pass or route onward.</p></div></li>
       <li><div><h3>Tier 2: Gemini Flash</h3><p>Only on tier 1 gate failure. Constrained JSON schema, temperature 0, "null if unreadable". Output re-validated: checksums, cross-zone comparison against tier 1 raw text.</p></div></li>
       <li><div><h3>Tier 3: Identity processor</h3><p>Only on tier 2 disagreement or nulls; final arbiter, exactly once per doc.</p></div></li>
-      <li><div><h3>Persist + confirm</h3><p>Fields, confidences, and <span class="mono-note">extraction.path</span> to Firestore; raw responses to evidence; applicant sees a confirm screen before the flow continues. Total failure lands in <span class="mono-note">extraction_failed</span> with a recapture prompt, never a dead end.</p></div></li>
+      <li><div><h3>Persist + confirm</h3><p>Fields, confidences, and <span class="mono-note">extraction.path</span> to the session row; raw responses to evidence; applicant sees a confirm screen before the flow continues. Total failure lands in <span class="mono-note">extraction_failed</span> with a recapture prompt, never a dead end.</p></div></li>
     </ol>
     <p class="sub">Robustness: every tier is idempotent against the same GCS object; a crashed instance re-runs the step cleanly. Scaling: the API tier is stateless; the ceilings are Document AI's default ~120 req/min quota (raise ahead of spikes) and Vertex AI's regional Gemini quota (provisioned throughput exists when volume justifies it). Cost: ~$0.003 for 80% of applicants, ~$0.008-0.013 when tier 2 runs, worst case +$0.10 at tier 3.</p>
 
@@ -585,7 +585,7 @@
       <text x="480" y="234" class="fl">liveness score gates the match</text>
     </svg>
     </div>
-    <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in Firestore so ops can tune without a deploy.</p>
+    <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in the primary store so ops can tune without a deploy.</p>
 
     <h3>The exact chain, with a failure exit at every step</h3>
     <ol class="flow">
@@ -728,8 +728,6 @@
         prod.tfvars
       main.tf
     firebase.json       # hosting + /api/** rewrite
-    firestore.rules
-    firestore.indexes.json
   cloudbuild.yaml       # CI pipeline (test, build, deploy dev, gated prod)
   docs/
 </code></pre>
@@ -739,22 +737,22 @@
     <h2>Data model</h2>
     <div class="grid2">
       <div>
-        <h3>Firestore collections</h3>
+        <h3>Cloud SQL tables (PostgreSQL 16)</h3>
         <div class="scroll">
         <table>
-          <tr><th>Collection</th><th>Contents</th></tr>
-          <tr><td>customers/{id}</td><td>name, retentionDays, redirect_domains[], monthly_cap (self-serve via /d/settings)</td></tr>
-          <tr><td>webhookConfig/{customerId}_{env}</td><td>url, events[], secret — one endpoint per environment (test/live)</td></tr>
-          <tr><td>apiKeys/{prefix}</td><td>customerId, keyHash (peppered), scopes[], live, revoked</td></tr>
-          <tr><td>events/{id}</td><td>customerId, type, live, data — the delivery log behind /v1/events</td></tr>
-          <tr><td>rateLimits/{key_window}</td><td>shared 10 s rate-limit counters; TTL-reaped via expireAt</td></tr>
-          <tr><td>levels/{id}</td><td>customerId, docTypes[], requiredSteps[], thresholds { ocrConfMin, livenessMin, matchMin }</td></tr>
-          <tr><td>sessions/{id}</td><td>customerId, levelId, token, status, applicant fields, extraction { fields, confidences, path }, face { liveness, match }, decision { result, reasons[] }, timestamps</td></tr>
-          <tr><td>sessions/{id}/events/{n}</td><td>append-only audit trail (status changes, reviewer actions, webhook attempts)</td></tr>
-          <tr><td>usage/{customerId_yyyymm}</td><td>counters per processor path and per verification, for billing and the fallback-rate metric</td></tr>
+          <tr><th>Table</th><th>Contents</th></tr>
+          <tr><td>tenants</td><td>name, retention_days, redirect_domains[], monthly_cap (self-serve via /d/settings)</td></tr>
+          <tr><td>webhook_configs</td><td>(customer_id, live) key; url, events[], secret — one endpoint per environment (test/live)</td></tr>
+          <tr><td>api_keys</td><td>prefix key, key_hash (peppered), scopes[], live, revoked</td></tr>
+          <tr><td>events</td><td>customer_id, type, live, data — the delivery log behind /v1/events</td></tr>
+          <tr><td>rate_windows</td><td>shared 10 s rate-limit counters; cron-reaped via expires_at</td></tr>
+          <tr><td>levels</td><td>customer_id, documents[], steps[], thresholds { ocr_conf_min, liveness_min, match_min, quality_min, classify_min }</td></tr>
+          <tr><td>sessions</td><td>customer_id, level, status (enum), extraction { path, checks }, face { liveness, match }, decision { outcome, reasons[] }, timestamps; per-field values live in extracted_fields (opaque value + confidence + edited)</td></tr>
+          <tr><td>session_events</td><td>append-only audit trail (status changes, reviewer actions, webhook attempts)</td></tr>
+          <tr><td>usage</td><td>one row per counter metric per month, for billing and the fallback-rate metric</td></tr>
         </table>
         </div>
-        <p class="sub">Session status machine below; every transition writes an event.</p>
+        <p class="sub">Session status machine below; every transition writes an event. Full DDL: <code>migrations/0001_init.sql</code> (alembic-managed).</p>
       </div>
       <div>
         <h3>GCS object layout</h3>
@@ -816,8 +814,8 @@ veritas-evidence/           # per-customer retention
       <text x="792" y="86" class="sl">bands</text>
     </svg>
     </div>
-    <h3 id="sql-schema">SQL schema (G0 target)</h3>
-    <p class="sub">The G0 milestone moves the primary store from Firestore to Cloud SQL PostgreSQL (see DEVIATIONS.md — the compliance workload is relational). <code>migrations/0001_init.sql</code> holds the full DDL; the collections above map to tables one-to-one, with three deliberate reshapes:</p>
+    <h3 id="sql-schema">Schema detail — the G0 migration record</h3>
+    <p class="sub">G0 moved the primary store to Cloud SQL PostgreSQL (see DEVIATIONS.md — the compliance workload is relational). The historical document collections map to tables one-to-one, with three deliberate reshapes:</p>
     <div class="scroll">
     <table>
       <tr><th>Table</th><th>Key</th><th>Maps from / notes</th></tr>
@@ -833,7 +831,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>files</td><td>id</td><td>files/{id}; FK tenants + sessions</td></tr>
       <tr><td>usage</td><td>(customer_id, month, metric)</td><td>reshape 3 — usage/{cus}_{yyyymm} dynamic counter fields become one row per metric; bump = upsert n+1</td></tr>
       <tr><td>idempotency</td><td>id (sha256)</td><td>24 h TTL reaped by cron on the <code>at</code> index</td></tr>
-      <tr><td>rate_windows</td><td>(rate_key, window_id)</td><td>rateLimits/{key_window}; Firestore TTL reaping becomes a cron delete on expires_at</td></tr>
+      <tr><td>rate_windows</td><td>(rate_key, window_id)</td><td>rateLimits/{key_window}; TTL reaping becomes a cron delete on expires_at</td></tr>
       <tr><td>audit, outbox</td><td>id</td><td>small collections the code writes outside the spec table: level-change audit records; local-mode webhook outbox</td></tr>
     </table>
     </div>
@@ -856,7 +854,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>POST /j/portrait</td><td>session token</td><td>Prefetch: portrait crop + embed A, cached on the session</td></tr>
       <tr><td>POST /j/confirm</td><td>session token</td><td>Applicant confirms or edits extracted fields</td></tr>
       <tr><td>POST /j/face</td><td>session token</td><td>Run liveness + match on uploaded frames, triggers decision + webhook</td></tr>
-      <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (plus Firestore listeners client-side)</td></tr>
+      <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (the GUI polls these)</td></tr>
       <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue</td></tr>
       <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup</td></tr>
     </table>
@@ -931,8 +929,8 @@ veritas-evidence/           # per-customer retention
       <tr><td>3 · Google OCR</td><td>4-5 d</td>
         <td>Document AI processors via Terraform, <code>OCR_PROVIDER=docai</code> flag beside the existing path, MRZ parser rewired to consume Doc OCR text, the Gemini tier, tier-rate metric on the dashboard. <b>Build the labeled fixture set</b>: real doc images + genuine/impostor selfie pairs, with a deliberate old-and-grainy slice; it powers the parity report here and every threshold calibration (match, PAD, OCR confidence) afterward. Shadow-run both paths on dev traffic and compare field parity.</td>
         <td>Parity report ≥ existing accuracy on the fixture set; flag flipped; self-hosted OCR + docaligner server dependency deleted.</td></tr>
-      <tr><td>4 · Firestore + auth</td><td>5-7 d</td>
-        <td>Port data layer from Supabase to Firestore (sessions and results are already document-shaped), migrate customers/keys/levels with a one-off script, dashboard moves from polling to listeners, Supabase Auth to Identity Platform. Biggest rewrite; do it while traffic already runs on Cloud Run.</td>
+      <tr><td>4 · Data layer + auth</td><td>5-7 d</td>
+        <td>Port the data layer off Supabase, migrate customers/keys/levels with a one-off script, Supabase Auth to Identity Platform. Biggest rewrite; do it while traffic already runs on Cloud Run. (History: the interim document store served until the G0 Cloud SQL migration.)</td>
         <td>Dev runs with zero Supabase env vars; login, journey, review queue, insights all green on e2e.</td></tr>
       <tr><td>5 · Async + cutover</td><td>3-4 d</td>
         <td>Webhooks to Cloud Tasks with HMAC + DLQ, cron to Scheduler, frontend to Firebase Hosting with <code>/api/**</code> rewrite, DNS from the VPS to Hosting, monitor, then decommission Dokploy, Traefik, cloudflared, and the VPS.</td>
@@ -954,7 +952,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>project-services</td><td>API enablement for the twelve services, org policies if any</td></tr>
       <tr><td>iam</td><td><code>sa-api</code>, <code>sa-face</code>, <code>sa-scheduler</code>, <code>sa-cloudbuild</code> and their least-privilege bindings</td></tr>
       <tr><td>buckets</td><td><code>veritas-uploads</code> (30d lifecycle), <code>veritas-evidence</code>, uniform access, CORS for signed PUT from the SPA origin</td></tr>
-      <tr><td>firestore</td><td>Database, composite indexes, rules deploy (deny all client writes except listener reads scoped by auth)</td></tr>
+      <tr><td>cloud sql</td><td>veritas-pg instance (IAM connector only), veritas database, IAM user + grants; schema via alembic</td></tr>
       <tr><td>docai</td><td>Three processors (ocr, passport, dl) on the chosen multiregion; processor IDs as outputs</td></tr>
       <tr><td>run-service (x2)</td><td>Both Cloud Run services: image, resources, scaling, ingress, env from Secret Manager, OIDC invoker bindings</td></tr>
       <tr><td>tasks</td><td>Webhook queue: rate limits, max attempts, dead-letter queue, alert on DLQ depth</td></tr>
@@ -989,11 +987,11 @@ veritas-evidence/           # per-customer retention
       <tr><td>FACE_MODEL_PACK</td><td>face env</td><td>ONNX pack name (<code>buffalo_l</code> now, AdaFace pack post-A/B)</td></tr>
       <tr><td>UPLOADS_BUCKET / EVIDENCE_BUCKET</td><td>both services env</td><td>GCS bucket names per environment</td></tr>
       <tr><td>WEBHOOK_QUEUE</td><td>api env</td><td>Cloud Tasks queue path</td></tr>
-      <tr><td>ocrConfMin · livenessMin · matchMin · PAD bands</td><td>Firestore level config</td><td>Runtime-tunable thresholds; changed by ops, never a deploy</td></tr>
+      <tr><td>ocrConfMin · livenessMin · matchMin · PAD bands</td><td>Level config (primary store)</td><td>Runtime-tunable thresholds; changed by ops, never a deploy</td></tr>
       <tr><td>API_KEY_PEPPER · WEBHOOK_SECRET_*</td><td>Secret Manager</td><td>Secrets, mounted at boot; never in env files or state</td></tr>
     </table>
     </div>
-    <p class="sub">Rule of thumb: identifiers and wiring live in env vars set by Terraform; behavioral thresholds live in Firestore level config; secrets live in Secret Manager. Nothing configurable is baked into images.</p>
+    <p class="sub">Rule of thumb: identifiers and wiring live in env vars set by Terraform; behavioral thresholds live in level config in the primary store; secrets live in Secret Manager. Nothing configurable is baked into images.</p>
 
     <h3>Face image notes</h3>
     <p class="sub">Bake the ONNX weights into the image (no download at cold start); pin <code>onnxruntime</code> and <code>insightface</code> versions together (compiled ABI must match, same constraint as the current <code>requirements.docker.txt</code>); load models in a startup probe so Cloud Run never routes to a cold instance; set <code>OMP_NUM_THREADS=4</code> to match the vCPU allocation. The GPU variant is the same image deployed with <code>--gpu 1</code>; onnxruntime-gpu picks up CUDA at runtime.</p>
@@ -1005,12 +1003,11 @@ veritas-evidence/           # per-customer retention
 <pre><code>gcloud projects create veritas-dev
 gcloud config set project veritas-dev
 gcloud services enable run.googleapis.com documentai.googleapis.com \
-  firestore.googleapis.com storage.googleapis.com cloudtasks.googleapis.com \
+  sqladmin.googleapis.com storage.googleapis.com cloudtasks.googleapis.com \
   cloudscheduler.googleapis.com secretmanager.googleapis.com \
   cloudbuild.googleapis.com artifactregistry.googleapis.com \
   identitytoolkit.googleapis.com
 
-gcloud firestore databases create --location=REGION
 gcloud storage buckets create gs://veritas-dev-tfstate --location=REGION
 cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-file=envs/dev.tfvars
 </code></pre>
@@ -1022,7 +1019,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     <p>OCR is billed per page (Document OCR) or per document (Identity processors). One applicant ≈ 2 doc pages + face work. Assuming an 80% MRZ-success rate on the cheap path:</p>
     <div class="scroll">
     <table class="num">
-      <tr><th>Monthly applicants</th><th>Doc OCR</th><th>ID-processor fallback (20%)</th><th>Cloud Run (api+face)</th><th>Firestore + GCS + rest</th><th>≈ Total</th><th>Per applicant</th></tr>
+      <tr><th>Monthly applicants</th><th>Doc OCR</th><th>ID-processor fallback (20%)</th><th>Cloud Run (api+face)</th><th>Cloud SQL + GCS + rest</th><th>≈ Total</th><th>Per applicant</th></tr>
       <tr><td>1,000</td><td>$3</td><td>$40</td><td>$0-15</td><td>&lt; $5</td><td><b>~$50</b></td><td>$0.05</td></tr>
       <tr><td>10,000</td><td>$30</td><td>$400</td><td>$30-80</td><td>~$20</td><td><b>~$500</b></td><td>$0.05</td></tr>
       <tr><td>100,000</td><td>$300</td><td>$4,000</td><td>$300-800</td><td>~$150</td><td><b>~$5,000</b></td><td>$0.05</td></tr>
@@ -1041,14 +1038,14 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Document AI · ID processor (20% of docs)</td><td>Google API</td><td>$0.10 / doc</td><td>$0.0200 avg</td></tr>
       <tr><td>Face match + liveness (InsightFace)</td><td>Our container · Cloud Run</td><td>~20 vCPU-sec compute</td><td>~$0.0010</td></tr>
       <tr><td><b>AI subtotal</b></td><td></td><td></td><td><b>~$0.024</b></td></tr>
-      <tr><td>Non-AI infra (api, GCS, Firestore, Tasks)</td><td>GCP</td><td>various</td><td>~$0.002</td></tr>
+      <tr><td>Non-AI infra (api, GCS, Cloud SQL, Tasks)</td><td>GCP</td><td>various</td><td>~$0.002</td></tr>
       <tr><td><b>Total marginal cost</b></td><td></td><td></td><td><b>~$0.026</b></td></tr>
     </table>
     </div>
     <p class="sub">Sensitivity: at 0% fallback the AI subtotal is ~$0.004; at 100% it is ~$0.21. Everything else is noise. With the three-tier ladder (Gemini Flash absorbing most of what used to escalate to identity processors), the expected blend is tier 1 ~80%, tier 2 ~18%, tier 3 ~2%, putting the AI subtotal near <b>$0.006-0.010</b>; the tables on this page use the conservative two-tier 20%-fallback numbers as the worst case.</p>
 
     <h3>Per customer</h3>
-    <p>A customer has no fixed cost of their own; they are rows in Firestore. Cost per customer = ~$0.026 × their monthly verifications, plus a share of one platform-wide fixed pot (min-instance API + monitoring, ~$30-50/mo total regardless of customer count).</p>
+    <p>A customer has no fixed cost of their own; they are rows in Cloud SQL. Cost per customer = ~$0.026 × their monthly verifications, plus a share of one platform-wide fixed pot (min-instance API + monitoring, ~$30-50/mo total regardless of customer count).</p>
     <div class="scroll">
     <table class="num">
       <tr><th>Customer volume /mo</th><th>Our cost</th><th>Revenue at $0.50/verif</th><th>Margin</th><th>Revenue at $1.00/verif</th><th>Margin</th></tr>
@@ -1071,7 +1068,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Document AI · Enterprise OCR</td><td>$1.50 /1k pages; $0.60 /1k past 5M pages</td><td>none</td><td>Primary extraction path</td></tr>
       <tr><td>Document AI · Identity processors</td><td>$0.10 /document</td><td>none</td><td>Tier 3 arbiter; the dominant cost line if overused</td></tr>
       <tr><td>Gemini Flash 3.6 (Vertex AI)</td><td>$1.50 /M input · $7.50 /M output tokens (~$0.005 /doc image + JSON out)</td><td>none</td><td>Tier 2 extraction: multilingual (Bangla), doc-type agnostic</td></tr>
-      <tr><td>Firestore (standard, regional)</td><td>$0.03 /100k reads · $0.09 /100k writes · $0.18 /GiB-mo</td><td>50k reads + 20k writes per day + 1 GiB</td><td>A verification is ~100 reads + ~60 writes; multi-region roughly doubles the rates</td></tr>
+      <tr><td>Cloud SQL (db-f1-micro, regional)</td><td>~$9/mo flat (instance) + $0.17 /GiB-mo storage</td><td>one shared instance, &lt;10 GiB</td><td>Flat cost dominates until well past 100k verifications/mo; scale the tier then</td></tr>
       <tr><td>Cloud Storage (standard)</td><td>$0.020 /GB-mo · $0.005 /1k class-A ops · egress $0.08-0.12 /GB</td><td>5 GB</td><td>~15 MB per verification before lifecycle delete</td></tr>
       <tr><td>Cloud Tasks</td><td>$0.40 /M operations</td><td>1M ops</td><td>A few ops per verification; effectively free</td></tr>
       <tr><td>Cloud Scheduler</td><td>$0.10 /job-mo</td><td>3 jobs</td><td>We need ~3 jobs; free</td></tr>
@@ -1095,7 +1092,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>veritas-api</td><td>Cloud Run adds instances in seconds; stateless, concurrency 80</td><td>Quota-limited max instances (raiseable to 1000+); not the bottleneck</td></tr>
       <tr><td>veritas-face</td><td>Concurrency 4, ~5 s of inference per verification → ~48 verifications/min/instance; scales horizontally</td><td>max-instances × 48/min. 10 instances ≈ 480/min ≈ 690k/day. Raise max-instances or add the L4 GPU (~10x embed throughput) before this ever binds</td></tr>
       <tr><td>Document AI</td><td>Managed; sync limit 15 pages / 20 MB per request (ours are 1-page images)</td><td>Default quota ~120 requests/min per processor. Fine to ~50k/mo average, but request a quota raise before big-customer spikes</td></tr>
-      <tr><td>Firestore</td><td>Auto-scales; our random session IDs avoid write hotspots</td><td>Soft 10k writes/s per database; sustained 1 write/s per document (session docs see bursts of ~10 writes over minutes; fine)</td></tr>
+      <tr><td>Cloud SQL</td><td>Small pooled connections per API instance (pre-ping, pool 2+3); row-locked CAS on sessions</td><td>db-f1-micro tops out around low hundreds of writes/s — orders of magnitude above current load; the tier is one tfvars change</td></tr>
       <tr><td>Cloud Storage</td><td>Effectively unlimited; per-prefix ramp-up is automatic</td><td>None at any volume we will see</td></tr>
       <tr><td>Cloud Tasks</td><td>Queue dispatches up to 500/s</td><td>500 webhooks/s per queue; shard queues per customer tier if ever needed</td></tr>
       <tr><td>Firebase Hosting</td><td>Global CDN</td><td>None</td></tr>
@@ -1117,22 +1114,22 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     <p class="callout">No GKE, no Kubernetes, no Podman, at any stage of this plan. Containers exist only as a packaging format: Cloud Build builds the two images, Artifact Registry stores them, Cloud Run runs them. Cloud Run is Google's managed serverless container platform; it already provides what teams run Kubernetes to get (autoscaling, rolling deploys, traffic splitting, health probes, per-revision rollback) with zero cluster to patch, upgrade, or capacity-plan, and it scales to zero, which a GKE node pool never does. The escape hatch, if it is ever needed, is GKE Autopilot with the exact same images, no rebuild. The only realistic triggers: a sustained dedicated GPU fleet where per-second Cloud Run GPU pricing loses to committed nodes (roughly beyond 1M verifications/mo, and only if the GPU path is on), or exotic networking/stateful serving needs this product does not have. Until a trigger is measured, Kubernetes would add an ops surface and a monthly floor cost while removing scale-to-zero: strictly worse.</p>
 
     <h3>Spikes and cold starts</h3>
-    <p class="sub">A burst (a customer batch-onboarding users) scales the API in seconds; the face service adds instances in ~5-10 s each (model load is in the startup probe, so no request ever lands on a cold model). Document AI quota is the only spike ceiling that needs a support ticket rather than a config change, so raise it ahead of announced batches. Failure isolation: if Document AI errors, sessions queue in <code>extraction_failed</code> for retry (runbook); if the face service degrades, sessions hold at <code>face_pending</code>; nothing loses data because every step is idempotent against GCS objects + Firestore state.</p>
+    <p class="sub">A burst (a customer batch-onboarding users) scales the API in seconds; the face service adds instances in ~5-10 s each (model load is in the startup probe, so no request ever lands on a cold model). Document AI quota is the only spike ceiling that needs a support ticket rather than a config change, so raise it ahead of announced batches. Failure isolation: if Document AI errors, sessions queue in <code>extraction_failed</code> for retry (runbook); if the face service degrades, sessions hold at <code>face_pending</code>; nothing loses data because every step is idempotent against GCS objects + SQL state.</p>
   </section>
 
   <section id="security">
     <h2>Security model</h2>
     <div class="grid2">
       <dl class="kv">
-        <dt>API keys</dt><dd>Hashed + peppered in Firestore, prefix lookup, per-key rate limits (carried over from the KYaaS build).</dd>
+        <dt>API keys</dt><dd>Hashed + peppered in the primary store, prefix lookup, per-key rate limits (carried over from the KYaaS build).</dd>
         <dt>Buckets</dt><dd>No public access, uniform IAM, V4 signed URLs with minutes-scale TTL and pinned content type.</dd>
         <dt>Webhooks</dt><dd>HMAC-SHA256 signature header, per-customer secret from Secret Manager, replay-window timestamp.</dd>
         <dt>Service accounts</dt><dd>One per Cloud Run service, least privilege as listed in the Run config table. Face service gets storage only.</dd>
       </dl>
       <dl class="kv">
         <dt>Internal calls</dt><dd>api to face and Scheduler to api use OIDC ID tokens; face service allows no unauthenticated ingress.</dd>
-        <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for reviewer vs admin; Firestore rules deny all client writes.</dd>
-        <dt>PII residency</dt><dd>Pin Run, GCS, and Firestore to one region. Document AI is us/eu only, so ID images transit the chosen multiregion; disclose in the DPA.</dd>
+        <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for reviewer vs admin; clients never talk to the database at all.</dd>
+        <dt>PII residency</dt><dd>Pin Run, GCS, and Cloud SQL to one region. Document AI is us/eu only, so ID images transit the chosen multiregion; disclose in the DPA.</dd>
         <dt>Retention</dt><dd>Raw uploads 30d lifecycle delete; evidence per customer policy; audit events append-only.</dd>
         <dt>Abuse ceilings</dt><dd>Signed PUTs pin content-type and an 8 MB cap; per-stage attempt caps bound any one session's OCR spend under $1; per-customer monthly usage caps (plan setting) alert and then block, so a leaked key cannot run up unbounded Document AI cost.</dd>
         <dt>SSRF</dt><dd>Customer-supplied URLs (webhook, redirect) validated at config time and delivery time: https only, public IPs only, metadata addresses blocked, redirects never followed; redirect domains come from a pre-registered allowlist.</dd>
@@ -1158,7 +1155,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Directory listing · default admin routes</td><td>No public buckets (uniform IAM), no server filesystem. FastAPI's default <code>/docs</code>, <code>/redoc</code>, <code>/openapi.json</code> are disabled in prod images. Retiring Dokploy removes the standing admin panel</td><td>build · ph 1</td></tr>
       <tr><td>Security event log</td><td>Structured events for: failed logins, API-key auth failures, key creation/revocation, webhook config changes, threshold changes, signed-URL issuance, erasures. Alert on anomalous rates</td><td>build · ph 6</td></tr>
       <tr><td>Secure cookie flags</td><td>The design is cookieless; if any cookie ever appears it ships <code>Secure; HttpOnly; SameSite=Lax</code> or it does not ship</td><td>design</td></tr>
-      <tr><td>Database permissions</td><td>Per-service least-privilege SAs; Firestore rules deny all client writes and scope dashboard listener reads to the authenticated tenant's own documents</td><td>covered</td></tr>
+      <tr><td>Database permissions</td><td>Per-service least-privilege SAs; the database accepts IAM-connector connections only (no client access path exists), and every /d read is tenant-scoped server-side</td><td>covered</td></tr>
       <tr><td>Payment webhooks · server-side prices</td><td>No payment processing in v1. When billing lands: verify the processor's webhook signatures and treat all pricing as server-side config — noted here so the future integration inherits the rule</td><td>n/a v1</td></tr>
     </table>
     </div>
@@ -1173,7 +1170,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>IP and device risk signals</td><td>Datacenter/VPN exit, IP country vs document country, impossible-travel across a customer's sessions. Signals attach to the session as review-weighting, never auto-decline</td><td>roadmap</td></tr>
       <tr><td>Session token strength</td><td>Hosted-link tokens are ≥128-bit random, single-completion, expiring; token in URL is accepted (industry norm) because completion requires the live face match anyway</td><td>design</td></tr>
       <tr><td>Reviewer insider risk</td><td>The review queue is a PII firehose by necessity: every evidence view is audit-logged with reviewer identity, roles separate reviewer from admin, no bulk image export exists in the UI or API, and erasure tombstones survive reviewer accounts</td><td>build · ph 4</td></tr>
-      <tr><td>Disaster recovery</td><td>Firestore point-in-time recovery enabled; evidence bucket soft-delete window ≥ 7 days so a bad deploy or bad actor cannot irreversibly destroy audit evidence inside its retention period</td><td>build · ph 0 (Terraform)</td></tr>
+      <tr><td>Disaster recovery</td><td>Cloud SQL automated backups + point-in-time recovery enabled; evidence bucket soft-delete window ≥ 7 days so a bad deploy or bad actor cannot irreversibly destroy audit evidence inside its retention period</td><td>build · ph 0 (Terraform)</td></tr>
     </table>
     </div>
 
@@ -1212,7 +1209,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     <table>
       <tr><th>Decision</th><th>Options</th><th>Default</th></tr>
       <tr><td>Region</td><td>Compute near users (e.g. <code>asia-southeast1</code> for BD-heavy traffic) vs co-located with Document AI (<code>us</code>/<code>eu</code> only)</td><td>Compute in <code>asia-southeast1</code>, Document AI on the <code>eu</code> endpoint; revisit if extract latency hurts</td></tr>
-      <tr><td>Database</td><td>Firestore (true scale-to-zero, listeners) vs Cloud SQL Postgres (SQL, but always-on cost) vs keep Supabase</td><td>Firestore; the data is document-shaped and the dashboard gains live updates</td></tr>
+      <tr><td>Database</td><td>Document store (scale-to-zero, listeners) vs Cloud SQL Postgres (SQL, always-on cost) vs keep Supabase</td><td>Document store first for the MVP; superseded by G0 — the compliance workload proved relational and Cloud SQL is now the primary store</td></tr>
       <tr><td>Face GPU</td><td>CPU-only vs serverless L4</td><td>CPU; add GPU only if journey-latency alert proves it</td></tr>
       <tr><td>Face-model licensing</td><td>InsightFace commercial license vs vendor SDK (Innovatrics/Regula class) vs cleanly-licensed weights</td><td>InsightFace commercial license, negotiated during phases 3-4 so the phase 5 gate never blocks on paperwork</td></tr>
       <tr><td>Gemini tier weighting</td><td>Decided: Gemini Flash is tier 2 of the extraction ladder. Open: whether tier 3 (identity processors) earns its keep, and whether Gemini ever takes tier 1 from Document OCR</td><td>Keep all three tiers through phase 3 shadow parity; drop or promote by measured tier rates and field accuracy, not by guess</td></tr>

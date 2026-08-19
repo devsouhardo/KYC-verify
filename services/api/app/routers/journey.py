@@ -133,8 +133,8 @@ def upload_url(body: UploadUrlBody):
     if body.doc_type:
         store().update_session(doc["id"], lambda d: {**d, "doc_type": body.doc_type})
     if body.corners:
-        # Firestore rejects nested arrays: store the quad flat [x0,y0,x1,y1,...],
-        # re-paired in extract() before it reaches the face service.
+        # The quad is stored flat [x0,y0,x1,y1,...] (a Firestore-era shape kept
+        # for compatibility), re-paired in extract() before the face service.
         flat = [c for point in body.corners for c in point]
         store().update_session(doc["id"], lambda d: {**d, "corners": {**d.get("corners", {}), body.kind: flat}})
     from app.storage import emulated

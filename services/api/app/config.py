@@ -1,5 +1,5 @@
 """Environment-driven settings. Wiring lives in env vars set by Terraform,
-behavioral thresholds live in Firestore level config, secrets in Secret Manager
+behavioral thresholds live in level config (primary store), secrets in Secret Manager
 (mounted as env). VERITAS_LOCAL=1 swaps every cloud dependency for in-memory
 fakes so the service and its tests run hermetically."""
 
@@ -23,7 +23,7 @@ class Settings(BaseModel):
     face_service_url: str = os.getenv("FACE_SERVICE_URL", "")
     webhook_queue: str = os.getenv("WEBHOOK_QUEUE", "")  # full Cloud Tasks queue path
 
-    sql_dsn: str = os.getenv("VERITAS_SQL_DSN", "")  # set -> SQLStore replaces Firestore/memory
+    sql_dsn: str = os.getenv("VERITAS_SQL_DSN", "")  # set -> SQLStore replaces the in-memory store
     # Cloud flip (G0.8): connector pieces, Terraform-set when var.sql_store=true.
     sql_instance: str = os.getenv("VERITAS_SQL_INSTANCE", "")  # project:region:instance
     sql_db: str = os.getenv("VERITAS_SQL_DB", "veritas")

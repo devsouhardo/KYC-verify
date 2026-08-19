@@ -40,10 +40,10 @@ reality diverges.
   with Postgres + GCS emulator + real face container — same code, no model swaps).
 - Verify before ship: follow `.claude/skills/verify/SKILL.md` (tests → dev-local
   → `e2e/run.sh` → screenshot proof in PR).
-- State in Firestore, files in GCS, queues in Cloud Tasks — nothing assumes
+- State in Cloud SQL Postgres, files in GCS, queues in Cloud Tasks — nothing assumes
   local disk or a long-lived process; every step idempotent.
 - Session status changes only via `state.transition` (CAS). Extraction escalates
   only through the gate ladder. Applicants never see scores or system vocabulary.
 - Secrets only in Secret Manager; wiring in Terraform-set env; thresholds in
-  Firestore level config. Nothing configurable baked into images.
+  level config (primary store). Nothing configurable baked into images.
 - Cloud Run only — no Kubernetes, no VMs (spec: scalability).

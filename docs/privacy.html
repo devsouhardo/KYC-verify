@@ -61,12 +61,12 @@
       <tr><th>Data</th><th>Category</th><th>Where</th><th>Why</th><th>Retention</th></tr>
       <tr><td>Raw doc captures, selfie frames</td><td>Biometric-adjacent PII</td><td><code>veritas-uploads</code> (GCS)</td><td>Pipeline input only</td><td>30-day lifecycle delete, non-negotiable</td></tr>
       <tr><td>Portrait crop, best selfie frame</td><td>Biometric PII</td><td><code>veritas-evidence</code> (GCS)</td><td>Audit evidence for the decision</td><td>Per-customer policy: 90 d default, configurable 30 d-2 y</td></tr>
-      <tr><td>Face embeddings (A and B)</td><td>Biometric template</td><td>Session doc, Firestore</td><td>Match computation; cached for retries</td><td>Deleted at session terminal state + 24 h; never reused across sessions</td></tr>
-      <tr><td>Extracted fields (name, DOB, ID number)</td><td>PII</td><td>Firestore session + result</td><td>The verification outcome itself</td><td>Follows evidence retention</td></tr>
+      <tr><td>Face embeddings (A and B)</td><td>Biometric template</td><td>Session row, Cloud SQL</td><td>Match computation; cached for retries</td><td>Deleted at session terminal state + 24 h; never reused across sessions</td></tr>
+      <tr><td>Extracted fields (name, DOB, ID number)</td><td>PII</td><td>Cloud SQL session + result</td><td>The verification outcome itself</td><td>Follows evidence retention</td></tr>
       <tr><td>OCR raw JSON</td><td>PII</td><td><code>veritas-evidence</code></td><td>Extraction audit + parity measurement</td><td>Follows evidence retention</td></tr>
-      <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Firestore</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
+      <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Cloud SQL</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
       <tr><td>Consent record (timestamp, text version, IP)</td><td>Compliance</td><td>Session events, append-only</td><td>Proof of lawful basis</td><td>Account lifetime</td></tr>
-      <tr><td>Usage counters</td><td>Non-PII</td><td>Firestore <code>usage/</code></td><td>Billing, COGS</td><td>Indefinite</td></tr>
+      <tr><td>Usage counters</td><td>Non-PII</td><td>Cloud SQL <code>usage</code> counters</td><td>Billing, COGS</td><td>Indefinite</td></tr>
     </table>
     </div>
     <p class="callout">Minimization stance: webhooks carry no PII (see <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>), evidence is served by short-TTL signed URL instead of being copied to customers, embeddings die with the session, and nothing about an applicant is ever used across sessions or customers.</p>
@@ -96,7 +96,7 @@
     <div class="scroll">
     <table>
       <tr><th>Sub-processor</th><th>What it sees</th><th>Where</th></tr>
-      <tr><td>Google Cloud Run / Storage / Firestore</td><td>All session data at rest and in compute</td><td>Pinned to one region (region decision in the spec); encrypted at rest and in transit by default</td></tr>
+      <tr><td>Google Cloud Run / Storage / Cloud SQL</td><td>All session data at rest and in compute</td><td>Pinned to one region (region decision in the spec); encrypted at rest and in transit by default</td></tr>
       <tr><td>Google Document AI</td><td>Document images during extraction (tiers 1 and 3)</td><td><code>us</code> or <code>eu</code> multiregion only — the one component that cannot be region-pinned with the rest; disclosed explicitly in the DPA</td></tr>
       <tr><td>Google Vertex AI (Gemini)</td><td>Document images during tier 2 extraction</td><td>Regional endpoint; prompt/response logging disabled; not used for Google model training per Vertex data-governance terms</td></tr>
       <tr><td>Identity Platform</td><td>Dashboard user accounts only, never applicant data</td><td>Global</td></tr>
@@ -111,7 +111,7 @@
     <table>
       <tr><th>Phase</th><th>Item</th></tr>
       <tr><td>1-2</td><td>Bucket lifecycle rules (30 d uploads) in Terraform from day one; embeddings carry a TTL field from the first schema</td></tr>
-      <tr><td>4</td><td>Consent record in the session event schema; tombstone shape in Firestore; <code>DELETE /v1/sessions/{id}/data</code> endpoint + <code>verification.data_deleted</code> event</td></tr>
+      <tr><td>4</td><td>Consent record in the session event schema; tombstone shape in the session store; <code>DELETE /v1/sessions/{id}/data</code> endpoint + <code>verification.data_deleted</code> event</td></tr>
       <tr><td>5</td><td>Retention sweep in Scheduler; DPA text (retention options, sub-processors, fine-tune opt-in clause) to legal review before cutover</td></tr>
       <tr><td>6</td><td>Erasure drill in the game day: delete a session, verify objects gone, tombstone present, webhook fired</td></tr>
     </table>

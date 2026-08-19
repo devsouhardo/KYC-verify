@@ -12,6 +12,8 @@ every write is compare-then-upsert, so a re-run reports 0 new writes.
       python scripts/migrate-firestore-pg.py [--dry-run] [--spot-checks 20]
 
 Prints a human log plus a machine-readable JSON report on the last line.
+Historical note: google-cloud-firestore left requirements.txt with G0.10 —
+install it ad hoc if this ever needs a re-run.
 rateLimits is deliberately skipped: 10-second rate windows are dead by the
 time any cutover completes, and SQLStore's rate counters self-populate.
 """

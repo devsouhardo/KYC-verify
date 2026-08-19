@@ -127,7 +127,7 @@
       <tr><td>8</td><td>S7 burst</td><td>~8 frames over 2 s at reduced resolution (~60 KB each). Each frame compresses and PUTs <b>as it is captured</b> — streaming parallel uploads, not a batch at the end — so the last byte lands ~0.5 s after the ring closes.</td><td>No</td><td>2 s capture, uploads overlap</td></tr>
       <tr><td>9</td><td>Burst ends</td><td>Client calls <code>POST /j/face</code>. First call mints a randomized head-turn challenge; the client records a guided burst and calls again. Server: PAD-scores all frames (~100 ms each), verifies the turn against the head-yaw trajectory (wrong/missing turn → corrective guidance + fresh prompt, attempt-capped to review), embeds and takes max cosine vs cached embed A. Session → <code>deciding</code>.</td><td>Yes — this is S8</td><td>2-4 s</td></tr>
       <tr><td>10</td><td>Active challenge (only borderline)</td><td>One randomized prompt, fresh mini-burst (~4 frames), same streaming upload, rescored once. Adds one loop, bounded.</td><td>Yes, visible</td><td>+4-6 s</td></tr>
-      <tr><td>11</td><td>Decision</td><td>Decision engine in <code>veritas-api</code>: thresholds per level + checks (expiry, age, cross-zone, edits) → band. Firestore write flips the session; the applicant's state subscription and the dashboard listener both fire from the same write.</td><td>Yes, inside S8</td><td>&lt; 0.5 s</td></tr>
+      <tr><td>11</td><td>Decision</td><td>Decision engine in <code>veritas-api</code>: thresholds per level + checks (expiry, age, cross-zone, edits) → band. The SQL status transition flips the session; the applicant's poll and the dashboard's poll both read the same committed row.</td><td>Yes, inside S8</td><td>&lt; 0.5 s</td></tr>
       <tr><td>12</td><td>Webhook + evidence</td><td>Cloud Task enqueued for the customer webhook; evidence JSON written to the bucket. Fully async — S9 never waits on either.</td><td>No</td><td>—</td></tr>
     </table>
     </div>
@@ -147,7 +147,7 @@
       <tr><td>6-7</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT doc-back.jpg</code></td><td>S4 capture, parallel with 5 still in flight</td><td>~350 KB</td></tr>
       <tr><td>8</td><td>Browser → API</td><td><code>POST /j/extract</code></td><td>Both PUTs confirmed; server runs rectify + ladder</td><td>&lt; 1 KB</td></tr>
       <tr><td>9</td><td>API → Document AI</td><td><code>process_document</code> ×1-2 pages</td><td>Inside 8 (tier 1; tiers 2-3 conditional)</td><td>server-side</td></tr>
-      <tr><td>10</td><td>Browser → API</td><td><code>GET /j/session</code> polling</td><td>Journey status source (applicants are unauthenticated, so Firestore listeners are dashboard-only); drives the S5 skeleton and status flips</td><td>&lt; 2 KB/poll</td></tr>
+      <tr><td>10</td><td>Browser → API</td><td><code>GET /j/session</code> polling</td><td>Journey status source (applicants are unauthenticated; the dashboard likewise polls /d); drives the S5 skeleton and status flips</td><td>&lt; 2 KB/poll</td></tr>
       <tr><td>11</td><td>Browser → API</td><td><code>POST /j/portrait</code></td><td>Extraction result rendered (S5); fires the embed-A prefetch</td><td>&lt; 1 KB</td></tr>
       <tr><td>12</td><td>API → face service</td><td>portrait crop + embed (OIDC, internal)</td><td>Inside 11, hidden under confirm dwell</td><td>server-side</td></tr>
       <tr><td>13</td><td>Browser → API</td><td><code>POST /j/confirm</code></td><td>Applicant confirms (possibly edited) fields</td><td>&lt; 2 KB</td></tr>
@@ -188,7 +188,7 @@
       <tr><td>Portrait prefetch</td><td>Failure surfaces on S5 as doc recapture (step 6 above). Cache miss at S7 (instance died) → recompute inline; costs ~2 s inside S8, correctness unchanged.</td></tr>
       <tr><td>Frame uploads</td><td>Missing frames at burst end → whatever arrived is scored if ≥ 3 frames; fewer → one silent re-burst, then the borderline path.</td></tr>
       <tr><td>Face service down</td><td>Session holds at <code>face_pending</code>; S8 degrades to the review treatment (S9b) rather than an error; applicant is never stranded.</td></tr>
-      <tr><td>Decision write</td><td>Firestore write is the commit point; everything before it is idempotently re-runnable from GCS objects + session state. A crashed instance re-runs the step, never double-decides (transaction on status).</td></tr>
+      <tr><td>Decision write</td><td>The SQL status transition is the commit point; everything before it is idempotently re-runnable from GCS objects + session state. A crashed instance re-runs the step, never double-decides (row-locked transaction on status).</td></tr>
     </table>
     </div>
   </section>

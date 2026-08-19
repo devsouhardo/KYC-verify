@@ -1,6 +1,6 @@
 """Dashboard endpoints (/d/*), Identity Platform ID-token authed. The GUI
-reads everything through these endpoints (G0.9: the list polls, no Firestore
-listeners) — lists, detail, evidence URLs, reviewer decisions, insights."""
+reads everything through these endpoints (the list polls) — lists, detail,
+evidence URLs, reviewer decisions, insights."""
 
 import time
 
@@ -75,7 +75,7 @@ def get_settings(authorization: str = Header(default=""), x_dev_customer: str = 
 @router.patch("/settings")
 def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     """Tenant self-service (admin): the redirect_url allowlist, evidence
-    retention, and the monthly spend cap — previously Firestore-console-only."""
+    retention, and the monthly spend cap — previously console-only."""
     import re
 
     user = _dashboard_auth(authorization, x_dev_customer)
@@ -177,8 +177,7 @@ def d_get_webhook(authorization: str = Header(default=""), x_dev_customer: str =
 
 @router.get("/sessions")
 def list_sessions(status: str | None = None, limit: int = 50, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
-    """List for the ops GUI, which polls it for near-live updates (G0.9
-    replaced the planned Firestore listeners with this endpoint)."""
+    """List for the ops GUI, which polls it for near-live updates."""
     user = _dashboard_auth(authorization, x_dev_customer)
     rows = store().list_sessions(user["customer_id"], status, min(limit, 100))
     return {"data": [{k: s.get(k) for k in ("id", "status", "reference", "level", "created_at", "decision")} for s in rows]}
@@ -217,7 +216,7 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
 
 
 def _session_events(session_id: str) -> list[dict]:
-    """Event log with epochs (Firestore hands back datetimes, memory floats)."""
+    """Event log with epochs (SQL hands back datetimes, memory floats)."""
     def epoch(v):
         return v.timestamp() if hasattr(v, "timestamp") else v
     return [{**e, "at": epoch(e.get("at"))} for e in store().events(session_id)]

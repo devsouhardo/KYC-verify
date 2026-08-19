@@ -2,9 +2,10 @@
 replay, per-key rate limits with RateLimit-* headers, and a 1 MB JSON body cap.
 
 Rate limiting is two gates: a per-instance token bucket (free, absorbs bursts)
-plus, in the cloud, a shared Firestore fixed-window counter so the documented
-10 req/s sustained ceiling holds across all Cloud Run instances. The shared
-gate fails open — a Firestore blip must not take the API down with it."""
+plus, in the cloud, a shared fixed-window counter in the primary store so
+the documented 10 req/s sustained ceiling holds across all Cloud Run
+instances. The shared gate fails open — a store blip must not take the API
+down with it."""
 
 import hashlib
 import json
@@ -51,7 +52,7 @@ def _take(key: str) -> tuple[bool, int, int]:
 
 
 def _take_shared(key: str, local_remaining: int) -> tuple[bool, int, int]:
-    """Cross-instance sustained gate: fixed 10 s windows in Firestore."""
+    """Cross-instance sustained gate: fixed 10 s windows in the shared store."""
     window = int(time.time()) // RATE_WINDOW_S
     cap = int(RATE_SUSTAINED * RATE_WINDOW_S)
     try:

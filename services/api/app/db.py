@@ -1,8 +1,8 @@
-"""Store: Firestore in the cloud, in-memory locally, Cloud SQL Postgres when
-VERITAS_SQL_DSN is set (G0 migration). Collections mirror the spec's data
-model: customers, apiKeys (by prefix), levels, sessions, sessions/{id}/events,
-usage. Only the operations the app needs — this is an adapter, not an ORM.
-Callers always see the Firestore doc shape; SQLStore maps at the boundary."""
+"""Store: Cloud SQL Postgres in the cloud (IAM connector or DSN), in-memory
+locally. Collections mirror the spec's data model: customers, apiKeys (by
+prefix), levels, sessions, sessions/{id}/events, usage. Only the operations
+the app needs — this is an adapter, not an ORM. Callers see the historical
+document shape; SQLStore maps docs to relational rows at the boundary."""
 
 import json
 import threading
@@ -117,100 +117,6 @@ class MemoryStore:
             doc = self._data.setdefault("rateLimits", {}).setdefault(f"{key}_{window}", {"n": 0})
             doc["n"] += n
             return doc["n"]
-
-
-class FirestoreStore:
-    def __init__(self) -> None:
-        from google.cloud import firestore  # lazy: hermetic tests never import this
-
-        self._db = firestore.Client(project=settings().project or None)
-        self._fs = firestore
-
-    def get(self, collection: str, doc_id: str) -> dict | None:
-        snap = self._db.collection(collection).document(doc_id).get()
-        return snap.to_dict() if snap.exists else None
-
-    def put(self, collection: str, doc_id: str, doc: dict) -> None:
-        self._db.collection(collection).document(doc_id).set(doc)
-
-    def update_session(self, session_id: str, fn: Callable[[dict], dict]) -> dict:
-        ref = self._db.collection("sessions").document(session_id)
-
-        @self._fs.transactional
-        def txn(transaction):
-            snap = ref.get(transaction=transaction)
-            updated = fn(snap.to_dict())
-            transaction.set(ref, updated)
-            return updated
-
-        return txn(self._db.transaction())
-
-    def append_event(self, session_id: str, event: dict) -> None:
-        self._db.collection("sessions").document(session_id).collection("events").add(
-            {"at": self._fs.SERVER_TIMESTAMP, **event}
-        )
-
-    def events(self, session_id: str) -> list[dict]:
-        q = self._db.collection("sessions").document(session_id).collection("events").order_by("at")
-        return [d.to_dict() for d in q.stream()]
-
-    def list_sessions(
-        self, customer_id: str, status: str | None, limit: int,
-        *, live: bool | None = None, before_created: str | None = None,
-    ) -> list[dict]:
-        q = self._db.collection("sessions").where("customer_id", "==", customer_id)
-        if status:
-            q = q.where("status", "==", status)
-        if live is not None:
-            q = q.where("live", "==", live)
-        if before_created:
-            q = q.where("created_at", "<", before_created)
-        q = q.order_by("created_at", direction=self._fs.Query.DESCENDING).limit(limit)
-        return [d.to_dict() for d in q.stream()]
-
-    def list_events(self, customer_id: str, live: bool, limit: int, before_created: str | None = None) -> list[dict]:
-        q = self._db.collection("events").where("customer_id", "==", customer_id).where("live", "==", live)
-        if before_created:
-            q = q.where("created_at", "<", before_created)
-        q = q.order_by("created_at", direction=self._fs.Query.DESCENDING).limit(limit)
-        return [d.to_dict() for d in q.stream()]
-
-    def list_by_customer(self, collection: str, customer_id: str) -> list[dict]:
-        q = self._db.collection(collection).where("customer_id", "==", customer_id)
-        return [d.to_dict() for d in q.stream()]
-
-    def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None:
-        key = f"{customer_id}_{time.strftime('%Y%m')}"
-        self._db.collection("usage").document(key).set(
-            {field: self._fs.Increment(n)}, merge=True
-        )
-
-    def sweep_sessions(
-        self, *, before_epoch: float, statuses: list[str] | None = None,
-        live: bool | None = None, unerased: bool = False, limit: int = 500,
-    ) -> list[dict]:
-        # Cron sweeps (firestore.indexes.json carries the composites). The
-        # `erased == False` filter needs the field present: sessions are
-        # created with it since the sweep landed; older docs are skipped.
-        q = self._db.collection("sessions").where("expires_at_epoch", "<", before_epoch)
-        if statuses is not None:
-            q = q.where("status", "in", statuses)
-        if live is not None:
-            q = q.where("live", "==", live)
-        if unerased:
-            q = q.where("erased", "==", False)
-        return [d.to_dict() for d in q.limit(limit).stream()]
-
-    def rate_count(self, key: str, window: int, n: int = 1) -> int:
-        """Shared fixed-window counter (rate limiting across instances).
-        Blind increment + read = 2 small in-region RPCs; expireAt is reaped by
-        the Firestore TTL policy (infra/terraform)."""
-        from datetime import datetime, timedelta, timezone
-
-        ref = self._db.collection("rateLimits").document(f"{key}_{window}")
-        ref.set({"n": self._fs.Increment(n), "expireAt": datetime.now(timezone.utc) + timedelta(hours=1)}, merge=True)
-        snap = ref.get()
-        return (snap.to_dict() or {}).get("n", n)
 
 
 # ---------- SQLStore doc <-> row mapping ----------
@@ -664,6 +570,9 @@ def store() -> Store:
         elif settings().local:
             _store = MemoryStore()
         else:
-            _store = FirestoreStore()
+            raise RuntimeError(
+                "no store configured: set VERITAS_SQL_INSTANCE (cloud), "
+                "VERITAS_SQL_DSN, or VERITAS_LOCAL=1 (G0.10 removed Firestore)"
+            )
         print(f"veritas store backend: {type(_store).__name__}", flush=True)
     return _store

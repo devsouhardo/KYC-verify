@@ -18,7 +18,7 @@ provider "google" {
 # ---------- APIs ----------
 resource "google_project_service" "apis" {
   for_each = toset([
-    "run.googleapis.com", "documentai.googleapis.com", "firestore.googleapis.com",
+    "run.googleapis.com", "documentai.googleapis.com",
     "storage.googleapis.com", "cloudtasks.googleapis.com", "cloudscheduler.googleapis.com",
     "secretmanager.googleapis.com", "cloudbuild.googleapis.com",
     "artifactregistry.googleapis.com", "identitytoolkit.googleapis.com",
@@ -46,7 +46,6 @@ resource "google_service_account" "scheduler" {
 
 resource "google_project_iam_member" "api_roles" {
   for_each = toset([
-    "roles/datastore.user",
     "roles/documentai.apiUser",
     "roles/cloudtasks.enqueuer",
     "roles/secretmanager.secretAccessor",
@@ -98,20 +97,17 @@ resource "google_storage_bucket_iam_member" "bucket_access" {
   member = "serviceAccount:${each.value.sa}"
 }
 
-# ---------- Firestore ----------
+# ---------- Firestore (decommissioned, G0.10) ----------
+# The database is ABANDONED, not destroyed: terraform stops managing it but
+# the data survives as the manual rollback of last resort. Physical deletion
+# is a deliberate console/gcloud action once the team is done with it; this
+# block goes away entirely in the commit after this policy has applied.
 resource "google_firestore_database" "db" {
   name                              = "(default)"
   location_id                       = var.region
   type                              = "FIRESTORE_NATIVE"
   point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
-}
-
-# Rate-limit window counters expire themselves (app.db rate_count writes expireAt).
-resource "google_firestore_field" "rate_limit_ttl" {
-  database   = google_firestore_database.db.name
-  collection = "rateLimits"
-  field      = "expireAt"
-  ttl_config {}
+  deletion_policy                   = "ABANDON"
 }
 
 # ---------- Cloud SQL (G0: PostgreSQL replaces Firestore) ----------
