@@ -125,6 +125,7 @@ resource "google_sql_database_instance" "pg" {
   database_version    = "POSTGRES_16"
   region              = var.region
   deletion_protection = true
+  depends_on          = [google_project_service.apis] # sqladmin.googleapis.com must be enabled first — no implicit ref, so this apply raced it
 
   settings {
     edition               = "ENTERPRISE"
