@@ -31,6 +31,23 @@ def dummy_classify(image_path):
     return classes[checksum % len(classes)]
 
 
+def real_classify(image_path):
+    """Classify with the shipping `app.classify` implementation (G1.2).
+
+    Imported lazily and by path so the face service's eval harness does not
+    take a build-time dependency on the API service.
+    """
+
+    import sys
+
+    api_dir = str(REPO_ROOT / "services" / "api")
+    if api_dir not in sys.path:
+        sys.path.insert(0, api_dir)
+    from app.classify import classify
+
+    return classify(Path(image_path).read_bytes())
+
+
 def _repo_path(path_value, repo_root=REPO_ROOT):
     """Resolve a CLI path relative to the repository root when needed."""
 
@@ -83,7 +100,12 @@ def run_evaluation(entries, fixtures_dir, classify):
     correct_count = 0
     for entry in entries:
         image_path = _image_path(fixtures_dir, entry["file"])
-        predicted = classify(image_path)
+        prediction = classify(image_path)
+        if isinstance(prediction, dict):
+            predicted = prediction.get("doc_type")
+            predicted_side = prediction.get("side")
+        else:
+            predicted, predicted_side = prediction, None
         if not isinstance(predicted, str) or not predicted:
             raise ValueError("classifier must return a non-empty document-type string")
         actual = entry["doc_type"]
@@ -94,6 +116,8 @@ def run_evaluation(entries, fixtures_dir, classify):
             "true": actual,
             "predicted": predicted,
             "correct": correct,
+            "true_side": entry.get("side"),
+            "predicted_side": predicted_side,
         })
     return results, correct_count
 
@@ -109,8 +133,17 @@ def _print_report(results, correct_count):
     for result in results:
         matrix[result["true"]][result["predicted"]] += 1
 
+    sided = [r for r in results
+             if r.get("true_side") and r.get("predicted_side")]
+    side_correct = sum(r["predicted_side"] == r["true_side"] for r in sided)
+
     print("Evaluated %d samples" % total)
-    print("Accuracy: %.2f%% (%d/%d)" % (accuracy, correct_count, total))
+    print("Doc-type accuracy: %.2f%% (%d/%d)" % (accuracy, correct_count, total))
+    if sided:
+        print("Side accuracy: %.2f%% (%d/%d)"
+              % (side_correct / len(sided) * 100, side_correct, len(sided)))
+    else:
+        print("Side accuracy: n/a (classifier predicts no side)")
     print()
     print("Confusion matrix (rows=true doc_type, cols=predicted doc_type):")
     if not labels:
@@ -148,17 +181,26 @@ def main(argv=None):
         action="store_true",
         help="use the built-in deterministic dummy classifier",
     )
+    parser.add_argument(
+        "--classifier",
+        choices=("dummy", "real"),
+        help="dummy = built-in stub; real = services/api app.classify (G1.2)",
+    )
     args = parser.parse_args(argv)
 
-    if not args.dummy:
-        parser.error("a classifier is not configured; pass --dummy")
+    if args.classifier == "real":
+        classify = real_classify
+    elif args.dummy or args.classifier == "dummy":
+        classify = dummy_classify
+    else:
+        parser.error("a classifier is not configured; pass --dummy or --classifier=real")
 
     manifest_path = _repo_path(args.manifest)
     fixtures_dir = _repo_path(args.fixtures_dir)
     with manifest_path.open(encoding="utf-8") as manifest_file:
         entries = _manifest_entries(json.load(manifest_file))
 
-    results, correct_count = run_evaluation(entries, fixtures_dir, dummy_classify)
+    results, correct_count = run_evaluation(entries, fixtures_dir, classify)
     _print_report(results, correct_count)
     return 0
 
