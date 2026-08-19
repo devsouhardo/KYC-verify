@@ -236,6 +236,25 @@ def extract(body: TokenBody):
         # content-type header, but only the bytes themselves prove JPEG.
         if any(not img.startswith(b"\xff\xd8\xff") for img in images):
             raise ExtractionFailed("not a JPEG")
+        # Auto-skip the document picker's job (G1.4): a level offering more than
+        # one doc type made the applicant guess up front. When the classifier is
+        # confident about the captured front, correct doc_type here instead of
+        # bouncing the applicant back to a picker — the manual choice from
+        # DocumentSelect still wins whenever confidence falls short.
+        offered = level.get("documents", [])
+        if doc.get("live", True) and images and len(offered) > 1:
+            from app.classify import classify
+
+            # Fail open like _doc_quality: this correction is a nicety, so a
+            # Gemini hiccup must never 500 the mandatory extract path — the
+            # zero-confidence fallback just keeps the applicant's own choice.
+            try:
+                guess = classify(images[0])
+            except Exception:
+                guess = {"doc_type": "unknown", "confidence": 0.0}
+            conf_min = thresholds.get("classify_min", 0.85)
+            if guess["confidence"] >= conf_min and guess["doc_type"] in offered and guess["doc_type"] != doc.get("doc_type"):
+                doc = store().update_session(doc["id"], lambda d: {**d, "doc_type": guess["doc_type"]})
         from app.extraction import StubExtractor
 
         chosen = extractor() if doc.get("live", True) else StubExtractor()

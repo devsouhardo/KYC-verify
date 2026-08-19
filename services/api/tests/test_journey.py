@@ -107,6 +107,84 @@ def test_cas_blocks_double_completion(key):
     assert client.post("/j/face", json={"token": token}).status_code == 409
 
 
+def test_confident_classification_corrects_doc_type(key, monkeypatch):
+    """G1.4: a multi-doc level shouldn't need a WrongDocument round-trip when
+    the classifier is confident — extract silently corrects doc_type."""
+    store().put("levels", "lv_multi", {
+        "id": "lv_multi", "customer_id": "cus_test",
+        "documents": ["bd_nid_smart", "passport"], "steps": ["document", "face"],
+        "thresholds": {}, "auto_approve": True,
+    })
+    r = client.post("/v1/sessions", json={"level": "lv_multi", "reference": "multi-1"}, headers=auth(key))
+    sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    store().update_session(sid, lambda d: {**d, "live": True})
+    client.post("/j/consent", json={"token": token})
+    up = client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"}).json()
+    client.put(up["url"], content=b"\xff\xd8\xff\xe0fakejpegbody")
+
+    from app import classify as classify_mod
+
+    monkeypatch.setattr(
+        classify_mod, "classify",
+        lambda image: {"doc_type": "passport", "country": "generic", "side": "front", "orientation": "upright", "confidence": 0.95},
+    )
+    r = client.post("/j/extract", json={"token": token})
+    assert r.json()["status"] == "face_pending"
+    assert store().get("sessions", sid)["doc_type"] == "passport"
+
+
+def test_low_confidence_classification_keeps_the_manual_choice(key, monkeypatch):
+    """The manual picker's choice stays authoritative until the classifier
+    clears the confidence bar."""
+    store().put("levels", "lv_multi2", {
+        "id": "lv_multi2", "customer_id": "cus_test",
+        "documents": ["bd_nid_smart", "passport"], "steps": ["document", "face"],
+        "thresholds": {}, "auto_approve": True,
+    })
+    r = client.post("/v1/sessions", json={"level": "lv_multi2", "reference": "multi-2"}, headers=auth(key))
+    sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    store().update_session(sid, lambda d: {**d, "live": True})
+    client.post("/j/consent", json={"token": token})
+    up = client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"}).json()
+    client.put(up["url"], content=b"\xff\xd8\xff\xe0fakejpegbody")
+
+    from app import classify as classify_mod
+
+    monkeypatch.setattr(
+        classify_mod, "classify",
+        lambda image: {"doc_type": "passport", "country": "generic", "side": "front", "orientation": "upright", "confidence": 0.4},
+    )
+    r = client.post("/j/extract", json={"token": token})
+    assert r.json()["status"] == "face_pending"
+    assert store().get("sessions", sid)["doc_type"] == "bd_nid_smart"
+
+
+def test_classifier_outage_never_blocks_extract(key, monkeypatch):
+    """The auto-correct is a nicety: a raising classifier (Gemini outage) must
+    fail open and extract with the applicant's own choice."""
+    store().put("levels", "lv_multi3", {
+        "id": "lv_multi3", "customer_id": "cus_test",
+        "documents": ["bd_nid_smart", "passport"], "steps": ["document", "face"],
+        "thresholds": {}, "auto_approve": True,
+    })
+    r = client.post("/v1/sessions", json={"level": "lv_multi3", "reference": "multi-3"}, headers=auth(key))
+    sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    store().update_session(sid, lambda d: {**d, "live": True})
+    client.post("/j/consent", json={"token": token})
+    up = client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"}).json()
+    client.put(up["url"], content=b"\xff\xd8\xff\xe0fakejpegbody")
+
+    from app import classify as classify_mod
+
+    def explode(image):
+        raise RuntimeError("gemini outage")
+
+    monkeypatch.setattr(classify_mod, "classify", explode)
+    r = client.post("/j/extract", json={"token": token})
+    assert r.status_code == 200 and r.json()["status"] == "face_pending"
+    assert store().get("sessions", sid)["doc_type"] == "bd_nid_smart"
+
+
 def test_webhook_signature_roundtrip():
     body = b'{"id":"ev_x","type":"test.ping"}'
     header = sign("whsec_test", 1_755_000_000, body)
