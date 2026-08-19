@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Generate the synthetic tamper-eval fixture set from the G1.1 document set.
+
+Deterministic: the same ``--seed`` regenerates byte-identical images and
+manifest from the originals in ``e2e/fixtures/docs``.
+
+Requires Pillow (already a services/face dependency); this is a dev-time
+script, nothing at runtime imports it.  Run it with any Python that has
+Pillow available, e.g. ``python3 e2e/fixtures/tamper/generate_tamper_fixtures.py``.
+"""
+
+import argparse
+import json
+import random
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter
+
+FIXTURES_ROOT = Path(__file__).resolve().parent
+DOCS_MANIFEST = FIXTURES_ROOT.parent / "docs" / "manifest.json"
+CLASSES = ("splice", "clone_stamp", "recompression", "screenshot")
+PER_CLASS = 10
+SIZE = (256, 166)
+NOTES = "synthetic, generated for tamper eval harness — no real applicant data"
+
+
+def _sources():
+    """Clean-tier source images from the G1.1 manifest, deterministically ordered."""
+
+    with DOCS_MANIFEST.open(encoding="utf-8") as manifest_file:
+        entries = json.load(manifest_file)
+    files = sorted(entry["file"] for entry in entries if entry["quality_tier"] == "clean")
+    if not files:
+        raise SystemExit("no clean source images in %s" % DOCS_MANIFEST)
+    return [DOCS_MANIFEST.parent / name for name in files]
+
+
+def _base(path):
+    return Image.open(path).convert("RGB").resize(SIZE, Image.LANCZOS)
+
+
+def _splice(image, donor, rng):
+    """Paste a field-sized region from another document."""
+
+    width, height = SIZE
+    box_w, box_h = rng.randrange(56, 88), rng.randrange(14, 24)
+    src_x, src_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
+    dst_x, dst_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
+    patch = donor.crop((src_x, src_y, src_x + box_w, src_y + box_h))
+    image.paste(patch, (dst_x, dst_y))
+    return [[dst_x, dst_y, box_w, box_h]]
+
+
+def _clone_stamp(image, rng):
+    """Copy a patch of the document over another part of the same document."""
+
+    width, height = SIZE
+    box_w, box_h = rng.randrange(32, 56), rng.randrange(16, 32)
+    src_x, src_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
+    dst_x, dst_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
+    image.paste(image.crop((src_x, src_y, src_x + box_w, src_y + box_h)), (dst_x, dst_y))
+    return [[dst_x, dst_y, box_w, box_h]]
+
+
+def _screenshot(image, rng):
+    """Rescale, rotate slightly and add screen-ish artefacts (moiré + bezel)."""
+
+    small = image.resize((SIZE[0] // 2, SIZE[1] // 2), Image.BILINEAR).resize(SIZE, Image.NEAREST)
+    rotated = small.rotate(rng.uniform(-1.5, 1.5), resample=Image.BILINEAR, fillcolor=(12, 12, 14))
+    moire = Image.new("RGB", SIZE, (0, 0, 0))
+    draw = ImageDraw.Draw(moire)
+    step = rng.randrange(3, 6)
+    for y in range(0, SIZE[1], step):
+        draw.line([(0, y), (SIZE[0], y)], fill=(26, 26, 26))
+    screen = Image.blend(rotated, Image.blend(rotated, moire, 0.35), 0.6)
+    frame = ImageDraw.Draw(screen)
+    frame.rectangle([0, 0, SIZE[0] - 1, SIZE[1] - 1], outline=(10, 10, 12), width=rng.randrange(3, 7))
+    return screen.filter(ImageFilter.GaussianBlur(0.4))
+
+
+def _save(image, path, quality):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, format="JPEG", quality=quality, optimize=False, progressive=False)
+
+
+def generate(out_dir, seed):
+    """Write every fixture image plus manifest.json; return the manifest entries."""
+
+    sources = _sources()
+    rng = random.Random(seed)
+    entries = []
+
+    for tamper_class in CLASSES:
+        for index in range(PER_CLASS):
+            source = sources[(index * 3 + CLASSES.index(tamper_class)) % len(sources)]
+            image = _base(source)
+            regions = []
+            quality = 78
+
+            if tamper_class == "splice":
+                donor = _base(sources[(index * 5 + 1) % len(sources)])
+                regions = _splice(image, donor, rng)
+            elif tamper_class == "clone_stamp":
+                regions = _clone_stamp(image, rng)
+            elif tamper_class == "recompression":
+                buffer_path = out_dir / ".tmp_recompress.jpg"
+                _save(image, buffer_path, 95)
+                image = Image.open(buffer_path).convert("RGB")
+                buffer_path.unlink()
+                quality = rng.choice((45, 55, 65))
+                regions = [[0, 0, SIZE[0], SIZE[1]]]
+            else:
+                image = _screenshot(image, rng)
+                regions = [[0, 0, SIZE[0], SIZE[1]]]
+
+            name = "%s/tampered_%s_%02d.jpg" % (tamper_class, tamper_class, index)
+            _save(image, out_dir / name, quality)
+            entries.append({
+                "file": name,
+                "tampered": True,
+                "tamper_types": [tamper_class],
+                "regions": regions,
+                "tamper_class": tamper_class,
+                "source": str(source.relative_to(DOCS_MANIFEST.parent.parent)),
+                "provenance": "synthetic",
+                "notes": NOTES,
+            })
+
+            control_source = sources[(index * 7 + CLASSES.index(tamper_class) + 2) % len(sources)]
+            control_name = "%s/genuine_%s_%02d.jpg" % (tamper_class, tamper_class, index)
+            _save(_base(control_source), out_dir / control_name, 78)
+            entries.append({
+                "file": control_name,
+                "tampered": False,
+                "tamper_types": [],
+                "regions": [],
+                "tamper_class": tamper_class,
+                "source": str(control_source.relative_to(DOCS_MANIFEST.parent.parent)),
+                "provenance": "synthetic",
+                "notes": NOTES + " (genuine control)",
+            })
+
+    manifest_path = out_dir / "manifest.json"
+    with manifest_path.open("w", encoding="utf-8") as manifest_file:
+        json.dump(entries, manifest_file, indent=2, ensure_ascii=False)
+        manifest_file.write("\n")
+    return entries
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=FIXTURES_ROOT, help="output directory")
+    parser.add_argument("--seed", type=int, default=20260819, help="RNG seed (fixed = reproducible)")
+    args = parser.parse_args(argv)
+
+    entries = generate(args.out.resolve(), args.seed)
+    tampered = sum(1 for entry in entries if entry["tampered"])
+    print("wrote %d images (%d tampered, %d genuine) to %s"
+          % (len(entries), tampered, len(entries) - tampered, args.out))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

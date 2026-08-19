@@ -4,6 +4,7 @@ extraction ladder, portrait prefetch, liveness + match, decision, webhook."""
 
 import time
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
@@ -166,6 +167,39 @@ async def upload_local(kind: str, token: str, request: Request, frame: int = 0):
     return {"ok": True}
 
 
+QUALITY_MIN_DEFAULT = 0.55  # PDF: below this the capture is not worth an OCR call
+CLASSIFY_MIN_DEFAULT = 0.60  # below this, doc-type classification is unreliable -> review, not a retake
+
+
+class QualityRejected(Exception):
+    """Capture too poor to extract from; str() is the retake reason."""
+
+
+def _doc_quality(session_id: str) -> dict | None:
+    """Pre-OCR retake gate. The CV deps live in the face container (the API
+    stays OpenCV-free), so this is an HTTP hop; None = not scoreable here
+    (local/stub) and the ladder proceeds as before. A failed gate call never
+    strands an applicant — a missed check costs one OCR call, nothing more."""
+    if settings().local or not settings().face_service_url:
+        return None
+    from app.face import HttpFaceClient
+
+    try:
+        # ponytail: reaches into the face client for its OIDC header rather
+        # than growing the FaceClient protocol for one caller; fold it into
+        # FaceClient if a second call site ever needs doc quality.
+        r = httpx.post(
+            f"{settings().face_service_url}/doc-quality",
+            json={"session_id": session_id},
+            headers=HttpFaceClient()._headers(),
+            timeout=30,
+        )
+        r.raise_for_status()
+        return r.json()
+    except Exception:
+        return None
+
+
 @router.post("/extract")
 def extract(body: TokenBody):
     doc = _session(body.token)
@@ -193,11 +227,44 @@ def extract(body: TokenBody):
                 for kind, flat in doc.get("corners", {}).items()
             }
             face_client().rectify(doc["id"], quads)
+            # Readability gate BEFORE the ladder: an unreadable capture costs a
+            # Laplacian here instead of a Document AI call.
+            quality = _doc_quality(doc["id"])
+            if quality and quality["quality_score"] < thresholds.get("quality_min", QUALITY_MIN_DEFAULT):
+                raise QualityRejected(quality["reason"])
         images = _load_doc_images(doc["id"])
         # Magic-byte validation (hardening ph2): the signed PUT pins the
         # content-type header, but only the bytes themselves prove JPEG.
         if any(not img.startswith(b"\xff\xd8\xff") for img in images):
             raise ExtractionFailed("not a JPEG")
+        # One classify() call on the captured front feeds two consequences off
+        # the same thresholds.classify_min bar (G1.4 + G1.5): at/above it the
+        # classifier is trusted enough to auto-skip the document picker's job
+        # on multi-doc levels (correct doc_type here instead of bouncing the
+        # applicant back to a picker — the manual choice still wins below the
+        # bar); below it extraction still runs, but the low-confidence call is
+        # flagged after extraction (below) so decide() routes to manual review.
+        classification = None
+        if doc.get("live", True) and images:
+            from app.classify import classify
+
+            # Fail open like _doc_quality: classification is a nicety, so a
+            # Gemini hiccup must never 500 the mandatory extract path. None =
+            # no correction and no review flag — the applicant's choice stands.
+            try:
+                classification = classify(images[0])
+            except Exception:
+                classification = None
+        conf_min = thresholds.get("classify_min", CLASSIFY_MIN_DEFAULT)
+        offered = level.get("documents", [])
+        if (
+            classification
+            and classification["confidence"] >= conf_min
+            and len(offered) > 1
+            and classification["doc_type"] in offered
+            and classification["doc_type"] != doc.get("doc_type")
+        ):
+            doc = store().update_session(doc["id"], lambda d: {**d, "doc_type": classification["doc_type"]})
         from app.extraction import StubExtractor
 
         chosen = extractor() if doc.get("live", True) else StubExtractor()
@@ -214,6 +281,14 @@ def extract(body: TokenBody):
         result = chosen.extract(doc.get("doc_type", "bd_nid_smart"), images)
         if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
             raise ExtractionFailed("all tiers below gate")
+        # Low-confidence doc-type classification isn't grounds for a retake
+        # (extraction already succeeded) — it routes to manual review instead.
+        if classification and classification["confidence"] < conf_min:
+            result["checks"]["classification"] = "fail"
+    except QualityRejected as exc:
+        attempts = _attempt(doc, "extract")
+        doc = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
+        return _extract_failed(doc, attempts, "quality_rejected", str(exc))
     except WrongDocument:
         attempts = _attempt(doc, "extract")
         doc = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
@@ -295,6 +370,11 @@ def _load_doc_images(session_id: str) -> list[bytes]:
 
 def _sandbox_extract(doc: dict) -> dict | None:
     ref = doc.get("reference", "")
+    for kind in ("blur", "glare", "crop"):
+        if f"{kind}doc" in ref:
+            attempts = _attempt(doc, "extract")
+            d = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
+            return _extract_failed(d, attempts, "quality_rejected", kind)
     if "wrongdoc" in ref:
         attempts = _attempt(doc, "extract")
         d = state.transition(store(), doc["id"], state.EXTRACTION_FAILED)
@@ -302,14 +382,17 @@ def _sandbox_extract(doc: dict) -> dict | None:
     return None  # every other fixture behaves at the face step
 
 
-def _extract_failed(doc: dict, attempts: int, reason: str) -> dict:
+def _extract_failed(doc: dict, attempts: int, reason: str, quality_reason: str | None = None) -> dict:
+    # quality_reason is a code (blur|glare|crop) the UI maps to copy — never a
+    # score, never system vocabulary (UX flow: applicants see instructions).
+    extra = {"quality_reason": quality_reason} if quality_reason else {}
     if attempts >= settings().max_attempts_per_stage:
         doc = state.transition(store(), doc["id"], state.REVIEW)
         emit(doc["customer_id"], "verification.review.opened", _thin(doc), live=doc.get("live", True))
-        return {"status": doc["status"], "reason": reason}
+        return {"status": doc["status"], "reason": reason, **extra}
     # Back to capture for another try.
     doc = state.transition(store(), doc["id"], state.DOC_CAPTURED)
-    return {"status": doc["status"], "reason": reason, "attempts_left": settings().max_attempts_per_stage - attempts}
+    return {"status": doc["status"], "reason": reason, **extra, "attempts_left": settings().max_attempts_per_stage - attempts}
 
 
 class ConfirmBody(TokenBody):

@@ -20,9 +20,11 @@ from pydantic import BaseModel
 
 from app.challenge import challenge_verdict
 from app.config import settings
+from app.doc_quality import score_doc_quality
 from app.insightface_adapter import FaceModelUnavailable, InsightFaceAdapter
 from app.matching import cosine_similarity
 from app.pad_adapter import MiniFasNetOnnxAdapter, PassivePadUnavailable
+from app.tamper import score_tamper
 
 app = FastAPI(title="veritas-face", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -245,6 +247,30 @@ def _write_object(bucket: str, path: str, data: bytes) -> None:
 
 class PortraitBody(BaseModel):
     session_id: str
+
+
+@app.post("/doc-quality")
+def doc_quality(body: PortraitBody):
+    """Pre-OCR retake gate: blur / glare / framing on the rectified front, so
+    an unreadable capture costs a Laplacian instead of a Document AI call."""
+    return score_doc_quality(_doc_image(body.session_id))
+
+
+@app.post("/tamper-signals")
+def tamper_signals(body: PortraitBody):
+    """EXIF/metadata + recompression tamper signals (G2.2) on the applicant's
+    raw upload — rectify and doc-quality re-encode through cv2 downstream,
+    which strips EXIF and replaces the original compression history, so this
+    runs before that happens rather than against the rectified copy.
+
+    Does not opt into ``expect_camera``: this journey's capture path
+    re-encodes every document through a client-side canvas
+    (``canvas.toBlob``) before upload, which strips EXIF unconditionally —
+    absent camera metadata here is the expected baseline for every honest
+    applicant, not suspicious, so ``missing_camera_metadata`` stays off for
+    this route (see tamper.py's module docstring)."""
+    raw = _gcs().bucket(settings().uploads_bucket).blob(f"{body.session_id}/doc-front.jpg").download_as_bytes()
+    return {"signals": score_tamper(raw)}
 
 
 @app.post("/warm")

@@ -13,9 +13,9 @@
 --     today; when per-field envelope encryption lands (DEVIATIONS.md), the
 --     blob becomes ciphertext and key_version names the DEK version — no
 --     schema change needed.
---   * Alembic arrives in G0.5; until then this file is applied with psql.
-
-BEGIN;
+--   * Applied via alembic (versions/0001_init.py executes this file verbatim)
+--     or directly: psql --single-transaction -f migrations/0001_init.sql.
+--     No BEGIN/COMMIT here — the runner owns the transaction.
 
 -- Status machine (services/api/app/state.py). The value domain is enforced
 -- here; legal *transitions* stay in app code behind the CAS (G0.4).
@@ -116,7 +116,7 @@ CREATE TABLE extracted_fields (
   name        TEXT NOT NULL,
   value       BYTEA,
   key_version SMALLINT,                            -- NULL = plaintext UTF-8
-  confidence  REAL NOT NULL DEFAULT 0,
+  confidence  DOUBLE PRECISION NOT NULL DEFAULT 0,  -- REAL would mangle 0.98 -> 0.9800000190…
   edited      BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (session_id, name)
 );
@@ -226,5 +226,3 @@ CREATE TABLE outbox (
   body       TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-COMMIT;

@@ -125,6 +125,7 @@ resource "google_sql_database_instance" "pg" {
   database_version    = "POSTGRES_16"
   region              = var.region
   deletion_protection = true
+  depends_on          = [google_project_service.apis] # sqladmin.googleapis.com must be enabled first — no implicit ref, so this apply raced it
 
   settings {
     edition               = "ENTERPRISE"
@@ -298,6 +299,20 @@ resource "google_cloud_run_v2_service" "api" {
             secret  = google_secret_manager_secret.pepper.secret_id
             version = "latest"
           }
+        }
+      }
+      # G0.8 store flip: present only when var.sql_store=true. Rollback is the
+      # same lever back (Firestore data stays untouched — see the cutover
+      # runbook, scripts/RUNBOOK-g0-cutover.md).
+      dynamic "env" {
+        for_each = var.sql_store ? {
+          VERITAS_SQL_INSTANCE = google_sql_database_instance.pg.connection_name
+          VERITAS_SQL_DB       = google_sql_database.veritas.name
+          VERITAS_SQL_USER     = google_sql_user.api.name
+        } : {}
+        content {
+          name  = env.key
+          value = env.value
         }
       }
     }

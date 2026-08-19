@@ -1,19 +1,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Clients never write; all writes go through veritas-api's service account
-    // (Admin SDK bypasses rules). Dashboard listeners read only their tenant.
-    match /sessions/{sessionId} {
-      allow read: if request.auth != null
-        && request.auth.token.customerId == resource.data.customer_id;
-      allow write: if false;
-      match /events/{eventId} {
-        allow read: if request.auth != null
-          && request.auth.token.customerId ==
-             get(/databases/$(database)/documents/sessions/$(sessionId)).data.customer_id;
-        allow write: if false;
-      }
-    }
+    // G0.9: no client access at all. The dashboard reads via the /d API
+    // (polling); every write goes through veritas-api's service account,
+    // which uses the Admin SDK and bypasses rules. Firestore itself is
+    // decommissioned in G0.10 once the 14-day rollback window closes.
     match /{document=**} {
       allow read, write: if false;
     }

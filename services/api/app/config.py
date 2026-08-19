@@ -23,6 +23,12 @@ class Settings(BaseModel):
     face_service_url: str = os.getenv("FACE_SERVICE_URL", "")
     webhook_queue: str = os.getenv("WEBHOOK_QUEUE", "")  # full Cloud Tasks queue path
 
+    sql_dsn: str = os.getenv("VERITAS_SQL_DSN", "")  # set -> SQLStore replaces Firestore/memory
+    # Cloud flip (G0.8): connector pieces, Terraform-set when var.sql_store=true.
+    sql_instance: str = os.getenv("VERITAS_SQL_INSTANCE", "")  # project:region:instance
+    sql_db: str = os.getenv("VERITAS_SQL_DB", "veritas")
+    sql_user: str = os.getenv("VERITAS_SQL_USER", "")
+
     ocr_provider: str = os.getenv("OCR_PROVIDER", "stub")  # stub | docai
     docai_location: str = os.getenv("DOCAI_LOCATION", "us")
     docai_processor_ocr: str = os.getenv("DOCAI_PROCESSOR_OCR", "")

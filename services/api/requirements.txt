@@ -8,3 +8,7 @@ google-cloud-tasks>=2.16
 google-cloud-documentai>=2.29
 google-auth>=2.29
 pytest>=8.0
+sqlalchemy>=2.0
+psycopg[binary]>=3.2
+alembic>=1.13
+cloud-sql-python-connector[pg8000]>=1.9

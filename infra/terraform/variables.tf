@@ -19,3 +19,7 @@ variable "verify_origin" {
   type    = string
   default = "http://localhost:5173"
 }
+variable "sql_store" {
+  type    = bool
+  default = false # G0.8 flip: true points the API's Store at Cloud SQL (IAM connector)
+}

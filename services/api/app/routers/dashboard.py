@@ -1,6 +1,6 @@
-"""Dashboard endpoints (/d/*), Identity Platform ID-token authed. Lists come
-from Firestore listeners client-side; these endpoints cover what listeners
-cannot do: evidence URLs, reviewer decisions, insights aggregates."""
+"""Dashboard endpoints (/d/*), Identity Platform ID-token authed. The GUI
+reads everything through these endpoints (G0.9: the list polls, no Firestore
+listeners) — lists, detail, evidence URLs, reviewer decisions, insights."""
 
 import time
 
@@ -177,8 +177,8 @@ def d_get_webhook(authorization: str = Header(default=""), x_dev_customer: str =
 
 @router.get("/sessions")
 def list_sessions(status: str | None = None, limit: int = 50, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
-    """List for the ops GUI. The production dashboard upgrades to Firestore
-    listeners for live updates; this endpoint is the plain-HTTP equivalent."""
+    """List for the ops GUI, which polls it for near-live updates (G0.9
+    replaced the planned Firestore listeners with this endpoint)."""
     user = _dashboard_auth(authorization, x_dev_customer)
     rows = store().list_sessions(user["customer_id"], status, min(limit, 100))
     return {"data": [{k: s.get(k) for k in ("id", "status", "reference", "level", "created_at", "decision")} for s in rows]}

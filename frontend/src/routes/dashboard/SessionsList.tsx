@@ -75,9 +75,9 @@ export function SessionsList({ initialFilter = "all", title = "Sessions" }: { in
   const [usage, setUsage] = useState<Record<string, number> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     setError(null);
-    setRows(null);
+    if (!silent) setRows(null); // silent refreshes keep the table on screen
     try {
       const [list, insights] = await Promise.all([
         api.listSessions(filter),
@@ -93,6 +93,10 @@ export function SessionsList({ initialFilter = "all", title = "Sessions" }: { in
 
   useEffect(() => {
     void load();
+    // G0.9: Firestore listeners are gone — a light poll keeps the ops list
+    // near-live on the /d API instead.
+    const timer = setInterval(() => void load(true), 10_000);
+    return () => clearInterval(timer);
   }, [load]);
 
   const mix = useMemo<Segment[]>(() => {

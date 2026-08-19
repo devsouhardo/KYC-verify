@@ -91,6 +91,8 @@ def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -
         reasons.append("cross_zone_mismatch")
     if extraction["checks"].get("ghost_portrait") == "fail":
         reasons.append("doc_portrait_mismatch")
+    if extraction["checks"].get("classification") == "fail":
+        reasons.append("classification_low_confidence")
     if edited_fields:
         reasons.append("fields_edited")
     # Edited fields carry confidence 0 by design and already flag via

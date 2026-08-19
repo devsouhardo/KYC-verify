@@ -1,0 +1,225 @@
+"""SQLStore integration tests — every Store protocol method against a real
+Postgres. Skipped unless VERITAS_SQL_DSN is set (CI provides a postgres
+service in G0.5; locally: docker run postgres:16, apply migrations/0001_init.sql,
+VERITAS_SQL_DSN=postgresql://postgres:x@localhost:5433/postgres pytest tests/test_sql_store.py)."""
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+DSN = os.getenv("VERITAS_SQL_DSN", "")
+pytestmark = pytest.mark.skipif(not DSN, reason="VERITAS_SQL_DSN not set")
+
+MONTH = time.strftime("%Y%m")
+
+
+@pytest.fixture()
+def sql_store():
+    import sqlalchemy as sa
+
+    from app.db import SQLStore
+
+    store = SQLStore(DSN)
+    with store._engine.begin() as conn:
+        if "sessions" not in store._t:
+            conn.execute(sa.text((Path(__file__).parents[3] / "migrations" / "0001_init.sql").read_text()))
+    store = SQLStore(DSN)  # re-reflect after a fresh apply
+    with store._engine.begin() as conn:
+        conn.execute(sa.text(
+            "TRUNCATE tenants, api_keys, levels, sessions, extracted_fields, session_events, "
+            "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox CASCADE"
+        ))
+    store.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
+    store.put("levels", "lv_t", {"id": "lv_t", "customer_id": "cus_t", "name": "default",
+                                 "documents": ["passport"], "steps": ["document", "face"],
+                                 "thresholds": {}, "auto_approve": True})
+    return store
+
+
+def _session(sid: str, *, status="created", created="2026-08-19T10:00:00.000001Z", live=False, erased=False) -> dict:
+    return {
+        "id": sid, "customer_id": "cus_t", "live": live, "level": "lv_t",
+        "reference": "ref-" + sid, "redirect_url": "", "locale": "en",
+        "status": status, "erased": erased, "attempts": {},
+        "created_at": created, "expires_at_epoch": 4102444800.0,
+    }
+
+
+def test_get_put_simple_collections(sql_store):
+    s = sql_store
+    assert s.get("customers", "missing") is None
+    assert s.get("customers", "cus_t")["retentionDays"] == 90
+
+    s.put("apiKeys", "vk_test_prefix00", {"prefix": "vk_test_prefix00", "customer_id": "cus_t",
+                                          "hash": "h", "live": False, "revoked": False})
+    key = s.get("apiKeys", "vk_test_prefix00")
+    assert key["hash"] == "h" and key["scopes"] == ["*"]  # seed-style put omits scopes
+
+    assert s.get("levels", "lv_t")["documents"] == ["passport"]
+
+    s.put("sessions", "vs_tok", _session("vs_tok"))
+    s.put("tokens", "tok1", {"session_id": "vs_tok"})
+    assert s.get("tokens", "tok1") == {"session_id": "vs_tok"}
+
+    s.put("webhookConfig", "cus_t_test", {"url": "https://x.example/h", "events": [], "secret": "whsec_1"})
+    assert s.get("webhookConfig", "cus_t_test")["secret"] == "whsec_1"
+    assert s.get("webhookConfig", "cus_t") is None  # legacy env-less id
+
+    s.put("files", "f1", {"customer_id": "cus_t", "session_id": "vs_tok", "bucket": "b", "path": "p"})
+    assert s.get("files", "f1")["bucket"] == "b"
+
+    s.put("idempotency", "rec1", {"body_hash": "bh", "response": "{}", "status": 201, "at": 1755600000.0})
+    assert s.get("idempotency", "rec1")["at"] == 1755600000.0
+
+    s.put("audit", "ev_a", {"type": "level_changed", "level": "lv_t", "customer_id": "cus_t",
+                            "at": "2026-08-19T10:00:00.000001Z"})
+    assert s.get("audit", "ev_a")["level"] == "lv_t"
+
+    s.put("outbox", "ev_o", {"url": "https://x.example", "signature": "t=1,v1=a", "body": "{}"})
+    assert s.get("outbox", "ev_o")["signature"] == "t=1,v1=a"
+
+
+def test_session_roundtrip_with_extraction(sql_store):
+    s = sql_store
+    doc = _session("vs_1")
+    doc["extraction"] = {
+        "path": "stub", "checks": {"mrz_checksum": "pass"},
+        "fields": {"full_name": {"value": "Md. Example", "confidence": 0.98, "edited": False},
+                   "date_of_birth": {"value": "1990-01-31", "confidence": 0.99, "edited": True}},
+    }
+    doc["face"] = {"match": 0.91, "liveness": 0.88}
+    doc["face_embed"] = [0.1, 0.2, 0.3]
+    s.put("sessions", "vs_1", doc)
+    assert s.get("sessions", "vs_1") == doc
+
+
+def test_update_session_and_events(sql_store):
+    s = sql_store
+    s.put("sessions", "vs_2", _session("vs_2"))
+    updated = s.update_session("vs_2", lambda d: {**d, "status": "doc_captured", "doc_type": "passport"})
+    assert updated["status"] == "doc_captured"
+    assert s.get("sessions", "vs_2")["doc_type"] == "passport"
+
+    s.append_event("vs_2", {"type": "status", "to": "doc_captured"})
+    s.append_event("vs_2", {"type": "consent", "text_version": "v1"})
+    evs = s.events("vs_2")
+    assert [e["type"] for e in evs] == ["status", "consent"] and evs[0]["to"] == "doc_captured"
+
+    s.append_event("settings", {"type": "settings_changed", "customer_id": "cus_t"})  # pseudo-id stream
+    assert s.events("settings")[0]["customer_id"] == "cus_t"
+
+
+def test_list_sessions_filters_and_cursor(sql_store):
+    s = sql_store
+    for i, status in enumerate(["created", "approved", "approved"]):
+        s.put("sessions", f"vs_l{i}", _session(f"vs_l{i}", status=status, created=f"2026-08-19T10:00:0{i}.000000Z"))
+    s.put("sessions", "vs_live", _session("vs_live", live=True, created="2026-08-19T10:00:03.000000Z"))
+
+    assert [d["id"] for d in s.list_sessions("cus_t", None, 10)] == ["vs_live", "vs_l2", "vs_l1", "vs_l0"]
+    assert [d["id"] for d in s.list_sessions("cus_t", "approved", 10)] == ["vs_l2", "vs_l1"]
+    assert [d["id"] for d in s.list_sessions("cus_t", None, 10, live=True)] == ["vs_live"]
+    page = s.list_sessions("cus_t", None, 2, before_created="2026-08-19T10:00:02.000000Z")
+    assert [d["id"] for d in page] == ["vs_l1", "vs_l0"]
+
+
+def test_list_events_and_by_customer(sql_store):
+    s = sql_store
+    for i in range(3):
+        s.put("events", f"ev_{i}", {"customer_id": "cus_t", "id": f"ev_{i}", "type": "test.ping",
+                                    "live": False, "created_at": f"2026-08-19T10:00:0{i}.000000Z", "data": {}})
+    assert [e["id"] for e in s.list_events("cus_t", False, 10)] == ["ev_2", "ev_1", "ev_0"]
+    assert s.list_events("cus_t", True, 10) == []
+    page = s.list_events("cus_t", False, 10, before_created="2026-08-19T10:00:02.000000Z")
+    assert [e["id"] for e in page] == ["ev_1", "ev_0"]
+
+    assert [k["prefix"] for k in s.list_by_customer("apiKeys", "cus_t")] == []
+    assert len(s.list_by_customer("levels", "cus_t")) == 1
+    s.put("sessions", "vs_b", _session("vs_b"))
+    assert any(d["id"] == "vs_b" for d in s.list_by_customer("sessions", "cus_t"))
+
+
+def test_bump_usage(sql_store):
+    s = sql_store
+    assert s.get("usage", f"cus_t_{MONTH}") is None
+    s.bump_usage("cus_t", "sessions_created")
+    s.bump_usage("cus_t", "sessions_created")
+    s.bump_usage("cus_t", "decisions_approved")
+    assert s.get("usage", f"cus_t_{MONTH}") == {"sessions_created": 2, "decisions_approved": 1}
+
+
+def test_sweep_sessions(sql_store):
+    s = sql_store
+    past = _session("vs_past")
+    past["expires_at_epoch"] = 1000.0
+    s.put("sessions", "vs_past", past)
+    erased = _session("vs_erased", erased=True)
+    erased["expires_at_epoch"] = 1000.0
+    s.put("sessions", "vs_erased", erased)
+    s.put("sessions", "vs_future", _session("vs_future"))
+
+    swept = {d["id"] for d in s.sweep_sessions(before_epoch=time.time(), statuses=["created"])}
+    assert swept == {"vs_past", "vs_erased"}
+    swept = {d["id"] for d in s.sweep_sessions(before_epoch=time.time(), unerased=True)}
+    assert swept == {"vs_past"}
+    assert s.sweep_sessions(before_epoch=time.time(), statuses=["approved"]) == []
+
+
+def test_rate_count(sql_store):
+    s = sql_store
+    assert s.rate_count("k1", 100) == 1
+    assert s.rate_count("k1", 100) == 2
+    assert s.rate_count("k1", 101) == 1  # new window
+    assert s.rate_count("k2", 100, n=5) == 5
+
+
+def test_transition_race_exactly_one_wins(sql_store):
+    """G0.4: two devices race conflicting transitions pinned to the same
+    from-state; SELECT ... FOR UPDATE serializes them, the expect pin fails the
+    loser, and exactly one status audit event lands."""
+    import threading
+
+    from app import state
+
+    s = sql_store
+    s.put("sessions", "vs_race", _session("vs_race"))
+    barrier = threading.Barrier(2)
+    results = []
+
+    def go(to: str):
+        barrier.wait()
+        try:
+            state.transition(s, "vs_race", to, expect=state.CREATED)
+            results.append(("won", to))
+        except state.BadTransition:
+            results.append(("lost", to))
+
+    threads = [threading.Thread(target=go, args=(t,)) for t in (state.DOC_CAPTURED, state.CANCELED)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    wins = [to for outcome, to in results if outcome == "won"]
+    assert len(wins) == 1
+    assert s.get("sessions", "vs_race")["status"] == wins[0]
+    status_events = [e for e in s.events("vs_race") if e["type"] == "status"]
+    assert [e["to"] for e in status_events] == wins
+
+
+def test_bad_transition_rolls_back_row_unchanged(sql_store):
+    from app import state
+
+    s = sql_store
+    doc = _session("vs_bad")
+    doc["extraction"] = {"path": "stub", "checks": {},
+                        "fields": {"full_name": {"value": "X", "confidence": 0.9, "edited": False}}}
+    s.put("sessions", "vs_bad", doc)
+    pre = s.get("sessions", "vs_bad")
+
+    with pytest.raises(state.BadTransition):
+        state.transition(s, "vs_bad", state.APPROVED)  # created -> approved is illegal
+
+    assert s.get("sessions", "vs_bad") == pre  # rollback left every column and field row intact
+    assert s.events("vs_bad") == []  # no audit event for a failed transition
