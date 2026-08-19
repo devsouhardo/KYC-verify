@@ -1,10 +1,13 @@
-"""Store: Firestore in the cloud, in-memory locally. Collections mirror the
-spec's data model: customers, apiKeys (by prefix), levels, sessions,
-sessions/{id}/events, usage. Only the operations the app needs — this is an
-adapter, not an ORM."""
+"""Store: Firestore in the cloud, in-memory locally, Cloud SQL Postgres when
+VERITAS_SQL_DSN is set (G0 migration). Collections mirror the spec's data
+model: customers, apiKeys (by prefix), levels, sessions, sessions/{id}/events,
+usage. Only the operations the app needs — this is an adapter, not an ORM.
+Callers always see the Firestore doc shape; SQLStore maps at the boundary."""
 
+import json
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 
 from app.config import settings
@@ -210,11 +213,430 @@ class FirestoreStore:
         return (snap.to_dict() or {}).get("n", n)
 
 
+# ---------- SQLStore doc <-> row mapping ----------
+# One pair of functions per simple collection; sessions and usage are special
+# (field normalization / counter rows) and live on SQLStore itself.
+
+_ISO = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime(_ISO)
+
+
+def _ts(s: str) -> datetime:
+    fmt = _ISO if "." in s else "%Y-%m-%dT%H:%M:%SZ"
+    return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+
+
+def _epoch_ts(epoch: float) -> datetime:
+    return datetime.fromtimestamp(epoch, tz=timezone.utc)
+
+
+def _customer_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "id": doc_id, "name": doc.get("name", ""),
+        "redirect_domains": doc.get("redirect_domains", []),
+        "retention_days": doc.get("retentionDays", 90),
+        "monthly_cap": doc.get("monthly_cap"),
+        "metadata": doc.get("metadata", {}),
+    }
+
+
+def _customer_doc(r: dict) -> dict:
+    doc = {"name": r["name"], "redirect_domains": list(r["redirect_domains"]), "retentionDays": r["retention_days"]}
+    if r["monthly_cap"] is not None:
+        doc["monthly_cap"] = r["monthly_cap"]
+    if r["metadata"]:
+        doc["metadata"] = r["metadata"]
+    return doc
+
+
+def _api_key_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "prefix": doc_id, "customer_id": doc["customer_id"], "key_hash": doc["hash"],
+        "live": doc["live"], "revoked": doc["revoked"], "scopes": doc.get("scopes", ["*"]),
+    }
+
+
+def _api_key_doc(r: dict) -> dict:
+    return {
+        "prefix": r["prefix"], "customer_id": r["customer_id"], "hash": r["key_hash"],
+        "live": r["live"], "revoked": r["revoked"], "scopes": list(r["scopes"]),
+    }
+
+
+def _level_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "id": doc_id, "customer_id": doc.get("customer_id"), "name": doc.get("name", ""),
+        "documents": doc.get("documents", []), "steps": doc.get("steps", ["document", "face"]),
+        "thresholds": doc.get("thresholds", {}), "auto_approve": doc.get("auto_approve", True),
+        "thresholds_updated": doc.get("thresholds_updated"),
+    }
+
+
+def _level_doc(r: dict) -> dict:
+    doc = {
+        "id": r["id"], "customer_id": r["customer_id"], "name": r["name"],
+        "documents": list(r["documents"]), "steps": list(r["steps"]),
+        "thresholds": r["thresholds"], "auto_approve": r["auto_approve"],
+    }
+    if r["thresholds_updated"] is not None:
+        doc["thresholds_updated"] = r["thresholds_updated"]
+    return doc
+
+
+def _webhook_key(doc_id: str) -> tuple[str, bool] | None:
+    """webhookConfig/{cus}_{live|test}. Legacy env-less ids have no SQL row
+    (the G0.7 migration folds them into both env rows) -> None."""
+    for suffix, live in (("_live", True), ("_test", False)):
+        if doc_id.endswith(suffix):
+            return doc_id.removesuffix(suffix), live
+    return None
+
+
+def _event_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "id": doc_id, "customer_id": doc["customer_id"], "type": doc["type"],
+        "live": doc["live"], "created_at": _ts(doc["created_at"]), "data": doc.get("data", {}),
+    }
+
+
+def _event_doc(r: dict) -> dict:
+    return {
+        "id": r["id"], "customer_id": r["customer_id"], "type": r["type"],
+        "live": r["live"], "created_at": _iso(r["created_at"]), "data": r["data"],
+    }
+
+
+def _file_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "id": doc_id, "customer_id": doc["customer_id"], "session_id": doc["session_id"],
+        "bucket": doc["bucket"], "path": doc["path"],
+    }
+
+
+def _file_doc(r: dict) -> dict:
+    return {"customer_id": r["customer_id"], "session_id": r["session_id"], "bucket": r["bucket"], "path": r["path"]}
+
+
+def _idempotency_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "id": doc_id, "body_hash": doc["body_hash"], "response": doc["response"],
+        "status": doc["status"], "at": _epoch_ts(doc["at"]),
+    }
+
+
+def _idempotency_doc(r: dict) -> dict:
+    return {"body_hash": r["body_hash"], "response": r["response"], "status": r["status"], "at": r["at"].timestamp()}
+
+
+_AUDIT_KNOWN = {"type", "customer_id", "at"}
+
+
+def _audit_row(doc_id: str, doc: dict) -> dict:
+    row = {
+        "id": doc_id, "customer_id": doc.get("customer_id"), "type": doc["type"],
+        "data": {k: v for k, v in doc.items() if k not in _AUDIT_KNOWN},
+    }
+    if doc.get("at"):
+        row["at"] = _ts(doc["at"])
+    return row
+
+
+def _audit_doc(r: dict) -> dict:
+    return {"type": r["type"], "customer_id": r["customer_id"], "at": _iso(r["at"]), **r["data"]}
+
+
+def _outbox_row(doc_id: str, doc: dict) -> dict:
+    return {"event_id": doc_id, "url": doc["url"], "signature": doc["signature"], "body": doc["body"]}
+
+
+def _outbox_doc(r: dict) -> dict:
+    return {"url": r["url"], "signature": r["signature"], "body": r["body"]}
+
+
+# collection -> (table name, to_row(doc_id, doc), from_row(row))
+_SIMPLE = {
+    "customers": ("tenants", _customer_row, _customer_doc),
+    "apiKeys": ("api_keys", _api_key_row, _api_key_doc),
+    "levels": ("levels", _level_row, _level_doc),
+    "tokens": ("tokens", lambda i, d: {"token": i, "session_id": d["session_id"]}, lambda r: {"session_id": r["session_id"]}),
+    "events": ("events", _event_row, _event_doc),
+    "files": ("files", _file_row, _file_doc),
+    "idempotency": ("idempotency", _idempotency_row, _idempotency_doc),
+    "audit": ("audit", _audit_row, _audit_doc),
+    "outbox": ("outbox", _outbox_row, _outbox_doc),
+}
+
+_SESSION_OPTIONAL = ("doc_type", "corners", "id_number_key", "face_challenge", "face", "decision", "evidence_paths")
+
+
+def _session_row(doc: dict) -> tuple[dict, dict]:
+    """-> (sessions row, extraction.fields to normalize into extracted_fields)."""
+    ex = doc.get("extraction")
+    row = {
+        "id": doc["id"], "customer_id": doc["customer_id"], "live": doc.get("live", True),
+        "level": doc["level"], "reference": doc.get("reference", ""),
+        "redirect_url": doc.get("redirect_url", ""), "locale": doc.get("locale", "en"),
+        "status": doc["status"], "erased": doc.get("erased", False),
+        "attempts": doc.get("attempts", {}),
+        "created_at": _ts(doc["created_at"]),
+        "expires_at": _epoch_ts(doc["expires_at_epoch"]),
+        "extraction": {k: v for k, v in ex.items() if k != "fields"} if ex is not None else None,
+        "face_embed": json.dumps(doc["face_embed"]).encode() if doc.get("face_embed") is not None else None,
+        "metadata": doc.get("metadata", {}),
+        **{k: doc.get(k) for k in _SESSION_OPTIONAL},
+    }
+    return row, (ex or {}).get("fields", {})
+
+
+def _session_doc(row: dict, field_rows: list[dict]) -> dict:
+    doc = {
+        "id": row["id"], "customer_id": row["customer_id"], "live": row["live"],
+        "level": row["level"], "reference": row["reference"],
+        "redirect_url": row["redirect_url"], "locale": row["locale"],
+        "status": row["status"], "erased": row["erased"], "attempts": row["attempts"],
+        "created_at": _iso(row["created_at"]),
+        "expires_at_epoch": row["expires_at"].timestamp(),
+    }
+    for k in _SESSION_OPTIONAL:
+        if row[k] is not None:
+            doc[k] = row[k]
+    if row["extraction"] is not None or field_rows:
+        doc["extraction"] = {
+            **(row["extraction"] or {}),
+            "fields": {
+                r["name"]: {
+                    "value": json.loads(bytes(r["value"]).decode()) if r["value"] is not None else None,
+                    "confidence": r["confidence"], "edited": r["edited"],
+                }
+                for r in field_rows
+            },
+        }
+    if row["face_embed"] is not None:
+        doc["face_embed"] = json.loads(bytes(row["face_embed"]).decode())
+    if row["metadata"]:
+        doc["metadata"] = row["metadata"]
+    return doc
+
+
+class SQLStore:
+    """Cloud SQL PostgreSQL backend (G0). Reflects the tables created by
+    migrations/0001_init.sql — the DDL is the only schema definition. SQLAlchemy
+    Core, no ORM; small pre-ping pool (Cloud Run: few connections per instance,
+    works over a plain DSN or the Cloud SQL Python Connector's local socket)."""
+
+    def __init__(self, dsn: str) -> None:
+        import sqlalchemy as sa
+
+        self._sa = sa
+        self._engine = sa.create_engine(
+            dsn.replace("postgresql://", "postgresql+psycopg://", 1),
+            pool_pre_ping=True, pool_size=2, max_overflow=3, pool_recycle=1800,
+        )
+        md = sa.MetaData()
+        md.reflect(bind=self._engine)
+        self._t = md.tables
+
+    def _upsert(self, conn, table, row: dict) -> None:
+        from sqlalchemy.dialects.postgresql import insert
+
+        stmt = insert(table).values(**row)
+        pk = [c.name for c in table.primary_key]
+        conn.execute(stmt.on_conflict_do_update(
+            index_elements=pk, set_={k: stmt.excluded[k] for k in row if k not in pk}
+        ))
+
+    def _write_session(self, conn, doc: dict) -> None:
+        row, fields = _session_row(doc)
+        self._upsert(conn, self._t["sessions"], row)
+        ef = self._t["extracted_fields"]
+        conn.execute(ef.delete().where(ef.c.session_id == doc["id"]))
+        if fields:
+            conn.execute(ef.insert(), [
+                {
+                    "session_id": doc["id"], "name": name,
+                    "value": json.dumps(f.get("value")).encode(),
+                    "confidence": f.get("confidence", 0), "edited": f.get("edited", False),
+                }
+                for name, f in fields.items()
+            ])
+
+    def _field_rows(self, conn, session_ids: list[str]) -> dict[str, list[dict]]:
+        if not session_ids:
+            return {}
+        ef = self._t["extracted_fields"]
+        out: dict[str, list[dict]] = {}
+        for r in conn.execute(ef.select().where(ef.c.session_id.in_(session_ids))).mappings():
+            out.setdefault(r["session_id"], []).append(dict(r))
+        return out
+
+    def _session_docs(self, conn, rows: list[dict]) -> list[dict]:
+        fields = self._field_rows(conn, [r["id"] for r in rows])
+        return [_session_doc(r, fields.get(r["id"], [])) for r in rows]
+
+    def get(self, collection: str, doc_id: str) -> dict | None:
+        with self._engine.begin() as conn:
+            if collection == "sessions":
+                t = self._t["sessions"]
+                row = conn.execute(t.select().where(t.c.id == doc_id)).mappings().first()
+                return self._session_docs(conn, [dict(row)])[0] if row else None
+            if collection == "usage":
+                customer_id, month = doc_id.rsplit("_", 1)
+                t = self._t["usage"]
+                rows = conn.execute(t.select().where(
+                    (t.c.customer_id == customer_id) & (t.c.month == month)
+                )).mappings().all()
+                return {r["metric"]: r["n"] for r in rows} or None
+            if collection == "webhookConfig":
+                key = _webhook_key(doc_id)
+                if key is None:
+                    return None
+                t = self._t["webhook_configs"]
+                row = conn.execute(t.select().where(
+                    (t.c.customer_id == key[0]) & (t.c.live == key[1])
+                )).mappings().first()
+                return {"url": row["url"], "events": list(row["events"]), "secret": row["secret"]} if row else None
+            table_name, _, from_row = _SIMPLE[collection]
+            t = self._t[table_name]
+            pk = list(t.primary_key)[0]
+            row = conn.execute(t.select().where(pk == doc_id)).mappings().first()
+            return from_row(dict(row)) if row else None
+
+    def put(self, collection: str, doc_id: str, doc: dict) -> None:
+        with self._engine.begin() as conn:
+            if collection == "sessions":
+                self._write_session(conn, {**doc, "id": doc_id})
+                return
+            if collection == "webhookConfig":
+                key = _webhook_key(doc_id)
+                if key is None:
+                    raise ValueError(f"legacy env-less webhookConfig id: {doc_id}")
+                self._upsert(conn, self._t["webhook_configs"], {
+                    "customer_id": key[0], "live": key[1], "url": doc.get("url"),
+                    "events": doc.get("events", []), "secret": doc["secret"],
+                })
+                return
+            table_name, to_row, _ = _SIMPLE[collection]
+            self._upsert(conn, self._t[table_name], to_row(doc_id, doc))
+
+    def update_session(self, session_id: str, fn: Callable[[dict], dict]) -> dict:
+        t = self._t["sessions"]
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                t.select().where(t.c.id == session_id).with_for_update()
+            ).mappings().one()
+            doc = self._session_docs(conn, [dict(row)])[0]
+            updated = fn(doc)
+            self._write_session(conn, updated)
+            return dict(updated)
+
+    def append_event(self, session_id: str, event: dict) -> None:
+        e = dict(event)
+        etype = e.pop("type", "")
+        with self._engine.begin() as conn:
+            conn.execute(self._t["session_events"].insert().values(
+                session_id=session_id, type=etype, data=e
+            ))
+
+    def events(self, session_id: str) -> list[dict]:
+        t = self._t["session_events"]
+        with self._engine.begin() as conn:
+            rows = conn.execute(
+                t.select().where(t.c.session_id == session_id).order_by(t.c.at, t.c.id)
+            ).mappings().all()
+        return [{"at": r["at"], "type": r["type"], **r["data"]} for r in rows]
+
+    def list_sessions(
+        self, customer_id: str, status: str | None, limit: int,
+        *, live: bool | None = None, before_created: str | None = None,
+    ) -> list[dict]:
+        t = self._t["sessions"]
+        q = t.select().where(t.c.customer_id == customer_id)
+        if status is not None:
+            q = q.where(t.c.status == status)
+        if live is not None:
+            q = q.where(t.c.live == live)
+        if before_created is not None:
+            q = q.where(t.c.created_at < _ts(before_created))
+        q = q.order_by(t.c.created_at.desc()).limit(limit)
+        with self._engine.begin() as conn:
+            rows = [dict(r) for r in conn.execute(q).mappings()]
+            return self._session_docs(conn, rows)
+
+    def list_events(self, customer_id: str, live: bool, limit: int, before_created: str | None = None) -> list[dict]:
+        t = self._t["events"]
+        q = t.select().where((t.c.customer_id == customer_id) & (t.c.live == live))
+        if before_created is not None:
+            q = q.where(t.c.created_at < _ts(before_created))
+        q = q.order_by(t.c.created_at.desc()).limit(limit)
+        with self._engine.begin() as conn:
+            return [_event_doc(dict(r)) for r in conn.execute(q).mappings()]
+
+    def list_by_customer(self, collection: str, customer_id: str) -> list[dict]:
+        with self._engine.begin() as conn:
+            if collection == "sessions":
+                t = self._t["sessions"]
+                rows = [dict(r) for r in conn.execute(t.select().where(t.c.customer_id == customer_id)).mappings()]
+                return self._session_docs(conn, rows)
+            table_name, _, from_row = _SIMPLE[collection]
+            t = self._t[table_name]
+            rows = conn.execute(t.select().where(t.c.customer_id == customer_id)).mappings()
+            return [from_row(dict(r)) for r in rows]
+
+    def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None:
+        from sqlalchemy.dialects.postgresql import insert
+
+        t = self._t["usage"]
+        stmt = insert(t).values(customer_id=customer_id, month=time.strftime("%Y%m"), metric=field, n=n)
+        with self._engine.begin() as conn:
+            conn.execute(stmt.on_conflict_do_update(
+                index_elements=["customer_id", "month", "metric"], set_={"n": t.c.n + stmt.excluded.n}
+            ))
+
+    def sweep_sessions(
+        self, *, before_epoch: float, statuses: list[str] | None = None,
+        live: bool | None = None, unerased: bool = False, limit: int = 500,
+    ) -> list[dict]:
+        t = self._t["sessions"]
+        q = t.select().where(t.c.expires_at < _epoch_ts(before_epoch))
+        if statuses is not None:
+            q = q.where(t.c.status.in_(statuses))
+        if live is not None:
+            q = q.where(t.c.live == live)
+        if unerased:
+            q = q.where(t.c.erased.is_(False))
+        with self._engine.begin() as conn:
+            rows = [dict(r) for r in conn.execute(q.limit(limit)).mappings()]
+            return self._session_docs(conn, rows)
+
+    def rate_count(self, key: str, window: int, n: int = 1) -> int:
+        from sqlalchemy.dialects.postgresql import insert
+
+        t = self._t["rate_windows"]
+        stmt = insert(t).values(
+            rate_key=key, window_id=window, n=n,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        with self._engine.begin() as conn:
+            return conn.execute(
+                stmt.on_conflict_do_update(
+                    index_elements=["rate_key", "window_id"], set_={"n": t.c.n + stmt.excluded.n}
+                ).returning(t.c.n)
+            ).scalar_one()
+
+
 _store: Store | None = None
 
 
 def store() -> Store:
     global _store
     if _store is None:
-        _store = MemoryStore() if settings().local else FirestoreStore()
+        if settings().sql_dsn:
+            _store = SQLStore(settings().sql_dsn)
+        elif settings().local:
+            _store = MemoryStore()
+        else:
+            _store = FirestoreStore()
     return _store

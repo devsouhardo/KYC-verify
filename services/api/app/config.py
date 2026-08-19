@@ -23,6 +23,8 @@ class Settings(BaseModel):
     face_service_url: str = os.getenv("FACE_SERVICE_URL", "")
     webhook_queue: str = os.getenv("WEBHOOK_QUEUE", "")  # full Cloud Tasks queue path
 
+    sql_dsn: str = os.getenv("VERITAS_SQL_DSN", "")  # set -> SQLStore replaces Firestore/memory
+
     ocr_provider: str = os.getenv("OCR_PROVIDER", "stub")  # stub | docai
     docai_location: str = os.getenv("DOCAI_LOCATION", "us")
     docai_processor_ocr: str = os.getenv("DOCAI_PROCESSOR_OCR", "")

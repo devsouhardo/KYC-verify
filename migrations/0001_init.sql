@@ -116,7 +116,7 @@ CREATE TABLE extracted_fields (
   name        TEXT NOT NULL,
   value       BYTEA,
   key_version SMALLINT,                            -- NULL = plaintext UTF-8
-  confidence  REAL NOT NULL DEFAULT 0,
+  confidence  DOUBLE PRECISION NOT NULL DEFAULT 0,  -- REAL would mangle 0.98 -> 0.9800000190…
   edited      BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (session_id, name)
 );
