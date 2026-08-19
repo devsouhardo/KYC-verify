@@ -19,6 +19,10 @@ class Store(Protocol):
     def list_sessions(self, customer_id: str, status: str | None, limit: int) -> list[dict]: ...
     def list_by_customer(self, collection: str, customer_id: str) -> list[dict]: ...
     def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None: ...
+    def sweep_sessions(
+        self, *, before_epoch: float, statuses: list[str] | None = None,
+        live: bool | None = None, unerased: bool = False, limit: int = 500,
+    ) -> list[dict]: ...
 
 
 class MemoryStore:
@@ -66,6 +70,20 @@ class MemoryStore:
         with self._lock:
             doc = self._data.setdefault("usage", {}).setdefault(key, {})
             doc[field] = doc.get(field, 0) + n
+
+    def sweep_sessions(
+        self, *, before_epoch: float, statuses: list[str] | None = None,
+        live: bool | None = None, unerased: bool = False, limit: int = 500,
+    ) -> list[dict]:
+        rows = [
+            dict(s)
+            for s in self._data.get("sessions", {}).values()
+            if s["expires_at_epoch"] < before_epoch
+            and (statuses is None or s["status"] in statuses)
+            and (live is None or s.get("live", True) == live)
+            and not (unerased and s.get("erased"))
+        ]
+        return rows[:limit]
 
 
 class FirestoreStore:
@@ -119,6 +137,22 @@ class FirestoreStore:
         self._db.collection("usage").document(key).set(
             {field: self._fs.Increment(n)}, merge=True
         )
+
+    def sweep_sessions(
+        self, *, before_epoch: float, statuses: list[str] | None = None,
+        live: bool | None = None, unerased: bool = False, limit: int = 500,
+    ) -> list[dict]:
+        # Cron sweeps (firestore.indexes.json carries the composites). The
+        # `erased == False` filter needs the field present: sessions are
+        # created with it since the sweep landed; older docs are skipped.
+        q = self._db.collection("sessions").where("expires_at_epoch", "<", before_epoch)
+        if statuses is not None:
+            q = q.where("status", "in", statuses)
+        if live is not None:
+            q = q.where("live", "==", live)
+        if unerased:
+            q = q.where("erased", "==", False)
+        return [d.to_dict() for d in q.limit(limit).stream()]
 
 
 _store: Store | None = None

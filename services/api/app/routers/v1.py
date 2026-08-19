@@ -69,6 +69,7 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         "redirect_url": body.redirect_url,
         "locale": body.locale,
         "status": state.CREATED,
+        "erased": False,  # present-at-creation so the cron sweeps can query it
         "attempts": {},
         "created_at": _now(),
         "expires_at_epoch": time.time() + expires_in,

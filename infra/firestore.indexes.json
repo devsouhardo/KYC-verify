@@ -24,6 +24,23 @@
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "expires_at_epoch", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "sessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "live", "order": "ASCENDING" },
+        { "fieldPath": "erased", "order": "ASCENDING" },
+        { "fieldPath": "expires_at_epoch", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "sessions",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "erased", "order": "ASCENDING" },
+        { "fieldPath": "expires_at_epoch", "order": "ASCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []
