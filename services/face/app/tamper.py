@@ -185,13 +185,23 @@ def ela_hotspot_signal(ctx: TamperContext) -> float:
 # strong second location = the clone's source (kind copy_move); several
 # disjoint locations = a repeating design element, dropped; none = foreign
 # content (kind splicing).
-# ponytail: thresholds tuned against the real e2e/fixtures/tamper set
-# (7/20 clone+splice fixtures localized at IoU>=0.3, 0/40 genuine false
-# positives — the misses are flat-on-flat pastes and pastes over content
-# that legitimately repeats, invisible to single-image pixel forensics);
-# retune against eval false-negatives once real tampered volume exists.
+# ponytail: thresholds tuned against the real e2e/fixtures/tamper set —
+# flat tier: 9/20 clone+splice fixtures localized at IoU>=0.3 with 0/40
+# genuine false positives (misses are flat-on-flat pastes, a self-
+# overwritten clone, and pastes pixel-identical to card design elements);
+# photographed tier (capture-simulated photo_* classes): 10/20 localized,
+# but 14/20 genuine photo controls flag — capture blur turns high-contrast
+# printed edges into 2-3px ramps whose centers still pass the 3px hard-step
+# ratio test (see PHOTO_GENUINE_KNOWN_FLAGGED in the tests, a ratchet).
+# Known ceiling: separating a blurred genuine edge from a post-capture
+# paste seam needs a multi-scale sharpness model, the next iteration here.
 PASTE_STEP_MIN = 13.0        # min luma jump for a hard step
 PASTE_STEP_CTX = 2.0         # step must exceed ctx * neighboring gradient
+PASTE_STEP_QUIET = 12.0      # ...and the neighborhood itself must be quiet: a
+                             # 1px digital paste seam sits in noise-level
+                             # gradient, while a genuine high-contrast edge
+                             # blurred by capture optics spreads 40+ into its
+                             # neighbors and still passes the ratio test alone
 PASTE_RUN_MIN = 10           # min seam run length (px)
 PASTE_MAX_FRAC = 0.6         # seam/rect longer than this fraction of the dim = card frame
 PASTE_LONE_GAP = 3           # companion step within this many px = drawn line, not a seam
@@ -337,10 +347,27 @@ def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
         total = float(np.mean(covs))
         support = sum(1 for c in covs if c >= 0.15)
         mismatch = _boundary_mismatch(gray, x, y, w, h)
+        # paste candidates must sit within the document: a rect that is, or
+        # borders, the dark image surround (tabletop/background in a
+        # photographed upload) is the card's own outline territory — its
+        # perspective-warped edge renders as a staircase of short hard steps
+        # that mimic contained seams. Median over the whole strip, so a small
+        # dark design element beside the rect doesn't trigger this.
+        interior = gray[y + 2:y + h - 2, x + 2:x + w - 2]
+        if interior.size and np.median(interior) < 50:
+            return  # the rect itself is mostly dark surround, not document
+        for out_strip in (
+            gray[y - 5:y - 1, x:x + w] if y - 5 >= 0 else None,
+            gray[y + h + 1:y + h + 5, x:x + w] if y + h + 5 <= height else None,
+            gray[y:y + h, x - 5:x - 1] if x - 5 >= 0 else None,
+            gray[y:y + h, x + w + 1:x + w + 5] if x + w + 5 <= width else None,
+        ):
+            if out_strip is not None and out_strip.size and np.median(out_strip) < 50:
+                return
         # two ways in: the normal path (two strong contained edges + decent
-        # perimeter coverage), or one PERFECT contained edge — a full seam the
-        # whole length of one side — backed by a higher content-mismatch bar
-        # (covers pastes whose other three sides land on similar content).
+        # perimeter coverage), or one PERFECT contained edge — a full seam
+        # the whole length of one side — backed by a higher content-mismatch
+        # bar (covers pastes whose other three sides land on similar content)
         support_ok = support >= (len(edges) - 1 if len(edges) >= 3 else len(edges))
         normal_path = (strong >= 2 and total >= PASTE_COV_TOTAL
                        and mismatch >= PASTE_MISMATCH_MIN and support_ok)
