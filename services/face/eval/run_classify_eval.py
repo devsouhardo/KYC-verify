@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Run an offline document-classification evaluation.
+
+The evaluator deliberately knows nothing about a model.  A real classifier
+can be passed to :func:`run_evaluation` later as a callable accepting an image
+path and returning a document-type string.
+"""
+
+import argparse
+import json
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_MANIFEST = "e2e/fixtures/docs/manifest.json"
+DEFAULT_FIXTURES_DIR = "e2e/fixtures/docs"
+
+
+def dummy_classify(image_path):
+    """Return a deterministic, dependency-free dummy document prediction.
+
+    The checksum makes predictions depend on the input filename while keeping
+    the classifier intentionally simple and imperfect.  It is useful for
+    proving the evaluation harness end to end before a model is available.
+    """
+
+    classes = ("bd_nid_smart", "bd_nid_old", "passport", "bd_dl")
+    checksum = sum((index + 1) * ord(character)
+                   for index, character in enumerate(Path(image_path).name))
+    return classes[checksum % len(classes)]
+
+
+def _repo_path(path_value, repo_root=REPO_ROOT):
+    """Resolve a CLI path relative to the repository root when needed."""
+
+    path = Path(path_value)
+    return path if path.is_absolute() else repo_root / path
+
+
+def _manifest_entries(manifest):
+    """Extract and validate entries from either a list or ``{"entries": []}``."""
+
+    entries = manifest.get("entries") if isinstance(manifest, dict) else manifest
+    if not isinstance(entries, list):
+        raise ValueError("manifest must be a JSON list or an object with an 'entries' list")
+
+    for index, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            raise ValueError("manifest entry %d must be an object" % index)
+        if not isinstance(entry.get("file"), str) or not entry["file"]:
+            raise ValueError("manifest entry %d must contain a non-empty 'file'" % index)
+        if not isinstance(entry.get("doc_type"), str) or not entry["doc_type"]:
+            raise ValueError("manifest entry %d must contain a non-empty 'doc_type'" % index)
+    return entries
+
+
+def _image_path(fixtures_dir, file_value):
+    """Resolve an entry's file under the fixture directory.
+
+    The fallback to the basename accommodates manifests that include a
+    ``docs/`` prefix while the caller already supplied ``e2e/fixtures/docs``.
+    """
+
+    file_path = Path(file_value)
+    if file_path.is_absolute():
+        return file_path
+
+    candidate = fixtures_dir / file_path
+    if candidate.exists() or not (fixtures_dir / file_path.name).exists():
+        return candidate
+    return fixtures_dir / file_path.name
+
+
+def run_evaluation(entries, fixtures_dir, classify):
+    """Classify every manifest entry and return ``(results, correct_count)``.
+
+    ``classify`` is the swap point for a real implementation: it receives a
+    :class:`~pathlib.Path` and returns the predicted document type.
+    """
+
+    results = []
+    correct_count = 0
+    for entry in entries:
+        image_path = _image_path(fixtures_dir, entry["file"])
+        predicted = classify(image_path)
+        if not isinstance(predicted, str) or not predicted:
+            raise ValueError("classifier must return a non-empty document-type string")
+        actual = entry["doc_type"]
+        correct = predicted == actual
+        correct_count += int(correct)
+        results.append({
+            "file": entry["file"],
+            "true": actual,
+            "predicted": predicted,
+            "correct": correct,
+        })
+    return results, correct_count
+
+
+def _print_report(results, correct_count):
+    """Print accuracy and a deterministic text confusion matrix."""
+
+    total = len(results)
+    accuracy = (correct_count / total * 100) if total else 0.0
+    labels = sorted({result["true"] for result in results} |
+                    {result["predicted"] for result in results})
+    matrix = defaultdict(Counter)
+    for result in results:
+        matrix[result["true"]][result["predicted"]] += 1
+
+    print("Evaluated %d samples" % total)
+    print("Accuracy: %.2f%% (%d/%d)" % (accuracy, correct_count, total))
+    print()
+    print("Confusion matrix (rows=true doc_type, cols=predicted doc_type):")
+    if not labels:
+        print("(no entries)")
+        return
+
+    row_label = "true\\predicted"
+    widths = [len(row_label)] + [len(label) for label in labels]
+    widths[0] = max(widths[0], max(len(label) for label in labels))
+    header = "  ".join([row_label.ljust(widths[0])] +
+                       [label.rjust(widths[index + 1])
+                        for index, label in enumerate(labels)])
+    print(header)
+    for true_label in labels:
+        row = [true_label.ljust(widths[0])]
+        row.extend(str(matrix[true_label][predicted_label]).rjust(widths[index + 1])
+                   for index, predicted_label in enumerate(labels))
+        print("  ".join(row))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--manifest",
+        default=DEFAULT_MANIFEST,
+        help="manifest JSON path (relative to repo root by default)",
+    )
+    parser.add_argument(
+        "--fixtures-dir",
+        default=DEFAULT_FIXTURES_DIR,
+        help="directory containing fixture images (relative to repo root by default)",
+    )
+    parser.add_argument(
+        "--dummy",
+        action="store_true",
+        help="use the built-in deterministic dummy classifier",
+    )
+    args = parser.parse_args(argv)
+
+    if not args.dummy:
+        parser.error("a classifier is not configured; pass --dummy")
+
+    manifest_path = _repo_path(args.manifest)
+    fixtures_dir = _repo_path(args.fixtures_dir)
+    with manifest_path.open(encoding="utf-8") as manifest_file:
+        entries = _manifest_entries(json.load(manifest_file))
+
+    results, correct_count = run_evaluation(entries, fixtures_dir, dummy_classify)
+    _print_report(results, correct_count)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
