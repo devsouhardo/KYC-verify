@@ -1,0 +1,17 @@
+# Every new issue and PR lands on the program board automatically —
+# replaces the UI-only "Auto-add to project" workflow, which has no API.
+# ADD_TO_PROJECT_PAT: token with `project` scope on the board owner account.
+name: add-to-project
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/add-to-project@v1.0.2
+        with:
+          project-url: https://github.com/users/ledgercross-team/projects/12
+          github-token: ${{ secrets.ADD_TO_PROJECT_PAT }}
