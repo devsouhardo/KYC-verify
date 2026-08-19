@@ -24,7 +24,7 @@ from app.doc_quality import score_doc_quality
 from app.insightface_adapter import FaceModelUnavailable, InsightFaceAdapter
 from app.matching import cosine_similarity
 from app.pad_adapter import MiniFasNetOnnxAdapter, PassivePadUnavailable
-from app.tamper import score_tamper
+from app.tamper import detect_tamper_regions, score_tamper
 
 app = FastAPI(title="veritas-face", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -270,7 +270,7 @@ def tamper_signals(body: PortraitBody):
     applicant, not suspicious, so ``missing_camera_metadata`` stays off for
     this route (see tamper.py's module docstring)."""
     raw = _gcs().bucket(settings().uploads_bucket).blob(f"{body.session_id}/doc-front.jpg").download_as_bytes()
-    return {"signals": score_tamper(raw)}
+    return {"signals": score_tamper(raw), "regions": detect_tamper_regions(raw)}
 
 
 @app.post("/warm")
