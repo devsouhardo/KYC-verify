@@ -37,7 +37,7 @@ reality diverges.
 ## Golden rules
 
 - Local-first: `scripts/dev-local.sh up` (quick = in-memory; `up full` = compose
-  with Firestore/GCS emulators + real face container — same code, no model swaps).
+  with Postgres + GCS emulator + real face container — same code, no model swaps).
 - Verify before ship: follow `.claude/skills/verify/SKILL.md` (tests → dev-local
   → `e2e/run.sh` → screenshot proof in PR).
 - State in Firestore, files in GCS, queues in Cloud Tasks — nothing assumes

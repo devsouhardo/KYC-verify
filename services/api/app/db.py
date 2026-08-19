@@ -639,4 +639,5 @@ def store() -> Store:
             _store = MemoryStore()
         else:
             _store = FirestoreStore()
+        print(f"veritas store backend: {type(_store).__name__}", flush=True)
     return _store

@@ -2,6 +2,29 @@
 # code against emulators, the real face container with baked models). Works on
 # Linux and macOS. `scripts/dev-local.sh up` drives this.
 services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: x
+    ports: ["5433:5432"] # host psql debugging; 5433 avoids a host postgres clash
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: alembic upgrade head before the API starts. Reuses the api image
+  # (alembic is in requirements.txt); migrations/ mounted from the repo root.
+  migrate:
+    build: services/api
+    volumes: ["./migrations:/migrations:ro"]
+    environment:
+      VERITAS_SQL_DSN: postgresql://postgres:x@postgres:5432/postgres
+    command: alembic -c /migrations/alembic.ini upgrade head
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   firestore:
     image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
     command: gcloud emulators firestore start --host-port=0.0.0.0:8200
@@ -31,8 +54,19 @@ services:
       STORAGE_EMULATOR_HOST: http://gcs:8300
       FACE_SERVICE_URL: http://face:8080
       VERIFY_BASE_URL: http://localhost:8088
+      # Primary store: Postgres (G0). Firestore emulator stays only until the
+      # G0.10 decommission; with the DSN set the API never touches it.
+      VERITAS_SQL_DSN: postgresql://postgres:x@postgres:5432/postgres
       # Real (non-local) code paths; only the endpoints are emulated.
       VERITAS_LOCAL: "0"
       VERITAS_SEED: "1"
     ports: ["8000:8080"]
-    depends_on: [firestore, gcs, face]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      firestore:
+        condition: service_started
+      gcs:
+        condition: service_started
+      face:
+        condition: service_started
