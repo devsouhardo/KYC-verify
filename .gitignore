@@ -15,3 +15,5 @@ sdks/ios/.build/
 
 # firebase deploy cache
 .firebase/
+e2e/fixtures/midv/data/
+e2e/fixtures/golden/local/

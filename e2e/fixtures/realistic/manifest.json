@@ -1,0 +1,406 @@
+[
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "front",
+    "country": "BD",
+    "face_id": 0
+  },
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_front_captured_00.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "front",
+    "country": "BD",
+    "face_id": 0
+  },
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_back_clean_00.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_back_captured_00.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_front_clean_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "front",
+    "country": "BD",
+    "face_id": 4
+  },
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_front_captured_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "front",
+    "country": "BD",
+    "face_id": 4
+  },
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_back_clean_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_nid_smart/bd_nid_smart_back_captured_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_smart",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_front_clean_01.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "front",
+    "country": "BD",
+    "face_id": 1
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_front_captured_01.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "front",
+    "country": "BD",
+    "face_id": 1
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_back_clean_01.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_back_captured_01.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_front_clean_05.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "front",
+    "country": "BD",
+    "face_id": 5
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_front_captured_05.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "front",
+    "country": "BD",
+    "face_id": 5
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_back_clean_05.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_nid_old/bd_nid_old_back_captured_05.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_nid_old",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_front_clean_02.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "front",
+    "country": "BD",
+    "face_id": 2
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_front_captured_02.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "front",
+    "country": "BD",
+    "face_id": 2
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_back_clean_02.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_back_captured_02.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_front_clean_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "front",
+    "country": "BD",
+    "face_id": 4
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_front_captured_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "front",
+    "country": "BD",
+    "face_id": 4
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_back_clean_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/bd_dl/bd_dl_back_captured_04.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "bd_dl",
+    "side": "back",
+    "country": "BD",
+    "face_id": null
+  },
+  {
+    "file": "docs/passport/passport_front_clean_03.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "passport",
+    "side": "front",
+    "country": "generic",
+    "face_id": 3
+  },
+  {
+    "file": "docs/passport/passport_front_captured_03.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "passport",
+    "side": "front",
+    "country": "generic",
+    "face_id": 3
+  },
+  {
+    "file": "docs/passport/passport_front_clean_00.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "clean",
+    "kind": "document",
+    "doc_type": "passport",
+    "side": "front",
+    "country": "generic",
+    "face_id": 0
+  },
+  {
+    "file": "docs/passport/passport_front_captured_00.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "quality_tier": "captured",
+    "kind": "document",
+    "doc_type": "passport",
+    "side": "front",
+    "country": "generic",
+    "face_id": 0
+  },
+  {
+    "file": "selfies/selfie_00_0.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 0,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_00_1.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 0,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_01_0.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 1,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_01_1.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 1,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_02_0.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 2,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_02_1.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 2,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_03_0.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 3,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_03_1.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 3,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_04_0.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 4,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_04_1.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 4,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_05_0.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 5,
+    "quality_tier": "clean"
+  },
+  {
+    "file": "selfies/selfie_05_1.jpg",
+    "provenance": "synthetic",
+    "notes": "synthetic specimen — fictional data, GAN portrait (person does not exist)",
+    "kind": "selfie",
+    "face_id": 5,
+    "quality_tier": "clean"
+  }
+]

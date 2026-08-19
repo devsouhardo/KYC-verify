@@ -20,15 +20,16 @@ has both, e.g. ``.venv/bin/python e2e/fixtures/tamper/generate_tamper_fixtures.p
 """
 
 import argparse
-import io
 import json
 import random
+import sys
 from pathlib import Path
 
-import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 FIXTURES_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(FIXTURES_ROOT.parent))
+from capture_sim import capture as _shared_capture  # noqa: E402
 DOCS_MANIFEST = FIXTURES_ROOT.parent / "docs" / "manifest.json"
 CLASSES = ("splice", "clone_stamp", "recompression", "screenshot")
 PHOTO_CLASSES = ("photo_splice", "photo_clone_stamp")
@@ -79,44 +80,8 @@ def _clone_stamp(image, rng):
 
 
 def _capture(image, rng):
-    """Simulate a phone photograph of the rendered card: tabletop margin,
-    slight perspective, lens blur, illumination ramp + vignette, sensor
-    noise, and one high-quality camera JPEG pass."""
-
-    width, height = image.size
-    canvas = Image.new("RGB", (width + 2 * CAPTURE_PAD, height + 2 * CAPTURE_PAD),
-                       CAPTURE_BACKGROUND)
-    canvas.paste(image, (CAPTURE_PAD, CAPTURE_PAD))
-    cw, ch = canvas.size
-
-    # perspective: jitter each corner inward by up to ~2.5% of the frame
-    jx, jy = 0.025 * cw, 0.025 * ch
-    quad = (
-        rng.uniform(0, jx), rng.uniform(0, jy),                    # NW
-        rng.uniform(0, jx), ch - rng.uniform(0, jy),               # SW
-        cw - rng.uniform(0, jx), ch - rng.uniform(0, jy),          # SE
-        cw - rng.uniform(0, jx), rng.uniform(0, jy),               # NE
-    )
-    photo = canvas.transform((cw, ch), Image.QUAD, quad,
-                             resample=Image.BILINEAR, fillcolor=CAPTURE_BACKGROUND)
-    photo = photo.filter(ImageFilter.GaussianBlur(rng.uniform(0.4, 0.8)))
-
-    array = np.asarray(photo).astype(np.float64)
-    yy, xx = np.mgrid[0:ch, 0:cw]
-    ramp = (1.0
-            + rng.uniform(-0.06, 0.06) * (xx / cw - 0.5) * 2
-            + rng.uniform(-0.06, 0.06) * (yy / ch - 0.5) * 2)
-    radius2 = ((xx - cw / 2) / (cw / 2)) ** 2 + ((yy - ch / 2) / (ch / 2)) ** 2
-    vignette = 1.0 - rng.uniform(0.04, 0.10) * radius2
-    array *= (ramp * vignette)[..., None]
-    noise = np.random.default_rng(rng.getrandbits(32))
-    array += noise.normal(0.0, rng.uniform(1.5, 3.0), array.shape)
-    photo = Image.fromarray(np.clip(array, 0, 255).astype("uint8"), "RGB")
-
-    camera_jpeg = io.BytesIO()
-    photo.save(camera_jpeg, format="JPEG", quality=rng.randrange(88, 96),
-               optimize=False, progressive=False)
-    return Image.open(io.BytesIO(camera_jpeg.getvalue())).convert("RGB")
+    """Phone-capture simulation — shared with the realistic set (capture_sim.py)."""
+    return _shared_capture(image, rng, pad=CAPTURE_PAD, background=CAPTURE_BACKGROUND)
 
 
 def _screenshot(image, rng):
