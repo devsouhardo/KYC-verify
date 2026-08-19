@@ -206,6 +206,7 @@
       <tr><td>review</td><td>Lands in review; resolve it from the sandbox dashboard to receive <code>review.opened</code> then <code>review.resolved</code></td></tr>
       <tr><td>expire</td><td>Session expires after 60 s regardless of <code>expires_in</code>; webhook <code>verification.expired</code></td></tr>
       <tr><td>wrongdoc</td><td>Extraction fails as <code>wrong_document</code>; journey shows the recapture path</td></tr>
+      <tr><td>blurdoc / glaredoc / cropdoc</td><td>Capture rejected by the pre-OCR quality gate: <code>quality_rejected</code> with <code>quality_reason</code> <code>blur</code> / <code>glare</code> / <code>crop</code>; journey shows the retake prompt for that problem</td></tr>
       <tr><td>slow</td><td>Decision delayed (~5 s sandbox): exercises your pending-state UI</td></tr>
     </table>
     </div>

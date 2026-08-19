@@ -20,6 +20,7 @@ from pydantic import BaseModel
 
 from app.challenge import challenge_verdict
 from app.config import settings
+from app.doc_quality import score_doc_quality
 from app.insightface_adapter import FaceModelUnavailable, InsightFaceAdapter
 from app.matching import cosine_similarity
 from app.pad_adapter import MiniFasNetOnnxAdapter, PassivePadUnavailable
@@ -245,6 +246,13 @@ def _write_object(bucket: str, path: str, data: bytes) -> None:
 
 class PortraitBody(BaseModel):
     session_id: str
+
+
+@app.post("/doc-quality")
+def doc_quality(body: PortraitBody):
+    """Pre-OCR retake gate: blur / glare / framing on the rectified front, so
+    an unreadable capture costs a Laplacian instead of a Document AI call."""
+    return score_doc_quality(_doc_image(body.session_id))
 
 
 @app.post("/warm")
