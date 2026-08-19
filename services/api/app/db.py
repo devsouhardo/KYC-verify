@@ -298,7 +298,9 @@ def _webhook_key(doc_id: str) -> tuple[str, bool] | None:
 def _event_row(doc_id: str, doc: dict) -> dict:
     return {
         "id": doc_id, "customer_id": doc["customer_id"], "type": doc["type"],
-        "live": doc["live"], "created_at": _ts(doc["created_at"]), "data": doc.get("data", {}),
+        # Events predating the env split carry no live flag; readers default
+        # it to True (list_events semantics), so the row does too.
+        "live": doc.get("live", True), "created_at": _ts(doc["created_at"]), "data": doc.get("data", {}),
     }
 
 

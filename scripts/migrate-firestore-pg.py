@@ -34,6 +34,21 @@ SKIPPED = {"rateLimits": "ephemeral 10s rate windows; SQL counters self-populate
 FLOAT_TOLERANCE = 0.001  # expires_at_epoch/at survive a timestamptz round-trip at µs
 
 
+def _same_instant(a: str, b: str) -> bool:
+    """Old docs carry second-precision timestamps ('…09Z'); SQLStore re-emits
+    them with microseconds ('…09.000000Z'). Same instant = not drift."""
+    from datetime import datetime, timezone
+
+    def parse(s: str):
+        fmt = "%Y-%m-%dT%H:%M:%S.%fZ" if "." in s else "%Y-%m-%dT%H:%M:%SZ"
+        return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+
+    try:
+        return parse(a) == parse(b)
+    except ValueError:
+        return False
+
+
 def docs_equal(source: dict, dest: dict | None) -> bool:
     """Field-by-field over the SOURCE keys: SQL-side defaults for keys the
     Firestore doc never had (scopes=['*'], retentionDays=90) are not drift."""
@@ -48,6 +63,8 @@ def docs_equal(source: dict, dest: dict | None) -> bool:
             if not docs_equal(value, got):
                 return False
         elif got != value:
+            if isinstance(value, str) and isinstance(got, str) and _same_instant(value, got):
+                continue
             return False
     return True
 
