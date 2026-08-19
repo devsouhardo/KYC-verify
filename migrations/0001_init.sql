@@ -1,0 +1,230 @@
+-- 0001_init.sql — G0.1: full relational schema for the Firestore -> Cloud SQL
+-- migration (issue #18). One table per collection in services/api/app/db.py,
+-- plus the auxiliary collections the code writes (tokens, webhookConfig,
+-- events, files, idempotency, rateLimits, audit, outbox).
+--
+-- Conventions:
+--   * IDs stay the app-generated TEXT ids ("cus_…", "vs_…", "lv_…", "ev_…").
+--   * Firestore's ISO-string created_at / float expires_at_epoch become
+--     TIMESTAMPTZ; the G0.3 adapter converts at the boundary. Microsecond
+--     precision is preserved, so string-cursor ordering == timestamp ordering.
+--   * PII-bearing values (extracted field values, face embedding) are opaque
+--     BYTEA blobs with a nullable key_version column: NULL = plaintext UTF-8
+--     today; when per-field envelope encryption lands (DEVIATIONS.md), the
+--     blob becomes ciphertext and key_version names the DEK version — no
+--     schema change needed.
+--   * Alembic arrives in G0.5; until then this file is applied with psql.
+
+BEGIN;
+
+-- Status machine (services/api/app/state.py). The value domain is enforced
+-- here; legal *transitions* stay in app code behind the CAS (G0.4).
+CREATE TYPE session_status AS ENUM (
+  'created',
+  'doc_captured',
+  'extracting',
+  'extraction_failed',
+  'face_pending',
+  'deciding',
+  'approved',
+  'review',
+  'declined',
+  'expired',
+  'abandoned_consent',
+  'canceled'
+);
+
+-- customers/{id}
+CREATE TABLE tenants (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL DEFAULT '',
+  redirect_domains TEXT[] NOT NULL DEFAULT '{}',
+  retention_days   INT NOT NULL DEFAULT 90 CHECK (retention_days BETWEEN 1 AND 3650),
+  monthly_cap      INT CHECK (monthly_cap >= 0),  -- NULL = uncapped
+  metadata         JSONB NOT NULL DEFAULT '{}',
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- apiKeys/{prefix} — hash is sha256(pepper + raw key); raw is never stored.
+CREATE TABLE api_keys (
+  prefix      TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES tenants(id),
+  key_hash    TEXT NOT NULL,
+  live        BOOLEAN NOT NULL,
+  revoked     BOOLEAN NOT NULL DEFAULT FALSE,
+  scopes      TEXT[] NOT NULL DEFAULT '{*}',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX api_keys_by_customer ON api_keys (customer_id);
+
+-- levels/{id} — customer_id NULL = shared/system level (v1.py accepts both).
+CREATE TABLE levels (
+  id                 TEXT PRIMARY KEY,
+  customer_id        TEXT REFERENCES tenants(id),
+  name               TEXT NOT NULL DEFAULT '',
+  documents          TEXT[] NOT NULL DEFAULT '{}',
+  steps              TEXT[] NOT NULL DEFAULT '{document,face}',
+  thresholds         JSONB NOT NULL DEFAULT '{}',
+  auto_approve       BOOLEAN NOT NULL DEFAULT TRUE,
+  thresholds_updated JSONB,  -- {at, by} audit stamp from /d threshold tweaks
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX levels_by_customer ON levels (customer_id);
+
+-- sessions/{id} — creation fields from v1.py create_session_for, plus the
+-- fields journey.py/dashboard.py attach as the verification progresses.
+-- extraction.fields is normalized into extracted_fields below; the extraction
+-- column keeps the non-PII remainder (path, checks).
+CREATE TABLE sessions (
+  id             TEXT PRIMARY KEY,
+  customer_id    TEXT NOT NULL REFERENCES tenants(id),
+  live           BOOLEAN NOT NULL,
+  level          TEXT NOT NULL REFERENCES levels(id),
+  reference      TEXT NOT NULL DEFAULT '',
+  redirect_url   TEXT NOT NULL DEFAULT '',
+  locale         TEXT NOT NULL DEFAULT 'en',
+  status         session_status NOT NULL DEFAULT 'created',
+  erased         BOOLEAN NOT NULL DEFAULT FALSE,
+  attempts       JSONB NOT NULL DEFAULT '{}',      -- {stage: count}
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at     TIMESTAMPTZ NOT NULL,             -- was expires_at_epoch (float)
+  -- attached during the journey
+  doc_type       TEXT,
+  corners        JSONB,                            -- {kind: flat quad points}
+  extraction     JSONB,                            -- {path, checks} — fields live in extracted_fields
+  id_number_key  TEXT,                             -- normalized doc-number key for duplicate detection
+  face_challenge JSONB,                            -- {prompt, issued_at}
+  face           JSONB,                            -- scores {match, liveness, ...}
+  decision       JSONB,                            -- {outcome, reasons[], decided_by, reviewer_note, decided_at}
+  evidence_paths JSONB,                            -- {name: {bucket, path, file_id}}
+  face_embed     BYTEA,                            -- biometric template, opaque (envelope-ready)
+  face_embed_key_version SMALLINT,                 -- NULL = plaintext
+  metadata       JSONB NOT NULL DEFAULT '{}'       -- customer-supplied metadata (PDF port)
+);
+-- List/pagination path: list_sessions(customer_id, status?, live, before_created).
+CREATE INDEX sessions_list ON sessions (customer_id, live, created_at DESC);
+-- Cron sweeps: expire_stale / purge-sandbox filter on expiry + status + erased.
+CREATE INDEX sessions_sweep ON sessions (expires_at);
+-- Duplicate-identity lookup among approved sessions (journey.py).
+CREATE INDEX sessions_id_number_key ON sessions (customer_id, id_number_key)
+  WHERE id_number_key IS NOT NULL;
+
+-- extraction.fields normalized: one row per extracted field, per-field
+-- confidence (issue: PDF port). value is an opaque blob — see header note.
+CREATE TABLE extracted_fields (
+  session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  value       BYTEA,
+  key_version SMALLINT,                            -- NULL = plaintext UTF-8
+  confidence  REAL NOT NULL DEFAULT 0,
+  edited      BOOLEAN NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (session_id, name)
+);
+
+-- sessions/{id}/events subcollection. No FK to sessions on purpose: the app
+-- also writes tenant-level audit streams under pseudo-ids ("settings",
+-- "keys", "offboard") via the same append_event path (dashboard.py).
+CREATE TABLE session_events (
+  id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  type       TEXT NOT NULL,
+  data       JSONB NOT NULL DEFAULT '{}'
+);
+CREATE INDEX session_events_stream ON session_events (session_id, at);
+
+-- tokens/{token} — journey link tokens (auth.py require_session_token).
+CREATE TABLE tokens (
+  token      TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX tokens_by_session ON tokens (session_id);
+
+-- webhookConfig/{customerId}_{env} — composite key replaces the string id.
+-- G0.7 migration: a legacy env-less doc is copied into both env rows.
+CREATE TABLE webhook_configs (
+  customer_id TEXT NOT NULL REFERENCES tenants(id),
+  live        BOOLEAN NOT NULL,
+  url         TEXT,
+  events      TEXT[] NOT NULL DEFAULT '{}',
+  secret      TEXT NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (customer_id, live)
+);
+
+-- events/{id} — webhook delivery log behind /v1/events (webhooks.py emit).
+CREATE TABLE events (
+  id          TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES tenants(id),
+  type        TEXT NOT NULL,
+  live        BOOLEAN NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL,
+  data        JSONB NOT NULL DEFAULT '{}'
+);
+CREATE INDEX events_list ON events (customer_id, live, created_at DESC);
+
+-- files/{id} — evidence file registry behind /v1/files/{id}.
+CREATE TABLE files (
+  id          TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES tenants(id),
+  session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  bucket      TEXT NOT NULL,
+  path        TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX files_by_session ON files (session_id);
+
+-- usage/{customerId_yyyymm} — the Firestore doc's dynamic counter fields
+-- (sessions_created, extraction_*, decisions_*, hist_*) become one row per
+-- metric; bump_usage is INSERT .. ON CONFLICT DO UPDATE SET n = usage.n + 1.
+CREATE TABLE usage (
+  customer_id TEXT NOT NULL REFERENCES tenants(id),
+  month       CHAR(6) NOT NULL,                    -- 'YYYYMM'
+  metric      TEXT NOT NULL,
+  n           BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (customer_id, month, metric)
+);
+
+-- idempotency/{sha256(rate_key:path:idem_key)} (middleware.py).
+CREATE TABLE idempotency (
+  id         TEXT PRIMARY KEY,
+  body_hash  TEXT NOT NULL,
+  response   TEXT NOT NULL,
+  status     SMALLINT NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now()   -- 24 h TTL, reaped by cron
+);
+CREATE INDEX idempotency_expiry ON idempotency (at);
+
+-- rateLimits/{key_window} — shared fixed-window counters (db.py rate_count).
+-- Firestore TTL reaping becomes a cron DELETE on expires_at.
+CREATE TABLE rate_windows (
+  rate_key   TEXT NOT NULL,
+  window_id  BIGINT NOT NULL,                      -- epoch // window seconds
+  n          INT NOT NULL DEFAULT 0,
+  expires_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (rate_key, window_id)
+);
+CREATE INDEX rate_windows_expiry ON rate_windows (expires_at);
+
+-- audit/{id} — tenant-scoped audit records written outside a session stream
+-- (v1.py patch_level). Found in code beyond the issue's table list.
+CREATE TABLE audit (
+  id          TEXT PRIMARY KEY,
+  customer_id TEXT REFERENCES tenants(id),
+  type        TEXT NOT NULL,
+  data        JSONB NOT NULL DEFAULT '{}',
+  at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- outbox/{event_id} — local-mode webhook delivery record (webhooks.py); tests
+-- assert on it, and G0.6 runs dev-local + e2e against Postgres.
+CREATE TABLE outbox (
+  event_id   TEXT PRIMARY KEY,
+  url        TEXT NOT NULL,
+  signature  TEXT NOT NULL,
+  body       TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+COMMIT;

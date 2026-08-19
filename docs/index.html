@@ -814,6 +814,28 @@ veritas-evidence/           # per-customer retention
       <text x="792" y="86" class="sl">bands</text>
     </svg>
     </div>
+    <h3 id="sql-schema">SQL schema (G0 target)</h3>
+    <p class="sub">The G0 milestone moves the primary store from Firestore to Cloud SQL PostgreSQL (see DEVIATIONS.md — the compliance workload is relational). <code>migrations/0001_init.sql</code> holds the full DDL; the collections above map to tables one-to-one, with three deliberate reshapes:</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Table</th><th>Key</th><th>Maps from / notes</th></tr>
+      <tr><td>tenants</td><td>id</td><td>customers/{id}; name, redirect_domains[], retention_days, monthly_cap, metadata jsonb</td></tr>
+      <tr><td>api_keys</td><td>prefix</td><td>apiKeys/{prefix}; key_hash, live, revoked, scopes[]; FK tenants</td></tr>
+      <tr><td>levels</td><td>id</td><td>levels/{id}; thresholds jsonb; customer_id NULL = shared level</td></tr>
+      <tr><td>sessions</td><td>id</td><td>sessions/{id}; status is a <code>session_status</code> enum (the 12 states above); expires_at_epoch becomes timestamptz expires_at; jsonb for attempts, corners, face, decision, evidence_paths, metadata; face_embed is an opaque bytea + key_version</td></tr>
+      <tr><td>extracted_fields</td><td>(session_id, name)</td><td>reshape 1 — extraction.fields normalized: per-field confidence + edited flag; value is an opaque bytea with nullable key_version so per-field envelope encryption can land without schema change</td></tr>
+      <tr><td>session_events</td><td>identity</td><td>sessions/{id}/events; no FK to sessions — the app also writes audit streams under pseudo-ids (settings, keys, offboard)</td></tr>
+      <tr><td>tokens</td><td>token</td><td>tokens/{token} journey link tokens; FK sessions, cascade</td></tr>
+      <tr><td>webhook_configs</td><td>(customer_id, live)</td><td>reshape 2 — webhookConfig/{customerId}_{env} string id becomes a composite key</td></tr>
+      <tr><td>events</td><td>id</td><td>events/{id}; index (customer_id, live, created_at desc) = the /v1/events cursor path</td></tr>
+      <tr><td>files</td><td>id</td><td>files/{id}; FK tenants + sessions</td></tr>
+      <tr><td>usage</td><td>(customer_id, month, metric)</td><td>reshape 3 — usage/{cus}_{yyyymm} dynamic counter fields become one row per metric; bump = upsert n+1</td></tr>
+      <tr><td>idempotency</td><td>id (sha256)</td><td>24 h TTL reaped by cron on the <code>at</code> index</td></tr>
+      <tr><td>rate_windows</td><td>(rate_key, window_id)</td><td>rateLimits/{key_window}; Firestore TTL reaping becomes a cron delete on expires_at</td></tr>
+      <tr><td>audit, outbox</td><td>id</td><td>small collections the code writes outside the spec table: level-change audit records; local-mode webhook outbox</td></tr>
+    </table>
+    </div>
+    <p class="sub">All tenant-owned tables carry a foreign key to tenants. Legal status <em>transitions</em> stay in app code behind the CAS (<code>state.transition</code>, G0.4); the enum enforces the value domain only.</p>
   </section>
 
   <section id="api">
