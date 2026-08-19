@@ -1,0 +1,80 @@
+# Mobile SDK contract
+
+One contract, three implementations (iOS, Android, React Native — see
+[README.md](README.md)). Anything here that drifts from the [Web SDK section
+of docs/integration.html](../docs/integration.html) is a bug: run
+`scripts/check-event-contract.py` before every release.
+
+DEVIATIONS.md settled this as full native capture, not a webview wrapper
+(G8) — so unlike `veritas.js`, these SDKs never load the hosted journey UI.
+They drive the same `/j/*` state machine directly and render native camera
+screens.
+
+## Session handoff
+
+1. Your backend creates a session server-side, same as the web quickstart:
+   `POST /v1/sessions` (API key auth) → `{ id, status, url, reference, level,
+   created_at }`.
+2. `url` is `{VERIFY_BASE_URL}/s/{token}` — the SDK never opens that URL. Take
+   the last path segment as the session token and pass only the token to the
+   app (over your own authenticated channel, not a public deep link).
+3. The app initializes the SDK with that token. The token is the only
+   credential the client ever holds — it scopes exactly one session via
+   `require_session_token` server-side, nothing more.
+4. Session state (progress, uploaded evidence) lives server-side. If the app
+   is killed and relaunched with the same token, re-init resumes at the
+   session's current step — nothing is re-uploaded. Once `expires_in` has
+   elapsed the session expires: `GET /j/session` returns `status: "expired"`,
+   `completed` fires with `expired`, and your backend gets
+   `verification.expired` to mint a fresh session for re-invite.
+
+## HTTP surface
+
+Everything below is `/j/*` (journey), authenticated by the session token —
+same endpoints the hosted web journey itself calls, so server behavior never
+forks per platform. No SDK ever holds an API key.
+
+| Call | Endpoint | Notes |
+|---|---|---|
+| Bootstrap | `GET /j/session?token=` | `{ status, locale, documents, steps, redirect_url }` — drives which native screens to show |
+| Consent | `POST /j/consent { token }` | Required before capture; fires `verification.started` webhook |
+| Warm the face service | `POST /j/warmup { token }` | Fire from the capture screen so `/j/face` hits a warm instance |
+| Request an upload slot | `POST /j/upload-url { token, kind, frame, doc_type?, corners? }` | `kind` is `doc-front` \| `doc-back` \| `selfie`; returns `{ url, path, headers? }` |
+| Upload the frame | `PUT` to the returned `url` | **G4 direct-upload**: a V4-signed GCS PUT, bytes never transit the API. Send `headers` verbatim (content-length-range). Local/emulated dev only: the url is `/j/upload-local/{kind}` on the API itself, same request shape |
+| Run extraction | `POST /j/extract { token }` | After both doc sides are uploaded; returns fields + portrait or a retry/review reason |
+| Confirm fields | `POST /j/confirm { token, edits? }` | Applicant-edited fields are marked `edited: true`, never treated as OCR truth |
+| Run liveness + match | `POST /j/face { token, frame_count }` | May return a `challenge` (turn-prompt) requiring another burst before it resolves |
+| Abandon | `POST /j/abandon { token }` | Consent decline or explicit exit |
+
+Errors are always `{ "error": { "code", "message" } }`; a `409` on any call
+means the session moved to a state that call no longer applies to (map it to
+the `error` event with `code: "bad_state"` and re-bootstrap).
+
+## Capture requirements
+
+Matches what the Web SDK's own camera pipeline asks for (`frontend/src/lib/camera.ts`),
+so extraction accuracy doesn't vary by platform:
+
+| Capture | Format | Resolution | Size |
+|---|---|---|---|
+| Document front/back | JPEG (`FFD8FF` magic bytes — enforced server-side) | ideal 2560×1440, floor ~1280×720 | up to 8 MiB (`upload_max_bytes`) per frame |
+| Selfie liveness burst | JPEG | reduced (host encodes for speed, not detail) | ~60 KB/frame typical, up to 64 frames per session |
+
+Selfie frames stream up as they're captured (`frame` index 0..63), not
+batched at the end — start the PUT for a frame as soon as it's encoded.
+
+## Events
+
+Event names and payloads are copy-exact with the Web SDK
+(`docs/integration.html`), so a customer's analytics code is portable across
+platforms:
+
+| Event | Fires when | Payload |
+|---|---|---|
+| `ready` | The SDK validated the token and rendered its first screen | `{ status }` |
+| `step` | The applicant moved to a new screen (`welcome`, `capture`, `selfie`, `result`, …) — the set of names may grow | `{ name }` |
+| `completed` | The journey reached a terminal state. UX signal only — the webhook + `GET /v1/sessions/{id}/result` remain the authoritative outcome | `{ status }` |
+| `error` | `unavailable`: the token is missing, expired, or the session can't be loaded. Native SDKs own camera permission directly, so there is no `unsupported_browser` case | `{ code }` |
+
+Payloads carry status strings only, never applicant data — same rule as the
+Web SDK.

@@ -1,0 +1,56 @@
+# Mobile SDK workspace CI (G8.1): builds all three package scaffolds and
+# guards the event contract they share with the Web SDK (sdks/README-contract.md).
+name: SDKs
+on:
+  push:
+    branches: [dev]
+    paths: ["sdks/**", "docs/integration.html", ".github/workflows/sdks.yml"]
+  pull_request:
+    paths: ["sdks/**", "docs/integration.html", ".github/workflows/sdks.yml"]
+
+jobs:
+  contract-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 sdks/scripts/check-event-contract.py
+
+  ios:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: swift-actions/setup-swift@v2
+      - run: swift build
+        working-directory: sdks/ios
+      - run: swift test
+        working-directory: sdks/ios
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - run: gradle build
+        working-directory: sdks/android
+
+  react-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdks/react-native/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: sdks/react-native
+      - run: npm run build
+        working-directory: sdks/react-native
+      - run: npm test
+        working-directory: sdks/react-native

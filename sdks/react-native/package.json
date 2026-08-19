@@ -1,0 +1,21 @@
+{
+  "name": "@veritas/react-native",
+  "version": "0.1.0",
+  "description": "Veritas KYC mobile SDK — React Native bridge over the native iOS/Android capture modules.",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": [
+    "lib"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "test": "node --test lib/index.test.js"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}

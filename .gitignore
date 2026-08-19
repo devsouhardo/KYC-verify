@@ -7,6 +7,11 @@ infra/terraform/*.tfstate*
 frontend/node_modules/
 frontend/dist/
 e2e/artifacts/
+sdks/react-native/node_modules/
+sdks/react-native/lib/
+sdks/android/.gradle/
+sdks/android/build/
+sdks/ios/.build/
 
 # firebase deploy cache
 .firebase/
