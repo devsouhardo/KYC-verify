@@ -335,13 +335,23 @@ def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
         covs = [c for c, _ in edges]
         strong = sum(1 for c, leak in edges if c >= PASTE_COV_EDGE and leak <= PASTE_CONTAIN_MAX)
         total = float(np.mean(covs))
-        if strong < 2 or total < PASTE_COV_TOTAL:
-            return
         support = sum(1 for c in covs if c >= 0.15)
-        if support < (len(edges) - 1 if len(edges) >= 3 else len(edges)):
-            return
         mismatch = _boundary_mismatch(gray, x, y, w, h)
-        if mismatch < PASTE_MISMATCH_MIN:
+        # two ways in: the normal path (two strong contained edges + decent
+        # perimeter coverage), or one PERFECT contained edge — a full seam the
+        # whole length of one side — backed by a higher content-mismatch bar
+        # (covers pastes whose other three sides land on similar content).
+        support_ok = support >= (len(edges) - 1 if len(edges) >= 3 else len(edges))
+        normal_path = (strong >= 2 and total >= PASTE_COV_TOTAL
+                       and mismatch >= PASTE_MISMATCH_MIN and support_ok)
+        # exactly ONE near-full edge (contained): two facing near-full edges
+        # with nothing on the other sides is the signature of two separate
+        # design elements (checkerboard squares) framing empty space, not of
+        # a paste — count edges >= 0.9 regardless of leak for that test
+        perfect = (sum(1 for c, _ in edges if c >= 0.9) == 1
+                   and any(c >= 0.9 and leak <= 0.12 for c, leak in edges))
+        perfect_path = perfect and total >= 0.3 and support >= 2 and mismatch >= 18.0
+        if not (normal_path or perfect_path):
             return
         inner_y = step_y[y + 2:y + h - 3, x:x + w]
         if inner_y.shape[0] > 0 and (inner_y.mean(axis=1) > 0.8).any():
@@ -349,7 +359,7 @@ def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
         inner_x = step_x[y:y + h, x + 2:x + w - 3]
         if inner_x.shape[1] > 0 and (inner_x.mean(axis=0) > 0.8).any():
             return
-        out.append((total * min(1.0, mismatch / 30.0), [x, y, w, h]))
+        out.append((total * min(1.0, mismatch / 30.0), [x, y, w, h], perfect_path and not normal_path))
 
     for i, (ya, xa0, xa1) in enumerate(hruns):
         for (yb, xb0, xb1) in hruns[i + 1:]:
@@ -378,11 +388,11 @@ def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
             add(xa - ww + 1, ya0, ww, ya1 - ya0)
 
     out.sort(key=lambda t: -t[0])
-    kept: list[tuple[float, list[int]]] = []
-    for score, box in out:
+    kept: list[tuple[float, list[int], bool]] = []
+    for score, box, perfect_only in out:
         if any(_iou(box, k[1]) > 0.2 for k in kept):
             continue
-        kept.append((score, box))
+        kept.append((score, box, perfect_only))
     return kept[:4]
 
 
@@ -418,8 +428,16 @@ def _classify_paste(gray: np.ndarray, box: list[int]) -> str:
         return "splicing"
     # one match blob = a clone's single source; several disjoint blobs = a
     # repeating design element (checkerboard squares, tiled art)
-    blobs = cv2.connectedComponents(
-        cv2.dilate((result >= PASTE_TM_REPEAT).astype(np.uint8), np.ones((5, 5), np.uint8)))[0] - 1
+    # only near-best matches count as alternative homes: a clone's source
+    # scores well above coincidental design lookalikes, while a repeating
+    # design element's homes all score about the same — and comparably sized:
+    # a sliver a fraction of the main blob's size is a partial lookalike
+    # (border strip, half a field), not another instance
+    near_best = max(PASTE_TM_REPEAT, best - 0.05)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(
+        cv2.dilate((result >= near_best).astype(np.uint8), np.ones((5, 5), np.uint8)), 8)
+    areas = sorted((stats[i][4] for i in range(1, n)), reverse=True)
+    blobs = sum(1 for a in areas if a >= 0.4 * areas[0]) if areas else 0
     if blobs >= 2:
         return "repeat"
     return "copy_move" if best >= PASTE_TM_CLONE else "splicing"
@@ -427,9 +445,15 @@ def _classify_paste(gray: np.ndarray, box: list[int]) -> str:
 
 def _detect_paste_regions(gray: np.ndarray) -> list[dict]:
     regions = []
-    for score, box in _paste_candidates(gray):
+    for score, box, perfect_only in _paste_candidates(gray):
         kind = _classify_paste(gray, box)
         if kind == "repeat":
+            continue
+        # a perfect-path candidate has only one seam's worth of evidence; if
+        # its content also lives elsewhere it is indistinguishable from a
+        # two-instance design repeat, so only a no-second-home (splicing)
+        # verdict is trustworthy there
+        if perfect_only and kind != "splicing":
             continue
         regions.append({"kind": kind, "bbox": box, "score": round(min(1.0, score), 4)})
     return regions

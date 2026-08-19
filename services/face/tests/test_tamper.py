@@ -148,6 +148,15 @@ CLONE_DETECTED = (
     "clone_stamp/tampered_clone_stamp_01.jpg",
     "clone_stamp/tampered_clone_stamp_03.jpg",
     "clone_stamp/tampered_clone_stamp_04.jpg",
+    "clone_stamp/tampered_clone_stamp_06.jpg",
+    "clone_stamp/tampered_clone_stamp_07.jpg",
+)
+# subset whose surviving source region template-matches back — these must
+# also carry the copy_move kind and clear the scalar flag threshold
+CLONE_COPY_MOVE_KIND = (
+    "clone_stamp/tampered_clone_stamp_01.jpg",
+    "clone_stamp/tampered_clone_stamp_03.jpg",
+    "clone_stamp/tampered_clone_stamp_06.jpg",
 )
 SPLICE_DETECTED = (
     "splice/tampered_splice_01.jpg",
@@ -170,9 +179,9 @@ def test_paste_region_overlaps_ground_truth_on_real_fixture(name):
     assert best >= 0.3, f"{name}: best IoU {best:.2f}, regions {regions}"
 
 
-@pytest.mark.parametrize("name", CLONE_DETECTED[:2])
+@pytest.mark.parametrize("name", CLONE_COPY_MOVE_KIND)
 def test_copy_move_kind_and_signal_on_real_clone_fixture(name):
-    """The two clones whose source region survives intact must be classified
+    """The clones whose source region survives intact must be classified
     copy_move (their content template-matches its single second home), and
     the scalar signal must clear the flag threshold."""
     raw = (TAMPER_DIR / name).read_bytes()
