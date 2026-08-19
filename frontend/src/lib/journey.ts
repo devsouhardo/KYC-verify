@@ -48,7 +48,7 @@ export const journey = {
   /** Notify the SDK host page of a lifecycle event. Payloads are status/code
       strings only — never applicant data — which is why "*" is a safe target
       (the host page's origin is unknowable from inside the frame). */
-  emit(type: "ready" | "completed" | "error", data: Record<string, string> = {}): void {
+  emit(type: "ready" | "step" | "completed" | "error", data: Record<string, string> = {}): void {
     if (this.embedded) window.parent.postMessage({ veritas: true, type, ...data }, "*");
   },
 

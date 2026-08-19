@@ -15,6 +15,14 @@ const STEPS = [
     user to their real browser. Copy-link is the concrete recovery. */
 export function UnsupportedBrowser() {
   const [copied, setCopied] = useState(false);
+  // Android webviews honor intent:// URIs, which hop straight to the default
+  // browser — the one-tap escape. iOS has no equivalent; copy-link it is.
+  const isAndroid = /Android/i.test(navigator.userAgent);
+
+  function openInBrowser() {
+    const u = new URL(window.location.href);
+    window.location.href = `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;action=android.intent.action.VIEW;end`;
+  }
 
   async function copyLink() {
     try {
@@ -57,7 +65,15 @@ export function UnsupportedBrowser() {
         </ol>
       </Card>
 
-      <Button block onClick={copyLink}>
+      {isAndroid ? (
+        <Button block onClick={openInBrowser}>
+          <span className={s.btnInner}>
+            <Icon name="compass" size={20} />
+            Open in browser
+          </span>
+        </Button>
+      ) : null}
+      <Button block variant={isAndroid ? "secondary" : undefined} onClick={copyLink}>
         <span className={s.btnInner}>
           <Icon name={copied ? "check" : "copy"} size={20} />
           {copied ? "Link copied" : "Copy link"}

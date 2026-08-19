@@ -44,8 +44,10 @@ export function ResolveSession() {
       return;
     }
     // In-app webviews can't run getUserMedia — send to the copy-link screen
-    // before touching any session state.
+    // before touching any session state. The SDK host page gets told so it can
+    // offer its own "open in browser" affordance.
     if (isInAppWebview()) {
+      journey.emit("error", { code: "unsupported_browser" });
       navigate("/unsupported", { replace: true });
       return;
     }

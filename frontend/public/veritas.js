@@ -37,7 +37,8 @@
       // only (never applicant data), set by the journey's emit().
       if (e.origin !== origin || !e.data || e.data.veritas !== true) return;
       var type = e.data.type;
-      var data = { status: e.data.status, code: e.data.code };
+      var data = {};
+      for (var k in e.data) if (k !== "veritas" && k !== "type") data[k] = e.data[k];
       if (opts.onEvent) opts.onEvent(type, data);
       if (type === "completed" && opts.onComplete) opts.onComplete(data);
       if (type === "error" && opts.onError) opts.onError(data);

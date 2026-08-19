@@ -19,7 +19,7 @@
       Veritas.mount({
         url: gui + "/index.html?api=" + encodeURIComponent(q.get("api")) + "&token=" + q.get("token"),
         container: "#kyc",
-        onEvent: (type, data) => log("EVENT " + type + " " + (data.status || data.code || "")),
+        onEvent: (type, data) => log("EVENT " + type + " " + (data.status || data.code || data.name || "")),
       });
     };
     document.body.appendChild(s);
