@@ -1,0 +1,1162 @@
+[
+  {
+    "file": "splice/tampered_splice_00.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        80,
+        104,
+        87,
+        20
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_dl/bd_dl_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_00.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_01.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        29,
+        41,
+        67,
+        20
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_01.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_02.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        151,
+        50,
+        75,
+        18
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_02.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_dl/bd_dl_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_03.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        50,
+        85,
+        73,
+        15
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_03.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_04.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        138,
+        145,
+        56,
+        15
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_04.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/passport/passport_front_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_05.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        32,
+        70,
+        74,
+        20
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/passport/passport_front_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_05.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_06.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        62,
+        94,
+        81,
+        23
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_06.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_07.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        144,
+        0,
+        78,
+        21
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_07.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_08.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        3,
+        93,
+        61,
+        19
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_08.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "splice/tampered_splice_09.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "splice"
+    ],
+    "regions": [
+      [
+        72,
+        96,
+        78,
+        21
+      ]
+    ],
+    "tamper_class": "splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "splice/genuine_splice_09.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "splice",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_00.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        184,
+        125,
+        50,
+        21
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_00.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_01.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        13,
+        113,
+        42,
+        19
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_01.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_02.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        207,
+        117,
+        36,
+        25
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_02.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_03.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        120,
+        2,
+        43,
+        17
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_03.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_04.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        38,
+        17,
+        53,
+        18
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/passport/passport_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_04.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/passport/passport_front_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_05.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        25,
+        9,
+        53,
+        27
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_dl/bd_dl_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_05.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_06.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        143,
+        25,
+        50,
+        18
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_06.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/passport/passport_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_07.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        47,
+        88,
+        34,
+        22
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_07.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_08.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        113,
+        69,
+        38,
+        26
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_08.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "clone_stamp/tampered_clone_stamp_09.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "clone_stamp"
+    ],
+    "regions": [
+      [
+        195,
+        117,
+        52,
+        26
+      ]
+    ],
+    "tamper_class": "clone_stamp",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "clone_stamp/genuine_clone_stamp_09.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "clone_stamp",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_00.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_00.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_01.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_01.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_02.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_02.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_03.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_03.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_04.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/passport/passport_front_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_04.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_dl/bd_dl_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_05.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_05.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_06.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_06.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/passport/passport_front_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_07.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_07.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_08.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_08.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "recompression/tampered_recompression_09.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "recompression"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "recompression",
+    "source": "docs/passport/passport_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "recompression/genuine_recompression_09.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "recompression",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_00.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_00.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_01.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_01.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_02.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_02.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_03.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_03.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_04.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/passport/passport_front_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_04.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_05.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_05.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_06.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_06.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/passport/passport_front_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_07.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_07.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_08.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_08.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/passport/passport_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "screenshot/tampered_screenshot_09.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "screenshot"
+    ],
+    "regions": [
+      [
+        0,
+        0,
+        256,
+        166
+      ]
+    ],
+    "tamper_class": "screenshot",
+    "source": "docs/passport/passport_front_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data"
+  },
+  {
+    "file": "screenshot/genuine_screenshot_09.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "screenshot",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  }
+]
