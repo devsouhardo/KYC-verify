@@ -89,6 +89,7 @@ CREATE TABLE sessions (
   attempts       JSONB NOT NULL DEFAULT '{}',      -- {stage: count}
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at     TIMESTAMPTZ NOT NULL,             -- was expires_at_epoch (float)
+  level_snapshot JSONB,                            -- level config as of session creation (G10.8); pipeline decides against this, never the live level. NULL = pre-G10.8 session, falls back to live
   -- attached during the journey
   doc_type       TEXT,
   corners        JSONB,                            -- {kind: flat quad points}

@@ -452,7 +452,7 @@ _SIMPLE = {
     "levelRevisions": ("level_revisions", _level_revision_row, _level_revision_doc),
 }
 
-_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths")
+_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths", "level_snapshot")
 
 
 def _session_row(doc: dict) -> tuple[dict, dict]:

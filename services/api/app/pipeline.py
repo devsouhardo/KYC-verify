@@ -37,6 +37,17 @@ def is_jpeg(data: bytes) -> bool:
     return data.startswith(JPEG_MAGIC)
 
 
+def session_level(doc: dict) -> dict:
+    """The level config a session is decided against: the snapshot taken at
+    creation (create_session_for), not the live level a dashboard edit can
+    change mid-flight (G10.8). Every decide-path read of "levels" for an
+    existing session must route through here, never through store() directly.
+    ponytail: sessions created before this shipped have no snapshot, so they
+    fall back to the live level — a live read has always been their behavior
+    and nothing on deploy should strand one mid-flight."""
+    return doc.get("level_snapshot") or store().get("levels", doc["level"]) or {}
+
+
 def thin(doc: dict) -> dict:
     """The no-PII session summary every webhook payload is built from."""
     return {"session_id": doc["id"], "reference": doc["reference"], "status": doc["status"]}
@@ -113,7 +124,7 @@ def run_extraction(doc: dict) -> dict:
     elif doc["status"] != state.EXTRACTING:
         raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot extract from {doc['status']}."}})
 
-    level = store().get("levels", doc["level"]) or {}
+    level = session_level(doc)
     thresholds = level.get("thresholds", {})
 
     # Sandbox fixtures (API doc): test-key sessions short-circuit by reference.
@@ -461,7 +472,7 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
     # S7): a fresh burst under an unpredictable prompt, then decide regardless.
     # Not available server-to-server: there the same score goes to the table,
     # which routes it to a human rather than silently approving.
-    level_t = (store().get("levels", doc["level"]) or {}).get("thresholds", {})
+    level_t = session_level(doc).get("thresholds", {})
     liveness_min = level_t.get("liveness_min", 0.90)
     from app.decisions import LIVENESS_DECLINE_FLOOR
 
@@ -478,7 +489,7 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
         doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
         return {"status": "challenge", "prompt": prompt}
     embed = scores.pop("embed", None)
-    level = store().get("levels", doc["level"]) or {}
+    level = session_level(doc)
     edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
 
     # Risk is scored BEFORE the decision, because the decision table reads it

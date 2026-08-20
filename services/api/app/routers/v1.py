@@ -109,6 +109,11 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         "attempts": {},
         "created_at": _now(),
         "expires_at_epoch": time.time() + expires_in,
+        # Frozen at creation (G10.8): the pipeline decides against this copy,
+        # never the live level, so an operator's mid-flight edit can't change
+        # the rules an in-flight applicant is judged by. `level` above is
+        # already loaded and validated, so this costs no extra read.
+        "level_snapshot": level,
         "metadata": {
             "notifications": {
                 **({"email": body.applicant_email} if body.applicant_email else {}),

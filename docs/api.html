@@ -239,7 +239,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 
   <section>
     <h2>Levels</h2>
-    <p class="sub">A level is a reusable verification recipe: which documents are allowed, which steps are required, and which thresholds apply. Sessions reference a level; tuning a level changes future sessions only.</p>
+    <p class="sub">A level is a reusable verification recipe: which documents are allowed, which steps are required, and which thresholds apply. A session snapshots its level's config at creation and decides against that snapshot for its whole lifetime — tuning a level only changes sessions created after the edit, never one already in flight.</p>
     <h3><span class="verb get">GET</span>/v1/levels · <span class="verb post">POST</span>/v1/levels · <span class="verb patch">PATCH</span>/v1/levels/{id}</h3>
 <pre><code>POST /v1/levels
 {
@@ -255,7 +255,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
   "auto_approve": true                      // false = everything lands in review
 }
 201 → { "id": "lv_h1a9…", …echo… }</code></pre>
-    <p class="sub">Threshold changes are audited and take effect immediately for new decisions. Deleting a level in use is a <code>409</code>; archive instead.</p>
+    <p class="sub">Threshold changes are audited and take effect immediately for sessions created after the change; a session already in flight keeps deciding against the config it captured at creation (its <code>level_snapshot</code>). Deleting a level in use is a <code>409</code>; archive instead.</p>
   </section>
 
   <section>
