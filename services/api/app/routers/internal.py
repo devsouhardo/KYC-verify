@@ -81,6 +81,14 @@ def retention_sweep(authorization: str = Header(default="")):
     return {"swept": swept}
 
 
+@router.post("/analytics-refresh")
+def analytics_refresh(authorization: str = Header(default="")):
+    """Nightly tenant/day dashboard rollup. Materialized-view refresh is a
+    complete replacement, so Scheduler retries are idempotent."""
+    _require_scheduler(authorization)
+    return {"tenant_days": store().refresh_analytics()}
+
+
 def _fetch(url: str) -> bytes:
     """Isolated so the tests can hand the refresh fixture bytes instead of
     reaching the network."""

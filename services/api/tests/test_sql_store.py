@@ -5,7 +5,7 @@ VERITAS_SQL_DSN=postgresql://postgres:x@localhost:5433/postgres pytest tests/tes
 
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -187,6 +187,47 @@ def test_velocity_counts_against_seeded_rows(sql_store):
         "cus_t", live=False, exclude_session="vs_v6", since_h=24,
         device_hash="", ip_hash="", id_number_key="",
     ) == {"device": 0, "ip": 0, "id_number": 0}
+
+
+def test_analytics_materialized_views_exact_and_idempotent(sql_store):
+    """The production adapter persists only aggregate columns and matches the
+    hand-worked tenant/day result, including percentile_cont interpolation."""
+    s = sql_store
+    created = datetime(2026, 8, 19, 10, tzinfo=timezone.utc)
+    rows = [
+        ("vs_an1", "approved", "passport", 0.10, 10),
+        ("vs_an2", "declined", "passport", 0.55, 30),
+        ("vs_an3", "review", "bd_nid_smart", 0.95, None),
+    ]
+    for sid, status, doc_type, risk, _ in rows:
+        doc = _session(sid, status=status, created=_iso(created))
+        doc.update({
+            "doc_type": doc_type,
+            "decision": {"outcome": status},
+            "risk_features": {"risk_score": risk},
+        })
+        s.put("sessions", sid, doc)
+    with s._engine.begin() as conn:
+        events = s._t["session_events"]
+        conn.execute(events.insert(), [
+            {"session_id": sid, "at": created + timedelta(seconds=latency),
+             "type": "status", "data": {"to": status}}
+            for sid, status, _, _, latency in rows if latency is not None
+        ])
+
+    assert s.refresh_analytics() == 1
+    expected = [
+        {"date": "2026-08-19", "volume": 3, "pass_rate": 1 / 3},
+    ]
+    assert s.analytics("cus_t", date(2026, 8, 19), "summary") == expected
+    assert s.analytics("cus_t", date(2026, 8, 19), "latency") == [
+        {"date": "2026-08-19", "p50_ms": 20_000.0, "p95_ms": 29_000.0},
+    ]
+    before = {metric: s.analytics("cus_t", date(2026, 8, 19), metric) for metric in (
+        "summary", "doc-mix", "decision-mix", "risk-distribution", "latency"
+    )}
+    assert s.refresh_analytics() == 1
+    assert {metric: s.analytics("cus_t", date(2026, 8, 19), metric) for metric in before} == before
 
 
 def test_list_events_and_by_customer(sql_store):
