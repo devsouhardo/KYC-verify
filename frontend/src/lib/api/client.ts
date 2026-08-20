@@ -8,6 +8,7 @@
 
 import { idToken, refreshIdToken, signOut } from "../auth";
 import { journey } from "../journey";
+import { CAPTURE_JPEG_QUALITY } from "../image-quality";
 import type { Signals } from "../signals";
 import type {
   ApiError,
@@ -94,7 +95,7 @@ function post<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
 
 /** Re-encode any capture (camera frame, gallery pick, HEIC) to a normalized
     JPEG. createImageBitmap applies EXIF orientation so uploads are upright. */
-export async function toJpeg(source: Blob, maxDim = 1600): Promise<Blob> {
+export async function toJpeg(source: Blob, maxDim = 1600, quality = CAPTURE_JPEG_QUALITY): Promise<Blob> {
   const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
   const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement("canvas");
@@ -105,7 +106,7 @@ export async function toJpeg(source: Blob, maxDim = 1600): Promise<Blob> {
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/jpeg", 0.9),
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/jpeg", quality),
   );
 }
 

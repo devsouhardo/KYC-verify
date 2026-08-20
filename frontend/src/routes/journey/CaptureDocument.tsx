@@ -8,6 +8,7 @@ import { api, sidesFor, toJpeg, type DocumentSide } from "../../lib/api";
 import { useCamera } from "../../lib/camera";
 import { analyzeSource, quadToPixels } from "../../lib/docdetect";
 import { journey } from "../../lib/journey";
+import { imageQualityMessage, measureImageQuality, type ImageQuality } from "../../lib/image-quality";
 import s from "./CaptureDocument.module.css";
 
 const STEPS = [
@@ -25,6 +26,7 @@ interface Pending {
   /** Full frame, for the corner editor. */
   fullUrl: string;
   corners: number[][] | null;
+  quality: ImageQuality | null;
 }
 
 /** Quad detection on the captured still — one pass per photo instead of a
@@ -62,7 +64,7 @@ async function previewUrlFor(blob: Blob, corners: number[][] | null): Promise<st
   canvas.getContext("2d")?.drawImage(bmp, x0, y0, w, h, 0, 0, w, h);
   bmp.close();
   return new Promise((resolve) =>
-    canvas.toBlob((b) => resolve(URL.createObjectURL(b ?? blob)), "image/jpeg", 0.9),
+    canvas.toBlob((b) => resolve(URL.createObjectURL(b ?? blob)), "image/jpeg", 0.82),
   );
 }
 
@@ -263,6 +265,7 @@ export function CaptureDocument() {
     const [width, height] = [bmp.width, bmp.height];
     bmp.close();
     const corners = await detectCorners(blob);
+    const quality = await measureImageQuality(blob);
     const p: Pending = {
       blob,
       width,
@@ -270,9 +273,17 @@ export function CaptureDocument() {
       corners,
       previewUrl: await previewUrlFor(blob, corners),
       fullUrl: URL.createObjectURL(blob),
+      quality,
     };
     setPending(p);
-    startUpload(p);
+    if (quality?.warnings.length) {
+      setError(imageQualityMessage(quality.warnings));
+    } else {
+      // Do not spend bandwidth on a frame the local pre-check already knows
+      // is unreadable. The server gate remains authoritative and still runs
+      // for browsers that cannot perform this canvas pass.
+      startUpload(p);
+    }
     if (back && frontHash.current) {
       setSameSideWarn(hashDistance(frontHash.current, await frameHash(blob)) < SAME_SIDE_DISTANCE);
     }
@@ -295,6 +306,10 @@ export function CaptureDocument() {
 
   async function confirm() {
     if (!pending) return;
+    if (pending.quality?.warnings.length) {
+      setError(imageQualityMessage(pending.quality.warnings));
+      return;
+    }
     setBusy(true);
     setError(null);
     let ok = uploadJob.current ? await uploadJob.current : false;
@@ -360,7 +375,7 @@ export function CaptureDocument() {
     const p: Pending = { ...pending, corners, previewUrl: await previewUrlFor(pending.blob, corners) };
     setPending(p);
     setEditing(false);
-    startUpload(p); // re-mint: corners travel with the upload
+    if (!p.quality?.warnings.length) startUpload(p); // re-mint: corners travel with the upload
   }
 
   const sideLabel = back ? "back of your ID" : sides.length > 1 ? "front of your ID" : "photo page";
@@ -393,7 +408,7 @@ export function CaptureDocument() {
         onBack={clearPending}
         footer={
           <div className="stack-sm">
-            <Button block loading={busy} onClick={() => void confirm()}>
+            <Button block loading={busy} disabled={Boolean(pending.quality?.warnings.length)} onClick={() => void confirm()}>
               Use this photo
             </Button>
             <Button block variant="secondary" disabled={busy} onClick={() => setEditing(true)}>
