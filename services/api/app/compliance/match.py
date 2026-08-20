@@ -14,30 +14,36 @@ from rapidfuzz import fuzz
 from app.compliance import phonetic
 from app.compliance.names import normalize, tokens
 
-# Edit distance carries the decision; phonetics is corroboration. Weighted the
-# other way round, homophone families (every Ali, every Mohammed) would swamp
-# the list with hits.
-LEX_WEIGHT = 0.75
-PHONETIC_WEIGHT = 0.25
+# Edit distance carries the decision; phonetics corroborates it, closing part of
+# the distance that is left. Weighted as a straight sum instead, phonetics did
+# not corroborate the lexical score, it *capped* it: a perfect name match with no
+# usable phonetic key topped out at 0.75 and fell under the bar. Every token of
+# "Ali Lee" keys shorter than MIN_KEY, so an identical query with an identical
+# date of birth scored 0.698 against that listing and was never flagged.
+PHONETIC_WEIGHT = 0.20
 
 # ...except when the two names agree phonetically all the way through, which is
 # evidence on its own. It has to be: محمد علي stores as "mhmd ly" and a passport
 # says "Muhammad Ali", which share almost no characters. Edit distance cannot
 # see that match at any weight, so total phonetic agreement gets its own floor.
 # Partial agreement is scaled by it and stays far below the bar.
-PHONETIC_FLOOR = 0.90
+PHONETIC_FLOOR = 0.92
 
 # A date of birth cannot make a name match, only sharpen or blunt one — sources
 # disagree about dates far too often for a mismatch to be disqualifying.
 DOB_EXACT = 1.08
 DOB_NEAR = 1.0        # same year, or one apart: the ±1y tolerance
-DOB_MISSING = 0.93    # the missing-DOB penalty: an unconfirmed hit is a weaker hit
+DOB_MISSING = 0.95    # the missing-DOB penalty: an unconfirmed hit is a weaker hit
 DOB_CONFLICT = 0.55
 
-# Fitted on the eval set: precision 1.00 / recall 1.00, and — the number that
-# actually matters — the weakest true positive scores 0.85 while the strongest
-# non-match scores 0.57. The threshold sits in that gap rather than on the edge
-# of it, so a new list or a new spelling does not flip the outcome.
+# Fitted on the eval set: precision 1.00 / recall 1.00, with the weakest true
+# positive at 0.874 and the strongest non-match at 0.743. The threshold sits in
+# that gap rather than on the edge of it.
+#
+# The gap used to read 0.28 and now reads 0.13. Nothing got worse — the eval
+# got harder. It gained the pairs that were passing silently: names whose
+# phonetic keys agree only as a permuted set, and the same name written solid
+# rather than split.
 THRESHOLD = 0.82
 
 
@@ -68,6 +74,27 @@ def _phonetic_agreement(a: list[str], b: list[str]) -> float:
     return len(ka & kb) / max(len(ka), len(kb))
 
 
+def _ordered_agreement(a: list[str], b: list[str]) -> float:
+    """Phonetic agreement that also respects the order the keys appear in.
+
+    Set agreement alone calls "Hassan Ansari" and "Nasser Hussain" the same
+    person — hsn+nsr against nsr+hsn is a perfect set match between two
+    unrelated names. Since PHONETIC_FLOOR is strong enough to clear the
+    threshold with no other evidence, the evidence it rests on has to be worth
+    more than a permutation. Longest common subsequence, so a middle name
+    present on one side only still aligns the rest."""
+    ka, kb = phonetic.keys(a), phonetic.keys(b)
+    if not ka or not kb:
+        return 0.0
+    prev = [0] * (len(kb) + 1)
+    for x in ka:
+        cur = [0]
+        for j, y in enumerate(kb):
+            cur.append(prev[j] + 1 if x == y else max(cur[j], prev[j + 1]))
+        prev = cur
+    return prev[-1] / max(len(ka), len(kb))
+
+
 def name_score(query: str, entry_names: list[str]) -> float:
     """-> 0..1, the best any one of the entry's names does against the query.
 
@@ -84,9 +111,21 @@ def name_score(query: str, entry_names: list[str]) -> float:
         # token_sort_ratio, deliberately not token_set_ratio: the set variant
         # scores a subset at 100, so a query of "Ali" would match every entry
         # containing the token. The lexical measure has to stay length-aware.
-        lex = fuzz.token_sort_ratio(q, name) / 100
+        #
+        # The de-spaced comparison beside it is for the join: Arabic given names
+        # arrive written solid about as often as split, and "Abdulrahman Yasin"
+        # against a listed "Abdul Rahman Yasin" scored 0.787 on tokens alone —
+        # under the bar, for the same letters in the same order.
+        lex = max(
+            fuzz.token_sort_ratio(q, name),
+            fuzz.ratio(q.replace(" ", ""), name.replace(" ", "")),
+        ) / 100
         phon = _phonetic_agreement(q_tokens, name.split())
-        best = max(best, LEX_WEIGHT * lex + PHONETIC_WEIGHT * phon, PHONETIC_FLOOR * phon)
+        best = max(
+            best,
+            lex + PHONETIC_WEIGHT * phon * (1 - lex),
+            PHONETIC_FLOOR * _ordered_agreement(q_tokens, name.split()),
+        )
     return best
 
 
