@@ -29,6 +29,7 @@ COLLECTION_TABLES = {
     "riskLabels": "risk_labels",
     "watchlistEntries": "watchlist_entries",
     "jurisdictionRules": "jurisdiction_rules",
+    "levelRevisions": "level_revisions",
 }
 
 # session doc field -> column (expires_at_epoch becomes TIMESTAMPTZ expires_at;

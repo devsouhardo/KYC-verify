@@ -236,8 +236,9 @@ export interface AnalyticsRiskPoint {
 }
 
 /** A verification level: which documents are accepted, which steps run, and the
-    score floors the decision engine applies. Managed through the API, read-only
-    in the dashboard. */
+    score floors the decision engine applies. Editable in the dashboard (G10.6
+    flow builder) through PATCH /d/levels/{id}, which reuses the customer API's
+    own PATCH /v1/levels/{id} validation server-side. */
 export interface Level {
   id: string;
   name: string;
@@ -245,6 +246,19 @@ export interface Level {
   steps: string[];
   thresholds: Record<string, number>;
   auto_approve: boolean;
+}
+
+/** The fields a level-config save may change — same shape PATCH /v1/levels/{id}
+    accepts, so a builder save and a hand-written API call are byte-identical. */
+export type LevelPatch = Partial<Pick<Level, "name" | "documents" | "steps" | "thresholds" | "auto_approve">>;
+
+/** A snapshot of a level's config as it stood before some change (G10.6). */
+export interface LevelRevision {
+  id: string;
+  level_id: string;
+  snapshot: LevelPatch;
+  created_by: string;
+  created_at: string;
 }
 
 /** An API key as the dashboard may see it — never the secret, only its prefix. */

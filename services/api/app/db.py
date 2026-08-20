@@ -399,6 +399,20 @@ def _watchlist_entry_doc(r: dict) -> dict:
     }
 
 
+def _level_revision_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "id": doc_id, "customer_id": doc["customer_id"], "level_id": doc["level_id"],
+        "snapshot": doc["snapshot"], "created_by": doc.get("created_by", ""), "created_at": _ts(doc["created_at"]),
+    }
+
+
+def _level_revision_doc(r: dict) -> dict:
+    return {
+        "id": r["id"], "customer_id": r["customer_id"], "level_id": r["level_id"],
+        "snapshot": r["snapshot"], "created_by": r["created_by"], "created_at": _iso(r["created_at"]),
+    }
+
+
 _JURISDICTION_FIELDS = ("name", "required_steps", "required_doc_classes", "retention_min_days", "notes")
 
 
@@ -433,6 +447,9 @@ _SIMPLE = {
     # so a single get() reads the same on Postgres as it does in memory (G5.1).
     "watchlistEntries": ("watchlist_entries", _watchlist_entry_row, _watchlist_entry_doc),
     "jurisdictionRules": ("jurisdiction_rules", _jurisdiction_row, _jurisdiction_doc),
+    # Append-only, like riskLabels: a level edit inserts a fresh lr_ row, never
+    # updates or deletes one (G10.6).
+    "levelRevisions": ("level_revisions", _level_revision_row, _level_revision_doc),
 }
 
 _SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths")
