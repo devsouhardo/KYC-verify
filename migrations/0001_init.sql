@@ -98,6 +98,7 @@ CREATE TABLE sessions (
   face           JSONB,                            -- scores {match, liveness, ...}
   tamper         JSONB,                            -- {probability, signals, regions} — fused tamper score (G2.4)
   risk_features  JSONB,                            -- {features, risk_score, risk_flags, fraud_category} frozen at decision time (G3.3/G3.4)
+  screening      JSONB,                            -- watchlist screening outcome (G5.3): filed whenever screening ran, hit or not
   decision       JSONB,                            -- {outcome, reasons[], decided_by, reviewer_note, decided_at}
   evidence_paths JSONB,                            -- {name: {bucket, path, file_id}}
   face_embed     BYTEA,                            -- biometric template, opaque (envelope-ready)

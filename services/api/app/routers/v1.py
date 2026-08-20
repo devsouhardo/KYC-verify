@@ -494,3 +494,20 @@ def get_file(file_id: str, key=Depends(scoped("files"))):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such file."}})
     store().append_event(rec["session_id"], {"type": "evidence_url_issued", "file": file_id})
     return RedirectResponse(objects().signed_get_url(rec["bucket"], rec["path"]), status_code=302)
+
+
+@router.get("/watchlists/check")
+def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance"))):
+    """Screen a name against the loaded sanctions lists without opening a
+    session (G5.3): the door for a customer's own onboarding checks and for
+    re-screening an existing book against today's lists.
+
+    The lists that were consulted come back even when nothing matched — "no
+    hits" is only meaningful next to what was actually searched, and a
+    regulator asking "what did you check against on the 3rd" needs the answer
+    to be in the response, not inferred."""
+    from app.compliance.screen import check
+
+    if not name.strip():
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "A name is required."}})
+    return check(name.strip(), dob.strip())

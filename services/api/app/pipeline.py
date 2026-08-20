@@ -503,19 +503,29 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
     outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited, doc.get("tamper", {}), risk)
     if not level.get("auto_approve", True) and outcome == "approved":
         outcome, reasons = "review", ["auto_approve_disabled"]
-    if doc.get("live", True):
-        # Gates outside the decision table because they can only ever demote:
-        # the same face approved under a different ID number, and sanctions/PEP
-        # screening (a no-op until SCREENING_URL is configured).
-        from app.screening import screen
+    # Gates outside the decision table because they can only ever demote.
+    from app import screening
 
-        extra = ["face_reuse"] if reused else []
+    extra: list[str] = []
+    screened: dict = {}
+    # The same face approved under a different ID number (G3.5). Live only:
+    # every sandbox session shares one stub portrait by design.
+    if doc.get("live", True) and reused:
+        extra.append("face_reuse")
+    # Watchlist screening (G5.3), gated on the level's steps rather than on
+    # live: the lists are local and free, and a customer has to be able to
+    # prove their compliance wiring works in sandbox before going live.
+    if screening.STEP in level.get("steps", []):
         fields = doc["extraction"]["fields"]
-        extra += screen((fields.get("full_name") or {}).get("value"), (fields.get("date_of_birth") or {}).get("value"))
-        if extra:
-            reasons = [*reasons, *extra]
-            if outcome == "approved":
-                outcome = "review"
+        screened = screening.screen(
+            (fields.get("full_name") or {}).get("value"),
+            (fields.get("date_of_birth") or {}).get("value"),
+        )
+        extra += screened["flags"]
+    if extra:
+        reasons = [*reasons, *extra]
+        if outcome == "approved":
+            outcome = "review"
 
     decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     evidence = evidence_paths(doc["id"], doc["customer_id"])
@@ -524,6 +534,9 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
         lambda d: {
             **d, "face": scores, "decision": decision, "evidence_paths": evidence,
             "risk_features": risk,
+            # Filed whenever screening ran, hit or no hit: the audit export
+            # (G5.5) has to be able to show a regulator that we looked.
+            **({"screening": screened} if screened else {}),
             **({"face_embed": embed} if embed else {}),
             **({"tamper": doc["tamper"]} if "tamper" in doc else {}),
         },
