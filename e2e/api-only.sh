@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# API-only integration path (G4.1-G4.3): no hosted journey, no browser — the
+# API-only integration path (G4.1-G4.4): no hosted journey, no browser — the
 # customer POSTs the document sides and the selfie burst, and the session
 # walks the same milestones the browser journey does.
 # Usage: API_URL=http://localhost:8000 TEST_KEY=vk_test_... ./e2e/api-only.sh
@@ -69,7 +69,14 @@ else
 fi
 rm -f "$REPORT"
 
-# 5. Not-a-JPEG is rejected before any pipeline spend.
+# 5. Bulk invites: per-row results, a bad row failing alone.
+batch=$(api -X POST "$API_URL/v1/sessions/batch" -H 'Content-Type: application/json' \
+  -d "{\"sessions\":[{\"level\":\"$LEVEL\",\"reference\":\"batch-a\"},{\"level\":\"lv_nope\",\"reference\":\"batch-b\"},{\"level\":\"$LEVEL\",\"reference\":\"batch-c\"}]}")
+echo "batch -> $(jq -c '{created, failed, codes: [.data[] | .error.code // "ok"]}' <<<"$batch")"
+[ "$(jq -r .created <<<"$batch")" = 2 ] || fail "batch created count wrong: $batch"
+[ "$(jq -r '.data[1].error.code' <<<"$batch")" = invalid_level ] || fail "bad row is not the one that failed: $batch"
+
+# 6. Not-a-JPEG is rejected before any pipeline spend.
 out=$(new_session "api-badbytes-$RANDOM"); bad_sid=$(jq -r .id <<<"$out")
 BAD=$(mktemp /tmp/veritas-bad-XXXX.gif); printf 'GIF89a not a jpeg' > "$BAD"
 code=$(api -o /tmp/veritas-bad-resp.json -w '%{http_code}' -X POST "$API_URL/v1/sessions/$bad_sid/documents" -F "front=@$BAD")
@@ -78,7 +85,7 @@ rm -f "$BAD"
 echo "non-JPEG -> $code $(jq -c .error.code /tmp/veritas-bad-resp.json)"
 [ "$(api "$API_URL/v1/sessions/$bad_sid" | jq -r .status)" = created ] || fail "rejected upload still moved the session"
 
-# 6. Oversized body is refused by the guard, not by the pipeline. Pushing 17 MB
+# 7. Oversized body is refused by the guard, not by the pipeline. Pushing 17 MB
 # is only worth it locally — against a deployed API it would cost a slow
 # upload on every deploy, and the unit suite already pins the per-side cap.
 if [[ "$API_URL" == *localhost* || "$API_URL" == *127.0.0.1* ]]; then
@@ -89,4 +96,4 @@ if [[ "$API_URL" == *localhost* || "$API_URL" == *127.0.0.1* ]]; then
   echo "oversized -> $code $(jq -c .error.code /tmp/veritas-big-resp.json)"
 fi
 
-echo "api-only OK: upload -> extraction -> liveness -> decision -> signed report, passive-only routing, and the rejection paths, against $API_URL"
+echo "api-only OK: upload -> extraction -> liveness -> decision -> signed report, plus batch invites, passive-only routing and the rejection paths, against $API_URL"
