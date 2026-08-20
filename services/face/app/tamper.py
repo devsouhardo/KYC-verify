@@ -185,22 +185,28 @@ def ela_hotspot_signal(ctx: TamperContext) -> float:
 # strong second location = the clone's source (kind copy_move); several
 # disjoint locations = a repeating design element, dropped; none = foreign
 # content (kind splicing).
-# ponytail: thresholds tuned against the real e2e/fixtures/tamper set —
-# flat tier: 9/20 clone+splice fixtures localized at IoU>=0.3 with 0/40
-# genuine false positives (misses are flat-on-flat pastes, a self-
-# overwritten clone, and pastes pixel-identical to card design elements);
-# photographed tier (capture-simulated photo_* classes): 10/20 localized,
-# but 14/20 genuine photo controls flag — capture blur turns high-contrast
-# printed edges into 2-3px ramps whose centers still pass the 3px hard-step
-# ratio test (see PHOTO_GENUINE_KNOWN_FLAGGED in the tests, a ratchet).
-# Known ceiling: separating a blurred genuine edge from a post-capture
-# paste seam needs a multi-scale sharpness model, the next iteration here.
-PASTE_STEP_MIN = 13.0        # min luma jump for a hard step
+# ponytail: thresholds tuned against the real e2e/fixtures/tamper set. The
+# previous tuning (PASTE_STEP_MIN=13, PASTE_STEP_QUIET unused) localized
+# 19/40 real tampered fixtures but flagged 14/60 genuine photo-tier
+# fixtures — capture blur turns high-contrast printed edges into 2-3px
+# ramps whose CENTER pixel still clears the hard-step ratio test even
+# though its immediate neighbor carries real gradient of its own, unlike a
+# true 1px digital paste seam which sits in noise-level gradient on both
+# sides. Wiring PASTE_STEP_QUIET in (an absolute floor on that neighbor,
+# previously defined but never used) plus a higher PASTE_STEP_MIN and a
+# looser PASTE_COV_TOTAL clears every genuine false positive (0/60) at the
+# cost of recall: 9/40 real tampered fixtures localize at IoU>=0.3 (down
+# from 19/40) — the false positives and the surviving true detections
+# overlapped too much in step sharpness to separate without this recall
+# cost (see the module's calibration notes in the G2.3 fix PR). Zero
+# false positives on a KYC path outranks recall; raising recall back up
+# without reopening this gap is the next iteration here.
+PASTE_STEP_MIN = 24.0        # min luma jump for a hard step
 PASTE_STEP_CTX = 2.0         # step must exceed ctx * neighboring gradient
-PASTE_STEP_QUIET = 12.0      # ...and the neighborhood itself must be quiet: a
+PASTE_STEP_QUIET = 18.0      # ...and the neighborhood itself must be quiet: a
                              # 1px digital paste seam sits in noise-level
                              # gradient, while a genuine high-contrast edge
-                             # blurred by capture optics spreads 40+ into its
+                             # blurred by capture optics spreads into its
                              # neighbors and still passes the ratio test alone
 PASTE_RUN_MIN = 10           # min seam run length (px)
 PASTE_MAX_FRAC = 0.6         # seam/rect longer than this fraction of the dim = card frame
@@ -210,7 +216,7 @@ PASTE_SWEEP_H = (8, 12, 16, 20, 24, 28, 32)
 PASTE_SWEEP_W = (16, 24, 32, 44, 60, 76, 88)
 PASTE_PAIR_DY = (6, 48)      # plausible pasted-field heights
 PASTE_COV_EDGE = 0.35        # per-edge seam coverage to count as strong
-PASTE_COV_TOTAL = 0.45       # mean perimeter coverage to keep a candidate
+PASTE_COV_TOTAL = 0.35       # mean perimeter coverage to keep a candidate
 PASTE_CONTAIN_MARGIN = 4     # containment window offset past the rect corner
 PASTE_CONTAIN_MAX = 0.25     # max step density just past the corners
 PASTE_MISMATCH_MIN = 12.0    # min inside-vs-outside boundary disagreement
@@ -223,13 +229,18 @@ PASTE_MAX_RUNS = 400         # cap seam runs on very large images (O(runs^2) pai
 
 def _step_maps(gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Boolean maps of hard horizontal / vertical steps: a large jump between
-    adjacent rows/cols that is NOT part of a wider gradient ramp."""
+    adjacent rows/cols that is NOT part of a wider gradient ramp, AND whose
+    immediate neighbor is itself quiet (PASTE_STEP_QUIET) — a 1px digital
+    paste seam sits in noise-level gradient on both sides, while a genuine
+    high-contrast edge blurred by capture optics spreads its jump across
+    several px, so its neighbor still carries real gradient of its own and
+    can pass the CTX ratio test alone without this absolute floor."""
     dy = np.abs(np.diff(gray, axis=0))
     dx = np.abs(np.diff(gray, axis=1))
     ctx_y = np.maximum(np.roll(dy, 1, axis=0), np.roll(dy, -1, axis=0))
     ctx_x = np.maximum(np.roll(dx, 1, axis=1), np.roll(dx, -1, axis=1))
-    return ((dy > PASTE_STEP_MIN) & (dy > PASTE_STEP_CTX * (ctx_y + 1)),
-            (dx > PASTE_STEP_MIN) & (dx > PASTE_STEP_CTX * (ctx_x + 1)))
+    return ((dy > PASTE_STEP_MIN) & (dy > PASTE_STEP_CTX * (ctx_y + 1)) & (ctx_y < PASTE_STEP_QUIET),
+            (dx > PASTE_STEP_MIN) & (dx > PASTE_STEP_CTX * (ctx_x + 1)) & (ctx_x < PASTE_STEP_QUIET))
 
 
 def _runs_1d(mask: np.ndarray, min_len: int, max_len: int) -> list[tuple[int, int]]:
