@@ -2,6 +2,7 @@
 reads everything through these endpoints (the list polls) — lists, detail,
 evidence URLs, reviewer decisions, insights."""
 
+import logging
 import time
 
 from fastapi import APIRouter, Header, HTTPException
@@ -13,6 +14,7 @@ from app.storage import objects, selfie_frame
 from app.webhooks import emit
 
 router = APIRouter(prefix="/d")
+log = logging.getLogger("veritas.dashboard")
 
 
 def _dashboard_auth(authorization: str = "", dev_customer: str = "") -> dict:
@@ -294,6 +296,7 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
         "reviewer_note": body.get("note", ""),
         "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
+    _write_label(doc, decision, user)
     store().update_session(session_id, lambda d: {**d, "decision": decision})
     doc = state.transition(store(), session_id, state.APPROVED if outcome == "approved" else state.DECLINED, expect=state.REVIEW)
     emit(doc["customer_id"], "verification.review.resolved", {
@@ -301,6 +304,85 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
         "outcome": outcome, "decided_by": "reviewer",
     }, live=doc.get("live", True))
     return {"id": session_id, "status": doc["status"]}
+
+
+LABEL_COLUMNS = (
+    "id", "at", "session_id", "live", "outcome", "auto_outcome",
+    "risk_score", "risk_flags", "reasons", "note",
+)
+
+
+def _write_label(doc: dict, decision: dict, user: dict) -> None:
+    """One append-only row per manual decision (G3.6): the features the machine
+    saw, paired with the verdict a human reached. This is the training set a
+    learned risk model needs and does not have yet (DEVIATIONS.md) — collecting
+    from the first review is what makes one possible later.
+
+    Best-effort: a reviewer's decision must land even if the label write fails.
+    Losing one training row costs a row; blocking the queue costs a customer."""
+    from app.ids import new_id
+
+    risk = doc.get("risk_features") or {}
+    label_id = new_id("rl")
+    try:
+        # id lives in the doc as well as being the key: the in-memory store
+        # hands back exactly what it was given, so leaving it out would make the
+        # export's id column empty locally and populated on Postgres.
+        store().put("riskLabels", label_id, {
+            "id": label_id,
+            "customer_id": doc["customer_id"], "session_id": doc["id"],
+            "live": doc.get("live", True),
+            "at": time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime()),
+            "outcome": decision["outcome"],
+            # What the machine had said. The disagreement is the whole signal:
+            # a reviewer approving what the rules flagged is a false positive.
+            "auto_outcome": doc.get("decision", {}).get("outcome", ""),
+            "reasons": doc.get("decision", {}).get("reasons", []),
+            "note": decision.get("reviewer_note", ""),
+            "risk_score": risk.get("risk_score"),
+            "risk_flags": risk.get("risk_flags", []),
+            "features": risk.get("features", {}),
+        })
+    except Exception:
+        log.warning("risk label not recorded for %s", doc["id"], exc_info=True)
+
+
+@router.get("/risk-labels.csv")
+def export_risk_labels(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Reviewer labels as CSV, newest first — the export a future model trains
+    on. Admin only: it is every manual decision this customer has ever made.
+
+    Deliberately boring: one flat table, the feature vector spread into its own
+    columns so the file loads into anything without a JSON step. No PII in it —
+    counts, booleans, an outcome — which is why it can outlive erasure of the
+    sessions it describes."""
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    rows = sorted(store().list_by_customer("riskLabels", user["customer_id"]), key=lambda r: r["at"], reverse=True)
+    # Union of every row's features, so a column added mid-history still exports
+    # rather than being silently dropped from the older half of the file.
+    feature_cols = sorted({k for r in rows for k in (r.get("features") or {})})
+
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow([*LABEL_COLUMNS, *feature_cols])
+    for r in rows:
+        features = r.get("features") or {}
+        w.writerow([
+            *(" ".join(map(str, r[c])) if isinstance(r.get(c), list) else r.get(c) for c in LABEL_COLUMNS),
+            *(features.get(c, "") for c in feature_cols),
+        ])
+    return StreamingResponse(
+        iter([out.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="veritas-risk-labels.csv"'},
+    )
 
 
 @router.post("/offboard")

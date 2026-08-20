@@ -290,6 +290,28 @@ def _outbox_doc(r: dict) -> dict:
     return {"url": r["url"], "signature": r["signature"], "body": r["body"]}
 
 
+def _risk_label_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "id": doc_id, "customer_id": doc["customer_id"], "session_id": doc["session_id"],
+        "live": doc.get("live", True), "at": _ts(doc["at"]),
+        "outcome": doc["outcome"], "auto_outcome": doc.get("auto_outcome", ""),
+        "reasons": doc.get("reasons", []), "note": doc.get("note", ""),
+        "risk_score": doc.get("risk_score"), "risk_flags": doc.get("risk_flags", []),
+        "features": doc.get("features", {}),
+    }
+
+
+def _risk_label_doc(r: dict) -> dict:
+    return {
+        "id": r["id"], "customer_id": r["customer_id"], "session_id": r["session_id"],
+        "live": r["live"], "at": _iso(r["at"]),
+        "outcome": r["outcome"], "auto_outcome": r["auto_outcome"],
+        "reasons": list(r["reasons"]), "note": r["note"],
+        "risk_score": r["risk_score"], "risk_flags": list(r["risk_flags"]),
+        "features": r["features"],
+    }
+
+
 # collection -> (table name, to_row(doc_id, doc), from_row(row))
 _SIMPLE = {
     "customers": ("tenants", _customer_row, _customer_doc),
@@ -301,6 +323,9 @@ _SIMPLE = {
     "idempotency": ("idempotency", _idempotency_row, _idempotency_doc),
     "audit": ("audit", _audit_row, _audit_doc),
     "outbox": ("outbox", _outbox_row, _outbox_doc),
+    # Append-only in practice: every row gets a fresh rl_ id, and nothing in the
+    # Store can delete one (G3.6).
+    "riskLabels": ("risk_labels", _risk_label_row, _risk_label_doc),
 }
 
 _SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "decision", "evidence_paths")

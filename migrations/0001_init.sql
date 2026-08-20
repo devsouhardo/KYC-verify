@@ -112,6 +112,28 @@ CREATE INDEX sessions_sweep ON sessions (expires_at);
 CREATE INDEX sessions_id_number_key ON sessions (customer_id, id_number_key)
   WHERE id_number_key IS NOT NULL;
 
+-- Reviewer feedback labels (G3.6): one append-only row per manual decision,
+-- pairing the risk features the machine saw with the verdict a human reached.
+-- This is the training set a learned risk model needs and does not have yet
+-- (DEVIATIONS.md) — collecting from day one is what makes it possible later.
+-- No FK to sessions on purpose: a label must outlive erasure of the session's
+-- PII, and it can, because it holds only derived counts and an outcome.
+CREATE TABLE risk_labels (
+  id           TEXT PRIMARY KEY,
+  customer_id  TEXT NOT NULL REFERENCES tenants(id),
+  session_id   TEXT NOT NULL,
+  live         BOOLEAN NOT NULL DEFAULT TRUE,   -- sandbox rows would poison a training set
+  at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  outcome      TEXT NOT NULL,                   -- the label: what the reviewer decided
+  auto_outcome TEXT NOT NULL DEFAULT '',        -- what the machine had decided (the error signal)
+  reasons      TEXT[] NOT NULL DEFAULT '{}',
+  note         TEXT NOT NULL DEFAULT '',
+  risk_score   DOUBLE PRECISION,
+  risk_flags   TEXT[] NOT NULL DEFAULT '{}',
+  features     JSONB NOT NULL DEFAULT '{}'      -- the frozen feature vector (G3.3)
+);
+CREATE INDEX risk_labels_by_customer ON risk_labels (customer_id, at DESC);
+
 -- extraction.fields normalized: one row per extracted field, per-field
 -- confidence (issue: PDF port). value is an opaque blob — see header note.
 CREATE TABLE extracted_fields (

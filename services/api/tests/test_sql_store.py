@@ -32,7 +32,8 @@ def sql_store():
     with store._engine.begin() as conn:
         conn.execute(sa.text(
             "TRUNCATE tenants, api_keys, levels, sessions, extracted_fields, session_events, "
-            "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox CASCADE"
+            "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox, "
+            "risk_labels CASCADE"
         ))
     store.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
     store.put("levels", "lv_t", {"id": "lv_t", "customer_id": "cus_t", "name": "default",
@@ -129,6 +130,27 @@ def test_list_sessions_filters_and_cursor(sql_store):
     assert [d["id"] for d in s.list_sessions("cus_t", None, 10, live=True)] == ["vs_live"]
     page = s.list_sessions("cus_t", None, 2, before_created="2026-08-19T10:00:02.000000Z")
     assert [d["id"] for d in page] == ["vs_l1", "vs_l0"]
+
+
+def test_risk_labels_append_and_round_trip(sql_store):
+    """G3.6's training rows on real Postgres: arrays, JSONB and the timestamp
+    all survive, and a second label appends rather than replacing the first."""
+    s = sql_store
+    base = {"customer_id": "cus_t", "session_id": "vs_1", "live": True,
+            "at": "2026-08-20T10:00:00.000000Z", "outcome": "approved",
+            "auto_outcome": "review", "reasons": ["face_match_borderline"],
+            "note": "checked by hand", "risk_score": 0.42,
+            "risk_flags": ["datacenter_network"], "features": {"attempts_total": 2}}
+    s.put("riskLabels", "rl_1", {**base, "id": "rl_1"})
+    s.put("riskLabels", "rl_2", {**base, "id": "rl_2", "session_id": "vs_2", "outcome": "declined"})
+
+    rows = {r["id"]: r for r in s.list_by_customer("riskLabels", "cus_t")}
+    assert set(rows) == {"rl_1", "rl_2"}
+    assert rows["rl_1"]["reasons"] == ["face_match_borderline"]
+    assert rows["rl_1"]["risk_flags"] == ["datacenter_network"]
+    assert rows["rl_1"]["features"] == {"attempts_total": 2}
+    assert rows["rl_1"]["risk_score"] == 0.42
+    assert rows["rl_2"]["outcome"] == "declined" and rows["rl_1"]["outcome"] == "approved"
 
 
 def test_velocity_counts_against_seeded_rows(sql_store):

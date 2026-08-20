@@ -855,7 +855,8 @@ veritas-evidence/           # per-customer retention
       <tr><td>POST /j/confirm</td><td>session token</td><td>Applicant confirms or edits extracted fields</td></tr>
       <tr><td>POST /j/face</td><td>session token</td><td>Run liveness + match on uploaded frames, triggers decision + webhook</td></tr>
       <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (the GUI polls these)</td></tr>
-      <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue</td></tr>
+      <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue; writes one append-only risk label</td></tr>
+      <tr><td>GET /d/risk-labels.csv</td><td>ID token (admin)</td><td>Reviewer labels as CSV — the training set for a future risk model</td></tr>
       <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, weekly geoip table rebuild</td></tr>
     </table>
     </div>

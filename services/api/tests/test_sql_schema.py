@@ -26,6 +26,7 @@ COLLECTION_TABLES = {
     "rateLimits": "rate_windows",
     "audit": "audit",
     "outbox": "outbox",
+    "riskLabels": "risk_labels",
 }
 
 # session doc field -> column (expires_at_epoch becomes TIMESTAMPTZ expires_at;
@@ -46,6 +47,16 @@ def _table_body(name: str) -> str:
 
 def test_every_collection_has_a_table():
     for collection, table in COLLECTION_TABLES.items():
+        assert re.search(rf"CREATE TABLE {table} \(", SQL), f"{collection} -> {table} missing"
+
+
+def test_every_simple_collection_is_mapped_and_has_a_table():
+    """A collection added to _SIMPLE without DDL works in memory and 500s on
+    Postgres — the exact failure mode the whole local/cloud parity rests on."""
+    from app.db import _SIMPLE
+
+    for collection, (table, _, _) in _SIMPLE.items():
+        assert COLLECTION_TABLES.get(collection) == table, f"{collection} not mapped above"
         assert re.search(rf"CREATE TABLE {table} \(", SQL), f"{collection} -> {table} missing"
 
 
