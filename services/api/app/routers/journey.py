@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app import state
 from app.auth import require_session_token
 from app.config import settings
+from app.decisions import DEFAULT_THRESHOLDS
 from app.db import store
 from app.face import face_client
 from app.pipeline import MAX_SELFIE_FRAMES, expire_if_due, run_extraction, run_face, thin as _thin
@@ -35,12 +36,17 @@ def _session(token: str) -> dict:
 def bootstrap(token: str):
     doc = _session(token)
     level = store().get("levels", doc["level"]) or {}
+    t = {**DEFAULT_THRESHOLDS, **level.get("thresholds", {})}
     return {
         "status": doc["status"],
         "locale": doc["locale"],
         "documents": level.get("documents", []),
         "steps": level.get("steps", ["document", "face"]),
         "redirect_url": doc["redirect_url"],
+        # The client-side capture gate, from level config rather than baked
+        # into each SDK build (golden rule: thresholds are never in code or
+        # images). Native SDKs have no other way to read the level.
+        "quality": {"blur_min": t["capture_blur_min"], "glare_max": t["capture_glare_max"]},
     }
 
 

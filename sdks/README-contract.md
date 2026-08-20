@@ -36,7 +36,7 @@ forks per platform. No SDK ever holds an API key.
 
 | Call | Endpoint | Notes |
 |---|---|---|
-| Bootstrap | `GET /j/session?token=` | `{ status, locale, documents, steps, redirect_url }` — drives which native screens to show |
+| Bootstrap | `GET /j/session?token=` | `{ status, locale, documents, steps, redirect_url, quality }` — drives which native screens to show, and the capture gate below |
 | Consent | `POST /j/consent { token }` | Required before capture; fires `verification.started` webhook |
 | Warm the face service | `POST /j/warmup { token }` | Fire from the capture screen so `/j/face` hits a warm instance |
 | Request an upload slot | `POST /j/upload-url { token, kind, frame, doc_type?, corners? }` | `kind` is `doc-front` \| `doc-back` \| `selfie`; returns `{ url, path, headers? }` |
@@ -59,6 +59,30 @@ so extraction accuracy doesn't vary by platform:
 |---|---|---|---|
 | Document front/back | JPEG (`FFD8FF` magic bytes — enforced server-side) | ideal 2560×1440, floor ~1280×720 | up to 8 MiB (`upload_max_bytes`) per frame |
 | Selfie liveness burst | JPEG | reduced (host encodes for speed, not detail) | ~60 KB/frame typical, up to 64 frames per session |
+
+### Capture quality gate
+
+Every SDK pre-checks a frame before it spends an upload, using two cheap
+signals measured on a 320 px analysis image — Laplacian variance for blur, the
+ratio of pixels at or above luminance 245 for glare — the same pair the server
+grader uses, so a client verdict means what a server verdict means.
+
+The thresholds are **not** in your app build. `GET /j/session` returns them:
+
+```json
+"quality": { "blur_min": 180.0, "glare_max": 0.08 }
+```
+
+Reject a frame when `blur_variance < blur_min` or `glare_ratio > glare_max`,
+and tell the applicant what to change — never the numbers (applicants never see
+scores). They come from level config (`capture_blur_min`, `capture_glare_max`),
+so an operator retunes capture for a level without shipping a release; a build
+that hardcodes them silently ignores that retune. An API that does not send
+`quality` is older than this contract: leave the gate open and let the server
+decide, never substitute a guess.
+
+The gate is deliberately loose — it only stops a clearly unreadable frame. The
+server remains the source of truth for quality.
 
 Selfie frames stream up as they're captured (`frame` index 0..63), not
 batched at the end — start the PUT for a frame as soon as it's encoded.

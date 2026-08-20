@@ -10,12 +10,12 @@ wrapper (G8); each SDK drives `/j/*` directly and owns its own camera UI.
 | Package | Path | What it is |
 |---|---|---|
 | iOS | `ios/` | Swift Package (`VeritasSDK`). Capture (AVFoundation) lands in G8.4/G8.5 |
-| Android | `android/` | Kotlin/Gradle module (`com.veritas:veritas-sdk`). Capture (CameraX) lands in G8.2/G8.3 |
+| Android | `android/` | Android library (`com.veritas:veritas-sdk`) — CameraX document capture with the edge guide and the quality gate ([README](android/README.md)). Selfie/liveness lands in G8.3 |
 | React Native | `react-native/` | `@veritas/react-native` — bridges the two native modules above; no capture UI of its own. Lands in G8.6 |
 
-Every package is a thin scaffold today: it holds the session token and the
-event contract, nothing else. Capture UI, upload orchestration, and liveness
-land in the platform-specific issues above.
+iOS and React Native are thin scaffolds today: the session token and the event
+contract, nothing else. Android ships document capture; selfie capture and
+liveness land in the platform-specific issues above.
 
 ## Versioning
 

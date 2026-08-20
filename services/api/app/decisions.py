@@ -43,6 +43,14 @@ DEFAULT_THRESHOLDS = {
     # been calibrated against real fraud, and an uncalibrated score must not be
     # allowed to reject a real applicant on its own.
     "risk_decline": 1.0,
+    # Client capture gate (G8): the on-device pre-check every SDK applies
+    # before it spends an upload. Same two cheap signals as the server grader —
+    # Laplacian variance for blur, saturated-pixel ratio for glare — measured
+    # on a 320px analysis image, so the numbers are comparable across the web
+    # and native SDKs. Deliberately loose: they only reject a clearly
+    # unreadable frame, the server stays the source of truth for quality.
+    "capture_blur_min": 180.0,
+    "capture_glare_max": 0.08,
 }
 # Below the decline floor a match is a clear mismatch, not a borderline case.
 MATCH_DECLINE_FLOOR = 0.20
