@@ -2,7 +2,16 @@
 # The ci-dev gate, locally. Run before every push — if this passes, CI passes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[ -d .venv ] || ./scripts/setup.sh
+# A venv that predates a dependency being added passes a bare "does .venv exist"
+# check and then fails the tests with an ImportError -- which is how every
+# dependency-adding PR breaks this gate on an already-warm machine. Compare
+# against what was last installed, and let setup.sh (idempotent) do the work.
+# CI is unaffected either way: it installs from the requirements on every run.
+_want_deps() { sha256sum services/api/requirements.txt services/face/requirements.txt | sha256sum | cut -d' ' -f1; }
+if [ ! -d .venv ] || [ "$(cat .venv/.deps-stamp 2>/dev/null)" != "$(_want_deps)" ]; then
+  echo "==> dependencies changed since this venv was built — syncing"
+  ./scripts/setup.sh
+fi
 
 echo "==> api tests"
 (cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q)

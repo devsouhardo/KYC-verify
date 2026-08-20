@@ -74,6 +74,7 @@ POSITIVES = [
     ("Slobodan Miloshevic", "1941", "12"),
     ("Kim Jong-un", "1984", "13"),
     ("Abdul Rahman Yassin", "1960", "14"),
+    ("Abdulrahman Yasin", "1960-04-10", "14"),     # the same name written solid
     ("Semyon Mogilevich", "1946-06-30", "15"),
 ]
 
@@ -98,6 +99,19 @@ NEGATIVES = [
     ("John Smith", "1980"),
     ("Maria Garcia", "1975"),
     ("Michael Johnson", "1970"),
+    # Same phonetic keys as entry 10's neighbours but permuted: set agreement
+    # alone called these matches, which is how a homophone family turns into a
+    # queue of unrelated people.
+    ("Nasser Hussain", "1962"),
+    ("Ansari Hassan", "1977"),
+    ("Yasin Rahman Abdul", "1944"),
+]
+
+# Listed alongside the negatives because they exercise the same weakness: names
+# whose phonetic keys agree as a SET while belonging to different people.
+PERMUTED_PAIRS = [
+    ("Hassan Ansari", "Nasser Hussain"),
+    ("Omar Yusuf", "Yusuf Omar Ibrahim"),
 ]
 
 
@@ -148,9 +162,15 @@ def test_the_threshold_sits_in_a_gap_not_on_an_edge():
     strongest = max(
         [match.score(n, d, e) for n, d in NEGATIVES for e in ENTRIES]
         + [match.score(n, d, e) for n, d, exp in POSITIVES for e in ENTRIES if e["entry_id"] != exp]
+        + [match.score(q, "", _entry("p", "t", listed, [], [])) for q, listed in PERMUTED_PAIRS]
     )
     assert strongest < match.THRESHOLD <= weakest, f"weakest positive {weakest:.3f}, strongest non-match {strongest:.3f}"
-    assert weakest - strongest > 0.15, f"separation collapsed to {weakest - strongest:.3f}"
+    # 0.10, where this once said 0.15. The gap did not shrink because the
+    # matcher got worse — the eval got harder. It gained the permuted-key pairs
+    # and the solid-vs-split spelling, both of which were passing silently, and
+    # the strongest non-match is now a genuinely hard one rather than an easy
+    # one that happened to be furthest away.
+    assert weakest - strongest > 0.10, f"separation collapsed to {weakest - strongest:.3f}"
 
 
 def test_every_non_latin_script_is_represented_in_the_positives():
@@ -256,3 +276,24 @@ def test_retrieval_reaches_a_row_that_shares_no_literal_token(loaded):
 def test_retrieval_orders_by_shared_key_count(loaded):
     rows = [r for r in loaded.search_watchlist(match.query_tokens("Saddam Hussein Al-Tikriti")) if r["list"] == "eval"]
     assert rows[0]["entry_id"] == "4"
+
+
+def test_permuted_phonetic_keys_are_not_a_match():
+    """The floor can clear the threshold with no other evidence, so it must not
+    rest on a permutation: hsn+nsr against nsr+hsn is a perfect SET match
+    between "Hassan Ansari" and "Nasser Hussain", who are different people."""
+    for query, listed in PERMUTED_PAIRS:
+        entry = _entry("perm", "test", listed, [], [])
+        assert match.score(query, "", entry) < match.THRESHOLD, f"{query!r} matched {listed!r}"
+
+
+def test_a_name_written_solid_still_matches_the_split_spelling():
+    """Arabic given names arrive written solid about as often as split."""
+    entry = _entry("14", "un", "Abdul Rahman Yasin", [], ["1960-04-10"])
+    assert match.score("Abdulrahman Yasin", "1960-04-10", entry) >= match.THRESHOLD
+
+
+def test_the_arabic_transliteration_rescue_still_works():
+    """The floor exists for this case and must survive being tightened."""
+    entry = _entry("5", "ofac", "محمد علي", [], ["1975"])
+    assert match.score("Muhammad Ali", "1975", entry) >= match.THRESHOLD

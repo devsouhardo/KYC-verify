@@ -45,10 +45,10 @@ def screen(full_name: str | None, dob: str | None) -> dict:
 def _watchlist(full_name: str, dob: str | None) -> dict:
     from app.compliance.screen import check
 
-    result = check(full_name, dob or "")
-    # No lists loaded is "not checked", not "clean" — a table that never
-    # ingested would otherwise clear every applicant silently.
-    return {"checked": bool(result["lists"]), "provider": "watchlist", **result}
+    # check() already reports whether anything was loaded to search: no lists
+    # is "not checked", not "clean" — a table that never ingested would
+    # otherwise clear every applicant silently.
+    return {"provider": "watchlist", **check(full_name, dob or "")}
 
 
 def _yente(full_name: str, dob: str | None) -> dict:

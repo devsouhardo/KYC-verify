@@ -133,6 +133,9 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
             raise HTTPException(400, {"error": {"code": "invalid_request", "message": "review_alert_email must be a valid email address or empty."}})
     if "compliance_jurisdictions" in body:
         doc["compliance_jurisdictions"] = _validated_jurisdictions(body["compliance_jurisdictions"])
+        # Only when the selection itself is being written: an unrelated settings
+        # change must not be blocked by a level it has nothing to do with.
+        _check_existing_levels(user["customer_id"], doc)
     # Retention and jurisdictions constrain each other, so check the pair after
     # both have been applied — lowering retention and dropping the jurisdiction
     # that required it is a legitimate single request.
@@ -184,6 +187,36 @@ def _validated_jurisdictions(value) -> list[str]:
     if missing := unknown(selected):
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"No rules are registered for: {', '.join(missing)}."}})
     return selected
+
+
+def _check_existing_levels(customer_id: str, doc: dict) -> None:
+    """Refuse a jurisdiction selection the tenant's existing levels cannot meet.
+
+    G5.4 validated level writes against the selection but never the selection
+    against the levels, so declaring a market left every level already in place
+    silently non-compliant — and the verifications running on them kept skipping
+    the screening step that market requires. Saying where you operate is exactly
+    the moment that has to be true.
+
+    Every offending level is named rather than just the first, because the reply
+    is a work list: an operator adopting a market wants all of it at once."""
+    from app.compliance.jurisdictions import rules_for, violations
+
+    rules = rules_for(doc.get("compliance_jurisdictions", []))
+    if not rules:
+        return
+    offending = [
+        {"level": level["id"], "name": level.get("name", ""), "violations": broken}
+        for level in sorted(store().list_by_customer("levels", customer_id), key=lambda lv: lv["id"])
+        if (broken := violations(level, rules))
+    ]
+    if offending:
+        summary = "; ".join(f"{lv['level']} ({' '.join(lv['violations'])})" for lv in offending)
+        raise HTTPException(400, {"error": {
+            "code": "jurisdiction_rule",
+            "message": f"These levels do not satisfy the selected jurisdictions: {summary}",
+            "levels": offending,
+        }})
 
 
 def _check_retention_floor(doc: dict) -> None:

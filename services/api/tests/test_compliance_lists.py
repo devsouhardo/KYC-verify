@@ -298,3 +298,138 @@ def test_a_poisoned_source_leaves_the_others_loaded(sources, monkeypatch):
 
     assert rows["ofac"]["reloaded"] is False
     assert rows["un"]["rows"] == 3 and rows["eu"]["rows"] == 2
+
+
+# ---------- the DTD guard, hardened ----------
+
+def _bomb(prefix: bytes = b"", encoding: str = "") -> bytes:
+    body = BILLION_LAUGHS.decode()
+    return prefix + (body.encode(encoding) if encoding else BILLION_LAUGHS)
+
+
+@pytest.mark.parametrize("label, payload", [
+    ("plain", _bomb()),
+    ("utf-8 bom", _bomb(b"\xef\xbb\xbf")),
+    ("utf-16-le bom", _bomb(b"\xff\xfe", "utf-16-le")),
+    ("utf-16-be bom", _bomb(b"\xfe\xff", "utf-16-be")),
+    ("utf-32-le bom", _bomb(b"\xff\xfe\x00\x00", "utf-32-le")),
+    ("utf-32-be bom", _bomb(b"\x00\x00\xfe\xff", "utf-32-be")),
+    ("comment first", b"<!-- hello -->" + BILLION_LAUGHS),
+    ("processing instruction first", b"<?pi x?>" + BILLION_LAUGHS),
+    ("bom then comment", b"\xef\xbb\xbf<!-- c -->" + BILLION_LAUGHS),
+    ("lowercase doctype", BILLION_LAUGHS.replace(b"<!DOCTYPE", b"<!doctype")),
+])
+def test_no_prefix_smuggles_a_dtd_past_the_guard(label, payload):
+    """A byte-order mark is not whitespace, so an anchored pattern silently
+    stops matching the moment one is present. A guard that fails open is worse
+    than no guard, because it is trusted."""
+    with pytest.raises(ValueError, match="DTD"):
+        lists.parse_ofac(payload)
+
+
+CLEAN_SDN = (b'<?xml version="1.0"?><sdnList><sdnEntry><uid>7</uid>'
+             b"<lastName>CLEAN CO</lastName><sdnType>Entity</sdnType></sdnEntry></sdnList>")
+
+
+@pytest.mark.parametrize("label, payload", [
+    ("plain", CLEAN_SDN),
+    ("utf-8 bom", b"\xef\xbb\xbf" + CLEAN_SDN),
+    ("utf-16-le bom", b"\xff\xfe" + CLEAN_SDN.decode().encode("utf-16-le")),
+])
+def test_a_legitimate_download_still_parses_whatever_its_bom(label, payload):
+    """The other half of the guard: hardening it must not start refusing the
+    real lists, which do ship with byte-order marks."""
+    assert [r["names"] for r in lists.parse_ofac(payload)] == [["clean co"]]
+
+
+def test_the_dtd_guard_cannot_be_made_to_hang():
+    """The obvious regex for a prolog nests a quantified alternation inside a
+    quantifier, so input that ends WITHOUT a doctype makes the engine try every
+    partition: 202 bytes of comments took 1.9s, growing ~16x per four more.
+    That turns a guard against a hostile download into a way to pin the CPU
+    with one."""
+    import time
+
+    payload = b"<!--x-->" * 4000 + b"<sdnList/>"     # minutes under the old pattern
+    started = time.time()
+    assert lists._declares_dtd(payload) is False
+    assert time.time() - started < 1.0, "the prolog scan is not linear"
+
+
+def test_an_unterminated_prolog_construct_is_not_a_dtd():
+    assert lists._declares_dtd(b"<!--never closed") is False
+    assert lists._declares_dtd(b"<?xml never closed") is False
+
+
+# ---------- a bad refresh must not empty a live list ----------
+
+def _entries(n: int, start: int = 0) -> list[dict]:
+    return [{"entry_id": str(i), "names": [f"name {i}"], "dob": "", "meta": {}}
+            for i in range(start, start + n)]
+
+
+def test_a_parse_that_yields_nothing_cannot_empty_a_loaded_list():
+    """The failure this is really about: a source moves its schema, the parser
+    matches nothing, the list is replaced with zero rows, and screening then
+    answers "checked, clean" for everyone on it -- while the freshness gauge
+    reports a healthy load, because one did happen."""
+    store().load_watchlist("guard", "v1", _entries(100))
+
+    with pytest.raises(ValueError, match="refusing to shrink"):
+        store().load_watchlist("guard", "v2-empty", [])
+
+    assert {r["list"]: r["rows"] for r in store().watchlist_status()}["guard"] == 100
+
+
+def test_a_partial_parse_is_refused_too():
+    """Zero is the obvious case and the least likely one. A namespace change on
+    one element type yields a handful of rows, which is the same lie told
+    quietly."""
+    store().load_watchlist("partial", "v1", _entries(100))
+
+    with pytest.raises(ValueError, match="from 100 to 5"):
+        store().load_watchlist("partial", "v2-truncated", _entries(5))
+
+    assert {r["list"]: r["rows"] for r in store().watchlist_status()}["partial"] == 100
+
+
+def test_an_ordinary_delisting_still_lands():
+    """The guard must not block the thing the whole replace-not-upsert design
+    exists for. Lists shrink a little all the time."""
+    store().load_watchlist("shrink", "v1", _entries(100))
+
+    store().load_watchlist("shrink", "v2", _entries(80))
+
+    assert {r["list"]: r["rows"] for r in store().watchlist_status()}["shrink"] == 80
+
+
+def test_a_first_load_into_an_empty_list_is_never_refused():
+    store().load_watchlist("fresh", "v1", _entries(3))
+    assert {r["list"]: r["rows"] for r in store().watchlist_status()}["fresh"] == 3
+
+
+def test_a_repeated_entry_id_is_deduped_rather_than_left_to_the_backend():
+    """A dict keyed by id silently keeps one row; Postgres raises on the primary
+    key and aborts the entire load. Sources do repeat an id, so the two stores
+    have to agree on what happens before either of them sees it."""
+    rows = [{"entry_id": "7", "names": ["first"], "dob": "", "meta": {}},
+            {"entry_id": "7", "names": ["second"], "dob": "", "meta": {}}]
+
+    result = store().load_watchlist("dupes", "v1", rows)
+
+    assert result == {"rows": 1, "reloaded": True}
+    assert store().get("watchlistEntries", "dupes:7")["names"] == ["first"]   # first wins
+
+
+def test_the_cron_reports_a_refused_list_as_stale_rather_than_loaded(sources, monkeypatch):
+    """Fail-soft catches the refusal, the list keeps its previous rows, and it
+    goes on ageing -- which is what eventually trips the staleness alert."""
+    client.post("/internal/cron/watchlist-refresh")
+    monkeypatch.setattr(internal, "_fetch",
+                        lambda url, timeout=0: b'<?xml version="1.0"?><sdnList></sdnList>'
+                        if url == lists.OFAC_URL else sources[url])
+
+    out = {r["list"]: r for r in client.post("/internal/cron/watchlist-refresh").json()["lists"]}
+
+    assert out["ofac"]["reloaded"] is False
+    assert out["ofac"]["rows"] == 2, "the previous list did not survive the refusal"

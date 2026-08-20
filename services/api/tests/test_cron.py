@@ -57,3 +57,34 @@ def test_purge_sandbox_erases_expired_test_sessions(key):
     assert doc["erased"] is True
     # Erased sessions drop out of the sweep — a second run must not re-purge.
     assert client.post("/internal/cron/purge-sandbox").json()["purged"] == 0
+
+
+def test_an_oversized_download_is_refused_before_it_lands(monkeypatch):
+    """The api container runs on 512Mi. An uncapped read of a hostile or broken
+    response has no upper bound at all, so the cap is enforced as the bytes
+    arrive rather than after the container has swallowed them."""
+    import httpx
+
+    from app.routers import internal
+
+    class _Streamed:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def iter_bytes(self):
+            for _ in range(10):
+                yield b"x" * 1024
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(httpx, "stream", lambda *a, **k: _Streamed())
+
+    assert len(internal._fetch("https://example.test/list.xml", 5, 10 * 1024)) == 10 * 1024
+    with pytest.raises(ValueError, match="refusing a response over"):
+        internal._fetch("https://example.test/list.xml", 5, 4 * 1024)

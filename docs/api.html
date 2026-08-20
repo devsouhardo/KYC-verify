@@ -290,6 +290,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 
 200 &rarr;
 {
+  "checked": true,                          // false = nothing was loaded to search
   "checked_at": "2026-08-20T14:22:07Z",
   "name": "Vladimir Petrov",
   "dob": "1971-03-09",
@@ -300,7 +301,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
               "name": "&#1042;&#1083;&#1072;&#1076;&#1080;&#1084;&#1080;&#1088; &#1055;&#1077;&#1090;&#1088;&#1086;&#1074;", "aliases": [],
               "dob": "1971-03-09", "type": "individual", "programs": [&hellip;] } ]
 }</code></pre>
-    <p class="sub">The <code>lists</code> block is the provenance of the search itself, not of the hits: it names what was consulted and how fresh each copy was, so a clean result is falsifiable. An empty <code>lists</code> means nothing was loaded to search &mdash; that is "not checked", not "clean".</p>
+    <p class="sub">The <code>lists</code> block is the provenance of the search itself, not of the hits: it names what was consulted and how fresh each copy was, so a clean result is falsifiable. <code>checked</code> is <code>false</code> when nothing was loaded to search &mdash; before the first refresh completes, or after one that was refused. That is "not checked", not "clean", and the two must never look alike. <code>name</code> is capped at 300 characters.</p>
     <p class="callout">Screening also runs <b>inside</b> a verification when the level's <code>steps</code> include <code>screening</code>. A hit demotes an approval to <code>review</code> with the reason <code>watchlist_hit</code> and files the full outcome on the session; it never declines on its own, and it never approves. The applicant sees the ordinary "we are taking a closer look" copy &mdash; screening vocabulary stays on the customer side, like every other reason code.</p>
 
     <h3><span class="verb get">GET</span>/v1/compliance/rules</h3>

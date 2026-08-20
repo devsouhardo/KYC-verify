@@ -14,6 +14,7 @@ erased on request" is the answer, and the tombstone left by app/erasure.py
 carries exactly the fields needed to write it."""
 
 from collections.abc import Iterator
+from datetime import datetime
 
 from app.csvsafe import cell
 from app.db import store
@@ -34,14 +35,24 @@ COLUMNS = (
 
 
 def bounds(start: str, end: str) -> tuple[str, str]:
-    """-> (inclusive lower, exclusive upper) as comparable ISO strings.
+    """-> (inclusive lower, inclusive upper) as comparable ISO strings.
 
-    A regulator asks for "January to March", so a bare date is taken as the
-    whole day at both ends — an exclusive `to` would silently drop the last
-    day of every range anyone asks for."""
-    lower = f"{start}T00:00:00.000000Z" if len(start) == 10 else start
-    upper = f"{end}T23:59:59.999999Z" if len(end) == 10 else end
-    return lower, upper
+    A regulator asks for "January to March", so a date covers its whole day at
+    both ends — an exclusive `to` would silently drop the last day of every
+    range anyone asks for.
+
+    Raises ValueError on anything that is not a real YYYY-MM-DD date. The date
+    contract lives here rather than at the caller because these strings are used
+    as raw ordering cursors: an earlier version passed anything that was not ten
+    characters straight through, so "not-a-date" compared as a string, matched
+    nothing, and returned a header-only CSV with a 200 — a regulator export that
+    is silently empty is worse than one that fails."""
+    for label, value in (("from", start), ("to", end)):
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(f"{label} must be a date in YYYY-MM-DD form")
+    return f"{start}T00:00:00.000000Z", f"{end}T23:59:59.999999Z"
 
 
 def _field(fields: dict, name: str) -> str:

@@ -253,3 +253,125 @@ def test_a_ten_thousand_row_export_streams_in_constant_memory(monkeypatch):
     print(f"\n10,000 rows: {written:,} bytes in {elapsed:.2f}s across {queries} queries "
           f"of {export.PAGE}\n  peak memory: streaming {peak / 1024:.0f} KB vs "
           f"materialized {greedy_peak / 1024:.0f} KB ({greedy_peak / peak:.1f}x)")
+
+
+# ---------- the guard must not become a lockout ----------
+
+def test_the_export_guard_releases_with_the_window():
+    """rate_count's second argument is the window's bucket id, not its length.
+    Passing the length made the bucket a constant, so the counter had no time
+    component, only ever incremented, and one export locked a tenant out of the
+    endpoint forever -- durably, because SQLStore persists the row."""
+    import time
+
+    from app.routers import v1
+
+    store().put("customers", "cus_win", {"name": "Window", "retentionDays": 90})
+    key = mint_key("cus_win", live=False, scopes=["compliance"])
+
+    assert _export(key).status_code == 200
+    assert _export(key).status_code == 429          # same window: still guarded
+
+    # The next window is a different bucket, so the tenant is free again.
+    later = int(time.time()) // v1.EXPORT_WINDOW_S + 1
+    store().rate_count(f"export:cus_win", later)     # what the next minute does
+    counter = store()._data["rateLimits"]
+    assert f"export:cus_win_{later}" in counter, "the bucket id has no time component"
+    assert counter[f"export:cus_win_{later}"]["n"] == 1, "a new window starts from zero"
+
+
+def test_the_bucket_id_matches_the_reference_caller():
+    """middleware.py is the correct use of rate_count; this endpoint must agree
+    with it or the counter means something different in the two places."""
+    import inspect
+
+    from app import middleware
+    from app.routers import v1
+
+    assert "int(time.time()) // RATE_WINDOW_S" in inspect.getsource(middleware)
+    assert "int(time.time()) // EXPORT_WINDOW_S" in inspect.getsource(v1)
+
+
+# ---------- a bad range must fail loudly ----------
+
+@pytest.mark.parametrize("label, params", [
+    ("garbage", {"from": "not-a-date", "to": "also-bad"}),
+    ("impossible date", {"from": "2026-13-45", "to": "2026-12-01"}),
+    ("single character", {"from": "x", "to": "y"}),
+    ("timestamp not a date", {"from": "2026-01-01T00:00:00Z", "to": "2026-02-01"}),
+    ("slashes", {"from": "2026/01/01", "to": "2026/02/01"}),
+])
+def test_a_range_that_is_not_a_date_is_refused(label, params):
+    """These strings are used as raw ordering cursors, so an unparseable one
+    compared as a string, matched nothing, and produced a header-only CSV with
+    a 200. A regulator export that is silently empty is worse than one that
+    fails."""
+    store().put("customers", f"cus_bad_{label[:4]}", {"name": "Bad", "retentionDays": 90})
+    key = mint_key(f"cus_bad_{label[:4]}", live=False, scopes=["compliance"])
+
+    r = client.get("/v1/compliance/report", params=params, headers={"Authorization": f"Bearer {key}"})
+
+    assert r.status_code == 400, r.text
+    assert r.json()["error"]["code"] == "invalid_request"
+
+
+def test_the_download_filename_cannot_carry_an_injected_header_parameter():
+    """The filename is interpolated from from/to. Before the dates were
+    validated, a quote in one of them closed the filename and opened a second
+    parameter."""
+    store().put("customers", "cus_inj", {"name": "Inj", "retentionDays": 90})
+    key = mint_key("cus_inj", live=False, scopes=["compliance"])
+
+    r = client.get("/v1/compliance/report",
+                   params={"from": '2026-01-01"; evil="x', "to": "2026-01-02"},
+                   headers={"Authorization": f"Bearer {key}"})
+
+    assert r.status_code == 400
+    assert "evil" not in (r.headers.get("content-disposition") or "")
+
+
+# ---------- erasure and the AML record ----------
+
+def test_erasure_keeps_the_proof_of_screening_and_drops_who_was_screened(key):
+    """The two obligations meet here. Before this, the tombstone kept only
+    decision.outcome, so the audit export told a regulator that a screened
+    session had never been screened -- the opposite of what erasure should
+    cost."""
+    from app.erasure import erase_session
+
+    sid = "vs_exp_erase"
+    store().put("sessions", sid, _session(
+        sid, created=f"{DAY}T12:00:00.000001Z", status="review",
+        decision={"outcome": "review", "reasons": ["watchlist_hit"], "decided_by": "reviewer",
+                  "decided_at": f"{DAY}T13:00:00Z", "reviewer_note": "spoke to the applicant by phone"},
+        extraction={"fields": {"full_name": {"value": "Md. Example Name", "confidence": 0.9, "edited": False}}},
+        screening={"checked": True, "provider": "watchlist", "checked_at": f"{DAY}T12:00:05Z",
+                   "name": "Md. Example Name", "dob": "1990-01-31",
+                   "lists": [{"list": "un", "version": "n2-y", "loaded_at": "y"}],
+                   "hits": [{"list": "un", "entry_id": "7000001", "score": 0.94}],
+                   "flags": ["watchlist_hit"]}))
+
+    erase_session(sid, actor="test")
+    doc = store().get("sessions", sid)
+
+    # Kept: that we screened, against what, and what it found.
+    assert doc["screening"]["checked"] is True
+    assert doc["screening"]["lists"] == [{"list": "un", "version": "n2-y", "loaded_at": "y"}]
+    assert doc["screening"]["hits"][0]["entry_id"] == "7000001"
+    assert doc["decision"]["reasons"] == ["watchlist_hit"]
+    assert doc["decision"]["decided_by"] == "reviewer"
+    # Dropped: who we screened, and the reviewer's prose about them.
+    assert "name" not in doc["screening"] and "dob" not in doc["screening"]
+    assert "reviewer_note" not in doc["decision"]
+    assert "extraction" not in doc
+
+
+def test_the_export_row_for_an_erased_session_still_proves_the_screening(key):
+    row = next(r for r in _rows(_export(key).text) if r["session_id"] == "vs_exp_erase")
+
+    assert row["erased"] == "True"
+    assert row["screening_checked"] == "True"
+    assert row["screening_hits"] == "un:7000001"
+    assert row["reasons"] == "watchlist_hit" and row["decided_by"] == "reviewer"
+    assert row["full_name"] == export.REDACTED
+    assert row["reviewer_note"] == ""

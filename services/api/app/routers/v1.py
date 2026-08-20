@@ -521,6 +521,10 @@ def get_file(file_id: str, key=Depends(scoped("files"))):
     return RedirectResponse(objects().signed_get_url(rec["bucket"], rec["path"]), status_code=302)
 
 
+# Long enough for the longest real name on any of the lists, with room to spare.
+MAX_SCREEN_NAME = 300
+
+
 @router.get("/watchlists/check")
 def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance"))):
     """Screen a name against the loaded sanctions lists without opening a
@@ -535,6 +539,11 @@ def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance")))
 
     if not name.strip():
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "A name is required."}})
+    # A person's name is not 60 KB. Unbounded here means every token is
+    # tokenized, keyed and scored against every candidate the retrieval returns,
+    # which is work a caller should not be able to ask for by the megabyte.
+    if len(name) > MAX_SCREEN_NAME:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"name must be at most {MAX_SCREEN_NAME} characters."}})
     return check(name.strip(), dob.strip())
 
 
@@ -584,10 +593,18 @@ def compliance_report(
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "format must be csv or json."}})
     if not from_ or not to:
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "from and to are required (YYYY-MM-DD)."}})
-    start, end = bounds(from_, to)
+    try:
+        start, end = bounds(from_, to)
+    except ValueError as exc:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": str(exc)}})
     if start > end:
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "from must not be after to."}})
-    if store().rate_count(f"export:{key['customer_id']}", EXPORT_WINDOW_S) > 1:
+    # rate_count's second argument is the window's *bucket id*, not its length
+    # (middleware.py:56 is the reference caller). Passing the length made the
+    # bucket a constant, so the counter had no time component, only ever
+    # incremented, and one export locked a tenant out of this endpoint forever
+    # — durably, since SQLStore persists the row.
+    if store().rate_count(f"export:{key['customer_id']}", int(time.time()) // EXPORT_WINDOW_S) > 1:
         raise HTTPException(429, {"error": {
             "code": "export_in_progress",
             "message": "An export is already running for this account. Wait for it to finish and retry.",
@@ -599,5 +616,8 @@ def compliance_report(
     return StreamingResponse(
         csv_stream(stream),
         media_type="text/csv",
+        # Safe by construction: bounds() has already rejected anything that is
+        # not YYYY-MM-DD, so neither value can carry the quote that used to
+        # close the filename and inject a second header parameter.
         headers={"Content-Disposition": f'attachment; filename="veritas-compliance-{from_}-{to}.csv"'},
     )

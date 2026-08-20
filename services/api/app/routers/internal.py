@@ -89,15 +89,33 @@ def analytics_refresh(authorization: str = Header(default="")):
     return {"tenant_days": store().refresh_analytics()}
 
 
-def _fetch(url: str, timeout: int = 120) -> bytes:
+# The api container runs on 512Mi (main.tf). The largest real list is OFAC's SDN
+# at roughly 30 MB, so 64 MiB is double the headroom it needs and an eighth of
+# the container — while an uncapped read of a hostile or broken response is an
+# OOM with no upper bound at all. A list that genuinely outgrows this fails the
+# refresh loudly and trips the staleness alert, which is the visible failure.
+MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
+
+
+def _fetch(url: str, timeout: int = 120, max_bytes: int = MAX_DOWNLOAD_BYTES) -> bytes:
     """Isolated so the tests can hand the refresh fixture bytes instead of
     reaching the network. Callers that make several fetches in one request pass
-    a smaller budget — the Cloud Run timeout is shared by all of them."""
+    a smaller budget — the Cloud Run timeout is shared by all of them.
+
+    Streamed rather than read whole, so the cap is enforced as the bytes arrive
+    instead of after the container has already swallowed them."""
     import httpx
 
-    r = httpx.get(url, timeout=timeout, follow_redirects=True)
-    r.raise_for_status()
-    return r.content
+    chunks: list[bytes] = []
+    total = 0
+    with httpx.stream("GET", url, timeout=timeout, follow_redirects=True) as r:
+        r.raise_for_status()
+        for chunk in r.iter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise ValueError(f"refusing a response over {max_bytes} bytes from {url}")
+            chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.post("/geoip-refresh")
