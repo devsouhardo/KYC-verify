@@ -4,6 +4,7 @@ evidence URLs, reviewer decisions, insights."""
 
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Header, HTTPException
 
@@ -438,3 +439,42 @@ def insights(authorization: str = Header(default=""), x_dev_customer: str = Head
     user = _dashboard_auth(authorization, x_dev_customer)
     key = f"{user['customer_id']}_{time.strftime('%Y%m')}"
     return {"usage": store().get("usage", key) or {}}
+
+
+def _analytics(metric: str, days: int, authorization: str, x_dev_customer: str):
+    from app.analytics import METRICS
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    if metric not in METRICS:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "Unknown analytics series."}})
+    if not 1 <= days <= 366:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "days must be 1-366."}})
+    since = datetime.now(timezone.utc).date() - timedelta(days=days - 1)
+    return {"data": store().analytics(user["customer_id"], since, metric)}
+
+
+@router.get("/analytics/summary")
+def analytics_summary(days: int = 30, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """Daily verification volume and pass rate."""
+    return _analytics("summary", days, authorization, x_dev_customer)
+
+
+@router.get("/analytics/doc-mix")
+def analytics_doc_mix(days: int = 30, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    return _analytics("doc-mix", days, authorization, x_dev_customer)
+
+
+@router.get("/analytics/decision-mix")
+def analytics_decision_mix(days: int = 30, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    return _analytics("decision-mix", days, authorization, x_dev_customer)
+
+
+@router.get("/analytics/risk-distribution")
+def analytics_risk_distribution(days: int = 30, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    return _analytics("risk-distribution", days, authorization, x_dev_customer)
+
+
+@router.get("/analytics/latency")
+def analytics_latency(days: int = 30, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """End-to-end session p50/p95, from creation to terminal status event."""
+    return _analytics("latency", days, authorization, x_dev_customer)

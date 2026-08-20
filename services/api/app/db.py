@@ -7,7 +7,7 @@ document shape; SQLStore maps docs to relational rows at the boundary."""
 import json
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Protocol
 
 from app.config import settings
@@ -37,12 +37,15 @@ class Store(Protocol):
         self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
         device_hash: str, ip_hash: str, id_number_key: str,
     ) -> dict[str, int]: ...
+    def refresh_analytics(self) -> int: ...
+    def analytics(self, customer_id: str, since: date, metric: str) -> list[dict]: ...
 
 
 class MemoryStore:
     def __init__(self) -> None:
         self._data: dict[str, dict[str, dict]] = {}
         self._events: dict[str, list[dict]] = {}
+        self._analytics: dict[str, list[dict]] = {}
         self._lock = threading.Lock()
 
     def get(self, collection: str, doc_id: str) -> dict | None:
@@ -143,6 +146,21 @@ class MemoryStore:
             if ip_hash and (signals.get("network") or {}).get("ip_hash") == ip_hash:
                 ip += 1
         return {"device": device, "ip": ip, "id_number": id_number}
+
+    def refresh_analytics(self) -> int:
+        from app.analytics import memory_rollup
+
+        with self._lock:
+            sessions = [dict(row) for row in self._data.get("sessions", {}).values()]
+            events = {key: [dict(event) for event in rows] for key, rows in self._events.items()}
+        self._analytics = memory_rollup(sessions, events)
+        return len(self._analytics["summary"])
+
+    def analytics(self, customer_id: str, since, metric: str) -> list[dict]:
+        from app.analytics import public_rows
+
+        rows = self._analytics.get("summary" if metric == "latency" else metric, [])
+        return public_rows(rows, customer_id, since, metric)
 
 
 # ---------- SQLStore doc <-> row mapping ----------
@@ -638,6 +656,16 @@ class SQLStore:
         with self._engine.connect() as conn:
             row = conn.execute(rates, {**args, "since": since}).one()
             return {"device": row.device, "ip": row.ip, "id_number": conn.execute(repeats, args).scalar_one()}
+
+    def refresh_analytics(self) -> int:
+        from app.analytics import refresh_sql
+
+        return refresh_sql(self._engine, self._sa)
+
+    def analytics(self, customer_id: str, since, metric: str) -> list[dict]:
+        from app.analytics import sql_rows
+
+        return sql_rows(self._engine, self._sa, customer_id, since, metric)
 
 
 _store: Store | None = None

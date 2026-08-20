@@ -170,6 +170,7 @@
       <li><strong>Screening hook.</strong> An OpenSanctions/yente-compatible client (<span class="mono-note">SCREENING_URL</span>/<span class="mono-note">SCREENING_API_KEY</span>) screens name + DOB at decision time; a hit demotes approval to review (<span class="mono-note">sanctions_hit</span>). Unset = no-op; outages fail open with a logged warning.</li>
       <li><strong>Applicant sees the portrait.</strong> <span class="mono-note">/j/extract</span> returns the ID portrait as a data URL for the check-your-details screen (embed-A prefetch moved from confirm to extract).</li>
       <li><strong>Dashboard diagnosis.</strong> Session detail gained an ops panel: the compared portrait/selfie pair, raw scores vs effective thresholds, per-level threshold editing (admin, <span class="mono-note">POST /d/levels/{id}/thresholds</span>), the full event log, score histograms per outcome in usage (<span class="mono-note">hist_match_*</span>), and expanded signed evidence (rectified sides, portrait, selfie, raws).</li>
+      <li><strong>Tenant analytics.</strong> Nightly PostgreSQL materialized views roll up tenant/day volume, pass rate, document and decision mix, risk-score buckets, and end-to-end p50/p95 latency from terminal status events. Dashboard series under <span class="mono-note">/d/analytics/*</span> expose aggregate chart dimensions only; no applicant identifiers, references, extracted fields, device signals, or reviewer notes enter the views.</li>
       <li><strong>Known ceiling (unchanged).</strong> Selfie frames are browser-uploaded stills: an attacker holding the session token plus real footage of the victim can inject frames no PAD can flag. Server-side capture or an attested native SDK is the real fix; the deadline, prompt randomness, and dominance margin only raise the cost.</li>
     </ul>
   </section>
@@ -198,7 +199,7 @@
       <tr><td>Cloud Tasks</td><td>in-process webhook loop</td>
         <td>Webhook delivery queue: HMAC-signed POST to the customer, exponential backoff, dead-letter after N attempts. Survives deploys and crashes.</td></tr>
       <tr><td>Cloud Scheduler</td><td>cron on VPS</td>
-        <td>Session expiry sweep, retention cleanup, nightly sandbox purge. Usage counters increment live at decision time, so no rollup job exists. Hits internal Cloud Run endpoints with OIDC auth.</td></tr>
+        <td>Session expiry sweep, retention cleanup, nightly sandbox purge, and the idempotent nightly analytics materialized-view refresh. Usage counters still increment live at decision time. Scheduler hits internal Cloud Run endpoints with OIDC auth.</td></tr>
       <tr><td>Secret Manager</td><td>.env on disk</td>
         <td>API-key pepper, webhook signing secrets, third-party keys. Mounted into Cloud Run as env vars or volumes.</td></tr>
       <tr><td>Artifact Registry</td><td>Dokploy image store</td>
