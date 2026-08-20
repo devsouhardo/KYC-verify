@@ -34,6 +34,30 @@ reality diverges.
 - Manual fallback: `PROJECT=veritas-serverless ./scripts/deploy.sh` +
   `firebase deploy --only hosting`.
 
+## Crabbox — heavy work goes to the shared box
+
+Anything docker-heavy — the compose/full stack build, full `scripts/check.sh`,
+`e2e/run.sh` — runs on the shared Hetzner box via `bash cbx.sh …`, never on the
+laptop. Quick in-memory dev and single-file test loops stay local.
+
+```sh
+bash cbx.sh up demo        # sync + full stack on the box (API :8000, GUI :8088)
+bash cbx.sh test demo      # scripts/check.sh there
+bash cbx.sh e2e demo       # e2e/run.sh there (run `up` first)
+bash cbx.sh tunnel demo &  # box localhost → your browser   · also: logs | down
+bash cbx.sh get demo <remote-path> <local-path>   # pull screenshots/artifacts
+```
+
+- Shared box (Siam + Sou-hardo), fixed ports (8000/8088/8100/8300/5433): one
+  veritas stack at a time — `ssh crabbox 'docker ps'` shows who's on.
+- Commit before `up`: a tree matching HEAD syncs in ~1 s, dirty ≈ 15–20 s.
+- Clean up when done: `bash cbx.sh down demo` stops this repo's containers +
+  GUI (synced files persist for fast re-sync; full wipe printed by `down`).
+- The box serves tuiber.com prod: crabbox user has no sudo, never bind public
+  ports, reach services via `tunnel` only.
+- Box identity + key live in each user's `~/.config/crabbox/config.yaml`
+  (static host 46.62.232.186, user crabbox), never in the repo.
+
 ## Golden rules
 
 - Local-first: `scripts/dev-local.sh up` (quick = in-memory; `up full` = compose

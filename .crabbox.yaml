@@ -1,0 +1,28 @@
+# crabbox — remote heavy work on the shared Hetzner box (see CLAUDE.md).
+# The box identity (host/user/key) deliberately does NOT live here — crabbox
+# refuses repo-configured SSH hosts. It lives in each user's
+# ~/.config/crabbox/config.yaml; cbx.sh exports CRABBOX_STATIC_HOST as approval.
+provider: ssh
+target: linux
+sync:
+  exclude:
+    - .venv
+    - "**/__pycache__"
+    - .pytest_cache
+    - frontend/node_modules
+    - frontend/dist
+    - sdks/react-native/node_modules
+    - sdks/react-native/lib
+    - sdks/android/.gradle
+    - sdks/android/build
+    - sdks/ios/.build
+    - infra/terraform/.terraform
+    - e2e/artifacts
+    - e2e/fixtures/midv/data
+    - e2e/fixtures/golden/local
+    - evidence
+    - .firebase
+    - "**/.env"
+    - "**/.env.local"
+env:
+  allow: [] # full local stack needs no secrets (emulators + seeded test key)
