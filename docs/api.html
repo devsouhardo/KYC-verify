@@ -227,7 +227,7 @@
       <tr><td>slow</td><td>Decision delayed (~5 s sandbox): exercises your pending-state UI</td></tr>
     </table>
     </div>
-    <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly.</p>
+    <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly. They also carry no velocity counts: every fixture extracts the same canned ID number and integration tests run from one address, so counting sandbox traffic would flag your own test loop as an identity farm. Per-session risk signals (tamper, face, liveness, network, retries) score in the sandbox exactly as they do live.</p>
   </section>
 
   <section>
