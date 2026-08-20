@@ -825,7 +825,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>tenants</td><td>id</td><td>customers/{id}; name, redirect_domains[], retention_days, monthly_cap, metadata jsonb</td></tr>
       <tr><td>api_keys</td><td>prefix</td><td>apiKeys/{prefix}; key_hash, live, revoked, scopes[]; FK tenants</td></tr>
       <tr><td>levels</td><td>id</td><td>levels/{id}; thresholds jsonb; customer_id NULL = shared level</td></tr>
-      <tr><td>sessions</td><td>id</td><td>sessions/{id}; status is a <code>session_status</code> enum (the 12 states above); expires_at_epoch becomes timestamptz expires_at; jsonb for attempts, corners, face, decision, evidence_paths, metadata; face_embed is an opaque bytea + key_version</td></tr>
+      <tr><td>sessions</td><td>id</td><td>sessions/{id}; status is a <code>session_status</code> enum (the 12 states above); expires_at_epoch becomes timestamptz expires_at; jsonb for attempts, corners, face, decision, evidence_paths, metadata, level_snapshot (level config as of creation — G10.8, NULL on pre-G10.8 rows, falls back to the live level); face_embed is an opaque bytea + key_version</td></tr>
       <tr><td>extracted_fields</td><td>(session_id, name)</td><td>reshape 1 — extraction.fields normalized: per-field confidence + edited flag; value is an opaque bytea with nullable key_version so per-field envelope encryption can land without schema change</td></tr>
       <tr><td>session_events</td><td>identity</td><td>sessions/{id}/events; no FK to sessions — the app also writes audit streams under pseudo-ids (settings, keys, offboard)</td></tr>
       <tr><td>tokens</td><td>token</td><td>tokens/{token} journey link tokens; FK sessions, cascade</td></tr>
