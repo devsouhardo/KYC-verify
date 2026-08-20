@@ -18,7 +18,8 @@ case "$GUI_NETWORK_PROFILE" in
     ;;
   throttled)
     ARTIFACT_PREFIX=gui-throttled
-    PLAYWRIGHT_NODE_PATH="$(cd "$(dirname "$(command -v playwright)")/.." && pwd)"
+    PLAYWRIGHT_GLOBAL_ROOT="$(npm root -g)"
+    PLAYWRIGHT_NODE_PATH="$(cd "$(dirname "$(command -v playwright)")/.." && pwd):$PLAYWRIGHT_GLOBAL_ROOT:$PLAYWRIGHT_GLOBAL_ROOT/@playwright/cli/node_modules"
     echo "gui-walk network: throttled (400ms RTT, 400kbps down, 200kbps up)"
     ;;
   *)
@@ -37,7 +38,7 @@ G="$GUI_URL/index.html?api=$GUI_API&token=$TOK"
 # every screen looks identical, so the -s check below passes on nothing.
 shot() {
   if [ "$GUI_NETWORK_PROFILE" = throttled ]; then
-    NODE_PATH="$PLAYWRIGHT_NODE_PATH" node ./throttled-shot.cjs "$G" "artifacts/$ARTIFACT_PREFIX-$1.png" "${SHOT_WAIT_MS:-5000}" >/dev/null 2>&1
+    NODE_PATH="$PLAYWRIGHT_NODE_PATH" node ./throttled-shot.cjs "$G" "artifacts/$ARTIFACT_PREFIX-$1.png" "${SHOT_WAIT_MS:-5000}"
   else
     playwright screenshot --viewport-size=390,760 --wait-for-timeout="${SHOT_WAIT_MS:-5000}" "$G" "artifacts/$ARTIFACT_PREFIX-$1.png" >/dev/null 2>&1
   fi
@@ -54,7 +55,7 @@ j confirm; j face; shot 4-result
 if [ "$GUI_NETWORK_PROFILE" = throttled ]; then
   NODE_PATH="$PLAYWRIGHT_NODE_PATH" node ./throttled-shot.cjs \
     "file://$PWD/embed-harness.html?gui=$GUI_URL&api=$GUI_API&token=$TOK" \
-    "artifacts/$ARTIFACT_PREFIX-5-embed.png" "${SHOT_WAIT_MS:-5000}" >/dev/null 2>&1
+    "artifacts/$ARTIFACT_PREFIX-5-embed.png" "${SHOT_WAIT_MS:-5000}"
 else
   playwright screenshot --viewport-size=390,760 --wait-for-timeout="${SHOT_WAIT_MS:-5000}" \
     "file://$PWD/embed-harness.html?gui=$GUI_URL&api=$GUI_API&token=$TOK" \

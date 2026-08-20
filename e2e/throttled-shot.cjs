@@ -1,11 +1,20 @@
 #!/usr/bin/env node
-const { chromium } = require("playwright");
+let chromium;
+let launchOptions = { headless: true };
+try {
+  ({ chromium } = require("playwright"));
+} catch {
+  // Crabbox installs the Playwright CLI globally, which exposes playwright-core
+  // and the system Chrome channel instead of the downloaded-browser package.
+  ({ chromium } = require("playwright-core"));
+  launchOptions = { ...launchOptions, channel: "chrome" };
+}
 
 const [url, output, waitMs = "5000"] = process.argv.slice(2);
 if (!url || !output) throw new Error("usage: throttled-shot.cjs URL OUTPUT [WAIT_MS]");
 
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch(launchOptions);
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 760 } });
     const page = await context.newPage();
