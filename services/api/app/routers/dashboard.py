@@ -311,6 +311,15 @@ LABEL_COLUMNS = (
     "risk_score", "risk_flags", "reasons", "note",
 )
 
+# Excel and Sheets execute any cell whose text starts with one of these, so a
+# reviewer note is a formula waiting to run in the admin's spreadsheet. Numbers
+# pass through untouched — only free text can carry the trigger.
+_FORMULA_LEADS = frozenset("=+-@\t\r")
+
+
+def _csv_cell(v):
+    return f"'{v}" if isinstance(v, str) and v[:1] in _FORMULA_LEADS else v
+
 
 def _write_label(doc: dict, decision: dict, user: dict) -> None:
     """One append-only row per manual decision (G3.6): the features the machine
@@ -375,8 +384,8 @@ def export_risk_labels(authorization: str = Header(default=""), x_dev_customer: 
     for r in rows:
         features = r.get("features") or {}
         w.writerow([
-            *(" ".join(map(str, r[c])) if isinstance(r.get(c), list) else r.get(c) for c in LABEL_COLUMNS),
-            *(features.get(c, "") for c in feature_cols),
+            *(_csv_cell(" ".join(map(str, r[c])) if isinstance(r.get(c), list) else r.get(c)) for c in LABEL_COLUMNS),
+            *(_csv_cell(features.get(c, "")) for c in feature_cols),
         ])
     return StreamingResponse(
         iter([out.getvalue()]),

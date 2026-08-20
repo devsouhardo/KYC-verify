@@ -95,6 +95,16 @@ def test_export_returns_csv_with_the_features_spread_into_columns(key):
     assert [r["at"] for r in rows] == sorted((r["at"] for r in rows), reverse=True)
 
 
+def test_export_neutralises_formulas_in_reviewer_notes(key):
+    """A note is free text a reviewer types; a spreadsheet would run it."""
+    sid = _reviewed(key, "lbl-6", "declined", note='=cmd|\' /c calc\'!A1')
+    rows = list(csv.DictReader(io.StringIO(client.get("/d/risk-labels.csv", headers=ADMIN).text)))
+    note = next(r["note"] for r in rows if r["session_id"] == sid)
+    assert note.startswith("'=")
+    # Scores stay numeric — the guard only touches text.
+    assert float(next(r["risk_score"] for r in rows if r["session_id"] == sid)) >= 0
+
+
 def test_export_is_admin_only(key):
     store().put("customers", "cus_other_lbl", {"name": "Other"})
     r = client.get("/d/risk-labels.csv")  # no identity at all
