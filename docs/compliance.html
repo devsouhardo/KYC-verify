@@ -158,10 +158,12 @@ risk_score       · risk_flags                  the aggregate and its derivation
     <table>
       <tr><th>Survives erasure</th><th>Removed by erasure</th></tr>
       <tr><td>Session id, your reference, level, timestamps</td><td>Extracted fields: name, date of birth, ID number</td></tr>
-      <tr><td>Status and decision outcome</td><td>Document images and selfie frames</td></tr>
-      <tr><td>The erasure event itself: when, and at whose request</td><td>Face embeddings</td></tr>
+      <tr><td>Status, decision outcome, its reasons, who decided and when</td><td>Document images and selfie frames</td></tr>
+      <tr><td>That screening ran, which lists at which version, and any match</td><td>The name and date of birth that were screened</td></tr>
+      <tr><td>The erasure event itself: when, and at whose request</td><td>Face embeddings, and the reviewer's written note</td></tr>
     </table>
     </div>
+    <p class="callout">The split is the whole answer to the tension. What an AML regime needs kept is the <b>fact and grounds of the check</b> &mdash; that we screened, against which lists, and what came back &mdash; none of which says anything about the applicant beyond that we assessed them. What a data-protection regime wants gone is <b>who they were</b>: the name and date of birth we searched, the images, the embeddings. The reviewer's written note goes with the second group: it is free prose about a person, and nothing obliges us to keep it.</p>
     <p>So an erased session still appears in the audit export — as a <b>redacted row</b>, with its personal columns reading <code>REDACTED</code> and <code>erased</code> set. This is deliberate. A regulator reading a range with holes in it asks why there are holes, and "the applicant exercised their erasure right on this date" is a far better answer than a missing row. The redaction is spelled out rather than left blank, because a blank cell reads as "we never captured this", which is a different claim entirely.</p>
     <p class="callout"><b>Jurisdiction rules set a retention floor, and the floor wins.</b> A tenant operating in a jurisdiction with a five-year record-keeping requirement cannot set evidence retention below it — the dashboard refuses the change and names the rule. Leaving that market and shortening retention is a single legitimate decision and is accepted as one; shortening retention while still operating there is not.</p>
     <p class="sub">The mechanics of erasure — what each deletion path touches, what the tombstone keeps, and how an applicant's request is honoured — are in the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a>. This page only covers where those mechanics meet a regulator's expectations.</p>

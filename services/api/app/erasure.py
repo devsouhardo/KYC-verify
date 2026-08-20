@@ -7,6 +7,30 @@ from app.storage import objects
 from app.webhooks import emit
 
 
+def _screening_record(screening: dict) -> dict:
+    """The screening outcome, minus who was screened.
+
+    Two obligations meet here. An AML regime wants proof that the check happened
+    and what it found, kept for years; a data-protection regime wants the
+    applicant's personal data gone. Both are satisfiable, because they are about
+    different things — so the query itself (the name and date of birth we
+    searched) is dropped, while the fact of the search, which lists were
+    consulted at which version, and any match survive.
+
+    Without this the audit export told a regulator that a screened session had
+    never been screened, which is the opposite of what erasure is supposed to
+    cost."""
+    return {
+        "checked": screening.get("checked", False),
+        "provider": screening.get("provider", ""),
+        "checked_at": screening.get("checked_at", ""),
+        "lists": screening.get("lists", []),
+        # A hit names an entry on a public sanctions list, not the applicant.
+        "hits": screening.get("hits", []),
+        "flags": screening.get("flags", []),
+    }
+
+
 def erase_session(session_id: str, actor: str, notify: bool = True) -> bool:
     """True when this call performed the erasure; False for missing or
     already-erased sessions."""
@@ -17,12 +41,25 @@ def erase_session(session_id: str, actor: str, notify: bool = True) -> bool:
     deleted += objects().delete_prefix(settings().evidence_bucket, f"{session_id}/")
 
     def tombstone(d: dict) -> dict:
+        decision = d.get("decision") or {}
+        screening = d.get("screening") or {}
         return {
             "id": d["id"], "customer_id": d["customer_id"], "reference": d["reference"],
             "level": d["level"], "status": d["status"], "created_at": d["created_at"],
             "expires_at_epoch": d["expires_at_epoch"], "live": d.get("live", True),
             "attempts": {}, "redirect_url": "", "locale": d.get("locale", "en"),
-            "decision": {"outcome": d.get("decision", {}).get("outcome")},
+            # The record that a decision was reached, and on what grounds, is
+            # what an AML regime requires kept for years — it says nothing about
+            # the applicant beyond the fact that we assessed them. The reviewer's
+            # note does not survive: it is free prose about a person, written by
+            # a person, and nothing obliges us to keep it.
+            "decision": {
+                "outcome": decision.get("outcome"),
+                "reasons": decision.get("reasons", []),
+                "decided_by": decision.get("decided_by", ""),
+                "decided_at": decision.get("decided_at", ""),
+            },
+            **({"screening": _screening_record(screening)} if screening else {}),
             "erased": True,
         }
 

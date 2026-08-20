@@ -328,3 +328,50 @@ def test_the_download_filename_cannot_carry_an_injected_header_parameter():
 
     assert r.status_code == 400
     assert "evil" not in (r.headers.get("content-disposition") or "")
+
+
+# ---------- erasure and the AML record ----------
+
+def test_erasure_keeps_the_proof_of_screening_and_drops_who_was_screened(key):
+    """The two obligations meet here. Before this, the tombstone kept only
+    decision.outcome, so the audit export told a regulator that a screened
+    session had never been screened -- the opposite of what erasure should
+    cost."""
+    from app.erasure import erase_session
+
+    sid = "vs_exp_erase"
+    store().put("sessions", sid, _session(
+        sid, created=f"{DAY}T12:00:00.000001Z", status="review",
+        decision={"outcome": "review", "reasons": ["watchlist_hit"], "decided_by": "reviewer",
+                  "decided_at": f"{DAY}T13:00:00Z", "reviewer_note": "spoke to the applicant by phone"},
+        extraction={"fields": {"full_name": {"value": "Md. Example Name", "confidence": 0.9, "edited": False}}},
+        screening={"checked": True, "provider": "watchlist", "checked_at": f"{DAY}T12:00:05Z",
+                   "name": "Md. Example Name", "dob": "1990-01-31",
+                   "lists": [{"list": "un", "version": "n2-y", "loaded_at": "y"}],
+                   "hits": [{"list": "un", "entry_id": "7000001", "score": 0.94}],
+                   "flags": ["watchlist_hit"]}))
+
+    erase_session(sid, actor="test")
+    doc = store().get("sessions", sid)
+
+    # Kept: that we screened, against what, and what it found.
+    assert doc["screening"]["checked"] is True
+    assert doc["screening"]["lists"] == [{"list": "un", "version": "n2-y", "loaded_at": "y"}]
+    assert doc["screening"]["hits"][0]["entry_id"] == "7000001"
+    assert doc["decision"]["reasons"] == ["watchlist_hit"]
+    assert doc["decision"]["decided_by"] == "reviewer"
+    # Dropped: who we screened, and the reviewer's prose about them.
+    assert "name" not in doc["screening"] and "dob" not in doc["screening"]
+    assert "reviewer_note" not in doc["decision"]
+    assert "extraction" not in doc
+
+
+def test_the_export_row_for_an_erased_session_still_proves_the_screening(key):
+    row = next(r for r in _rows(_export(key).text) if r["session_id"] == "vs_exp_erase")
+
+    assert row["erased"] == "True"
+    assert row["screening_checked"] == "True"
+    assert row["screening_hits"] == "un:7000001"
+    assert row["reasons"] == "watchlist_hit" and row["decided_by"] == "reviewer"
+    assert row["full_name"] == export.REDACTED
+    assert row["reviewer_note"] == ""
