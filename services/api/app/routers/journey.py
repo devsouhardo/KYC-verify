@@ -462,6 +462,9 @@ def _extract_failed(doc: dict, attempts: int, reason: str, quality_reason: str |
     extra = {"quality_reason": quality_reason} if quality_reason else {}
     if attempts >= settings().max_attempts_per_stage:
         doc = state.transition(store(), doc["id"], state.REVIEW)
+        from app.notify import notify_session
+
+        notify_session(doc)
         emit(doc["customer_id"], "verification.review.opened", _thin(doc), live=doc.get("live", True))
         return {"status": doc["status"], "reason": reason, **extra}
     # Back to capture for another try.
@@ -737,6 +740,9 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
         },
     )
     doc = state.transition(store(), doc["id"], {"approved": state.APPROVED, "review": state.REVIEW, "declined": state.DECLINED}[outcome])
+    from app.notify import notify_session
+
+    notify_session(doc)
 
     store().bump_usage(doc["customer_id"], f"decisions_{outcome}")
     # Score histograms per outcome (0.1-wide buckets): the calibration loop for

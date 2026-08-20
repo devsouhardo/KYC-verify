@@ -63,6 +63,7 @@
       <tr><td>Portrait crop, best selfie frame</td><td>Biometric PII</td><td><code>veritas-evidence</code> (GCS)</td><td>Audit evidence for the decision</td><td>Per-customer policy: 90 d default, configurable 30 d-2 y</td></tr>
       <tr><td>Face embeddings (A and B)</td><td>Biometric template</td><td>Session row, Cloud SQL</td><td>Match computation; cached for retries</td><td>Deleted at session terminal state + 24 h; never reused across sessions</td></tr>
       <tr><td>Extracted fields (name, DOB, ID number)</td><td>PII</td><td>Cloud SQL session + result</td><td>The verification outcome itself</td><td>Follows evidence retention</td></tr>
+      <tr><td>Applicant notification email / phone</td><td>Contact PII</td><td>Cloud SQL session metadata; Cloud Tasks while delivery is pending</td><td>Optional result delivery requested by the customer</td><td>Erased with the session; omitted entirely when the customer does not supply it</td></tr>
       <tr><td>OCR raw JSON</td><td>PII</td><td><code>veritas-evidence</code></td><td>Extraction audit + parity measurement</td><td>Follows evidence retention</td></tr>
       <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Cloud SQL</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
       <tr><td>Consent record (timestamp, text version, IP)</td><td>Compliance</td><td>Session events, append-only</td><td>Proof of lawful basis</td><td>Account lifetime</td></tr>
@@ -126,6 +127,8 @@
       <tr><td>Google Document AI</td><td>Document images during extraction (tiers 1 and 3)</td><td><code>us</code> or <code>eu</code> multiregion only — the one component that cannot be region-pinned with the rest; disclosed explicitly in the DPA</td></tr>
       <tr><td>Google Vertex AI (Gemini)</td><td>Document images during tier 2 extraction</td><td>Regional endpoint; prompt/response logging disabled; not used for Google model training per Vertex data-governance terms</td></tr>
       <tr><td>Identity Platform</td><td>Dashboard user accounts only, never applicant data</td><td>Global</td></tr>
+      <tr><td>SendGrid</td><td>Applicant email address and minimal result copy, or tenant review-alert address and session reference; never documents, fields, scores, or evidence</td><td>Provider processing region under the customer DPA; used only when tenant notifications are enabled</td></tr>
+      <tr><td>Twilio (optional)</td><td>Applicant phone number and minimal result copy; never documents, fields, scores, or evidence</td><td>Provider processing region under the customer DPA; disabled globally by default and requires a second tenant opt-in</td></tr>
     </table>
     </div>
     <p class="sub">That is the whole list: one cloud vendor. No analytics SDKs, no error-tracking service receiving request bodies, no cross-cloud calls (AWS/Azure explicitly ruled out in the spec).</p>

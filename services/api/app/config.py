@@ -26,6 +26,15 @@ class Settings(BaseModel):
 
     face_service_url: str = os.getenv("FACE_SERVICE_URL", "")
     webhook_queue: str = os.getenv("WEBHOOK_QUEUE", "")  # full Cloud Tasks queue path
+    notification_queue: str = os.getenv("NOTIFICATION_QUEUE", "")  # full Cloud Tasks queue path
+    sendgrid_api_key: str = os.getenv("SENDGRID_API_KEY", "")
+    notification_from_email: str = os.getenv("NOTIFICATION_FROM_EMAIL", "")
+    # SMS has both a global cost flag and a tenant toggle. The global flag is
+    # deliberately false unless Terraform opts the environment in.
+    twilio_enabled: bool = os.getenv("TWILIO_ENABLED", "0") == "1"
+    twilio_account_sid: str = os.getenv("TWILIO_ACCOUNT_SID", "")
+    twilio_auth_token: str = os.getenv("TWILIO_AUTH_TOKEN", "")
+    twilio_from_number: str = os.getenv("TWILIO_FROM_NUMBER", "")
 
     sql_dsn: str = os.getenv("VERITAS_SQL_DSN", "")  # set -> SQLStore replaces the in-memory store
     # Cloud flip (G0.8): connector pieces, Terraform-set when var.sql_store=true.

@@ -64,6 +64,8 @@ def create_link(body: dict, authorization: str = Header(default=""), x_dev_custo
 
 @router.get("/settings")
 def get_settings(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    from app.notify.service import tenant_config
+
     user = _dashboard_auth(authorization, x_dev_customer)
     doc = store().get("customers", user["customer_id"]) or {}
     return {
@@ -71,6 +73,7 @@ def get_settings(authorization: str = Header(default=""), x_dev_customer: str = 
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        **tenant_config(doc),
     }
 
 
@@ -107,14 +110,30 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
             doc.pop("monthly_cap", None)
         else:
             doc["monthly_cap"] = cap
+    if "notifications_enabled" in body and not isinstance(body["notifications_enabled"], bool):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "notifications_enabled must be a boolean."}})
+    if "sms_notifications_enabled" in body and not isinstance(body["sms_notifications_enabled"], bool):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "sms_notifications_enabled must be a boolean."}})
+    if "review_alert_email" in body:
+        email = body["review_alert_email"]
+        if not isinstance(email, str) or len(email) > 254 or (email and (email.count("@") != 1 or "." not in email.rsplit("@", 1)[1])):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": "review_alert_email must be a valid email address or empty."}})
+    notification_fields = {"notifications_enabled", "review_alert_email", "sms_notifications_enabled"}
+    if notification_fields & body.keys():
+        metadata = doc.setdefault("metadata", {})
+        configured = metadata.setdefault("notifications", {})
+        configured.update({k: body[k].strip() if k == "review_alert_email" else body[k] for k in notification_fields & body.keys()})
 
     store().put("customers", user["customer_id"], doc)
-    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap"})})
+    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap", *notification_fields})})
+    from app.notify.service import tenant_config
+
     return {
         "name": doc.get("name", ""),
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        **tenant_config(doc),
     }
 
 
@@ -299,6 +318,9 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
     _write_label(doc, decision, user)
     store().update_session(session_id, lambda d: {**d, "decision": decision})
     doc = state.transition(store(), session_id, state.APPROVED if outcome == "approved" else state.DECLINED, expect=state.REVIEW)
+    from app.notify import notify_session
+
+    notify_session(doc)
     emit(doc["customer_id"], "verification.review.resolved", {
         "session_id": session_id, "reference": doc["reference"], "status": doc["status"],
         "outcome": outcome, "decided_by": "reviewer",
