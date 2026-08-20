@@ -194,3 +194,79 @@ def test_rules_endpoint_needs_the_compliance_scope(key):
     narrow = mint_key("cus_jur", live=False, scopes=["levels"])
     r = client.get("/v1/compliance/rules", headers=_auth(narrow))
     assert r.status_code == 403 and r.json()["error"]["code"] == "insufficient_scope"
+
+
+# ---------- the selection is validated against existing levels ----------
+
+def test_selecting_a_jurisdiction_your_levels_break_is_refused():
+    """G5.4 validated level writes against the selection but never the reverse,
+    so a tenant could declare a market and be silently non-compliant on every
+    level already in place — with verifications skipping the screening step
+    that market requires."""
+    store().put("customers", "cus_pre", {"name": "Pre-existing", "retentionDays": 1825})
+    key = mint_key("cus_pre", live=False)
+    admin = {"X-Dev-Customer": "cus_pre"}
+
+    # A level created while no jurisdiction was selected: legal at the time.
+    lid = client.post("/v1/levels", json={"name": "loose", "documents": ["bd_dl"], "steps": ["document"]},
+                      headers=_auth(key)).json()["id"]
+
+    r = client.patch("/d/settings", json={"compliance_jurisdictions": ["BD"]}, headers=admin)
+
+    assert r.status_code == 400
+    error = r.json()["error"]
+    assert error["code"] == "jurisdiction_rule"
+    assert lid in error["message"] and "screening" in error["message"]
+    assert [lv["level"] for lv in error["levels"]] == [lid]
+    # The selection must not have been written despite the refusal.
+    assert client.get("/d/settings", headers=admin).json()["compliance_jurisdictions"] == []
+
+
+def test_fixing_the_level_lets_the_selection_through():
+    store().put("customers", "cus_fix", {"name": "Fixable", "retentionDays": 1825})
+    key = mint_key("cus_fix", live=False)
+    admin = {"X-Dev-Customer": "cus_fix"}
+    lid = client.post("/v1/levels", json={"name": "loose", "documents": ["bd_dl"], "steps": ["document"]},
+                      headers=_auth(key)).json()["id"]
+    assert client.patch("/d/settings", json={"compliance_jurisdictions": ["BD"]}, headers=admin).status_code == 400
+
+    client.patch(f"/v1/levels/{lid}", json={"documents": ["bd_nid_smart"],
+                                            "steps": ["document", "face", "screening"]}, headers=_auth(key))
+
+    r = client.patch("/d/settings", json={"compliance_jurisdictions": ["BD"]}, headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["compliance_jurisdictions"] == ["BD"]
+
+
+def test_every_offending_level_is_named_not_just_the_first():
+    """The reply is a work list: an operator adopting a market wants all of it."""
+    store().put("customers", "cus_many", {"name": "Many", "retentionDays": 1825})
+    key = mint_key("cus_many", live=False)
+    ids = sorted(
+        client.post("/v1/levels", json={"name": f"l{i}", "documents": ["bd_dl"], "steps": ["document"]},
+                    headers=_auth(key)).json()["id"]
+        for i in range(3)
+    )
+
+    r = client.patch("/d/settings", json={"compliance_jurisdictions": ["BD"]},
+                     headers={"X-Dev-Customer": "cus_many"})
+
+    assert r.status_code == 400
+    assert [lv["level"] for lv in r.json()["error"]["levels"]] == ids
+
+
+def test_an_unrelated_settings_change_is_not_blocked_by_a_stale_level():
+    """Only the selection write is gated. Blocking a notification-email change
+    because of a level it has nothing to do with would be its own bug."""
+    store().put("customers", "cus_unrel", {"name": "Unrelated", "retentionDays": 1825,
+                                           "compliance_jurisdictions": ["BD"]})
+    key = mint_key("cus_unrel", live=False)
+    store().put("levels", "lv_unrel_bad", {
+        "id": "lv_unrel_bad", "customer_id": "cus_unrel", "documents": ["bd_dl"],
+        "steps": ["document"], "thresholds": {}, "auto_approve": True,
+    })
+
+    r = client.patch("/d/settings", json={"review_alert_email": "ops@example.com"},
+                     headers={"X-Dev-Customer": "cus_unrel"})
+
+    assert r.status_code == 200, r.text
