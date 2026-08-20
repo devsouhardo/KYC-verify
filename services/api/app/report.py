@@ -178,6 +178,15 @@ def _latin1(text: str) -> str:
         return "(non-Latin script omitted)"
 
 
+def _when(at) -> str:
+    """Event timestamps come out of the store in two shapes: an epoch float from
+    the in-memory store, a datetime from Postgres. The report has to render
+    either, and the compose stack is the only place the second one shows up."""
+    if hasattr(at, "strftime"):
+        return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at or 0))
+
+
 def _fmt(v) -> str:
     if v is None:
         return "-"
@@ -258,9 +267,8 @@ def build(doc: dict, events: list[dict]) -> bytes:
     if events:
         s.heading("Timeline")
         for e in events:
-            at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(e.get("at", 0)))
             detail = " ".join(f"{k}={_fmt(v)}" for k, v in e.items() if k not in ("at", "type") and v is not None)
-            s.row(at, f"{e.get('type', '-')}  {detail}".strip())
+            s.row(_when(e.get("at")), f"{e.get('type', '-')}  {detail}".strip())
 
     s.heading("Authenticity")
     s.line("This report is signed with the Veritas platform key. The signature is the", size=9)

@@ -84,6 +84,17 @@ def test_report_is_filed_as_evidence_and_served_by_file_id(key):
     assert again.headers["X-Veritas-File-Id"] == file_id
 
 
+def test_timeline_renders_both_store_timestamp_shapes():
+    """The in-memory store hands back an epoch float, Postgres a datetime. The
+    report has to render either; only the compose stack ever sees the second,
+    which is how this one got out the first time."""
+    import datetime
+
+    assert report._when(1_755_000_000.5).endswith("Z")
+    assert report._when(datetime.datetime(2026, 8, 20, 7, 43, 45)) == "2026-08-20T07:43:45Z"
+    assert report._when(None).startswith("1970-01-01")
+
+
 def test_report_needs_a_decision_first(key):
     r = client.post("/v1/sessions", json={"level": "lv_rep", "reference": "rep-early"}, headers=auth(key))
     sid = r.json()["id"]
