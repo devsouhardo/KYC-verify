@@ -49,10 +49,17 @@ def _session(key: str, reference: str) -> tuple[str, str]:
     return r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
 
 
+def _hints(sid: str) -> dict:
+    """Just the browser's device hints — the server also attaches a device
+    bucket (G3.3) and network facts (G3.2) under the same key."""
+    stored = store().get("sessions", sid).get("signals", {})
+    return {k: v for k, v in stored.items() if k in SIGNALS}
+
+
 def test_signals_are_stored_on_the_session(key):
     sid, token = _session(key, "sig-1")
     assert client.post("/j/consent", json={"token": token, "signals": SIGNALS}).json()["status"] == "doc_captured"
-    assert store().get("sessions", sid)["signals"] == SIGNALS
+    assert _hints(sid) == SIGNALS
 
 
 def test_consent_without_signals_is_unaffected(key):
@@ -60,7 +67,7 @@ def test_consent_without_signals_is_unaffected(key):
     that answers nothing must still get through consent and finish verifying."""
     sid, token = _session(key, "sig-2")
     assert client.post("/j/consent", json={"token": token}).json()["status"] == "doc_captured"
-    assert "signals" not in store().get("sessions", sid)
+    assert _hints(sid) == {}  # no hints sent, none invented
 
     client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"})
     client.post("/j/extract", json={"token": token})
@@ -74,7 +81,8 @@ def test_unknown_and_out_of_range_values_never_reach_the_session(key):
     sid, token = _session(key, "sig-3")
     r = client.post("/j/consent", json={"token": token, "signals": {**SIGNALS, "canvas_hash": "deadbeef"}})
     assert r.status_code == 200
-    assert store().get("sessions", sid)["signals"] == SIGNALS
+    assert _hints(sid) == SIGNALS
+    assert "canvas_hash" not in store().get("sessions", sid)["signals"]
 
     _, token2 = _session(key, "sig-4")
     r = client.post("/j/consent", json={"token": token2, "signals": {**SIGNALS, "cores": 10**9}})

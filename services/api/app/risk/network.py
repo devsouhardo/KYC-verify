@@ -84,6 +84,22 @@ def client_ip(request) -> str:
     return request.client.host if request.client else ""
 
 
+def pseudonym(namespace: str, value: str) -> str:
+    """A stable, non-reversible key for counting repeats of `value` without
+    keeping it. Peppered so the digest is useless outside this deployment, and
+    namespaced so the same input in two features never produces the same key.
+
+    Derives its own sub-key from the API-key pepper rather than adding a second
+    Secret Manager entry — the pepper is already the deployment's one shared
+    salt, and domain separation keeps the two uses independent.
+    """
+    import hashlib
+    import hmac
+
+    key = hashlib.sha256(b"veritas.pseudonym|" + settings().api_key_pepper.encode()).digest()
+    return hmac.new(key, f"{namespace}|{value}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
 def _key(ip: str) -> bytes | None:
     try:
         addr = ipaddress.ip_address(ip)
@@ -224,21 +240,30 @@ def reset_cache() -> None:
 
 
 def network_facts(ip: str) -> dict | None:
-    """-> {country, asn, is_datacenter, is_vpn}, or None when the address is
-    unknown or no table has been loaded yet. Never raises: an outage here costs
-    the aggregator one input, it does not strand an applicant."""
-    if not ip:
+    """-> {ip_hash, country, asn, is_datacenter, is_vpn}, or None when there is
+    nothing useful to say. Never raises: an outage here costs the aggregator one
+    input, it does not strand an applicant.
+
+    ip_hash is what makes "how many sessions from this address today" answerable
+    (G3.3) without keeping the address a second time — see pseudonym(). It is
+    present even when the table can't resolve the address, because a repeat is
+    worth counting whether or not we know whose network it is, and because the
+    velocity feature must work on day one, before the refresh cron has ever run.
+    Anything that isn't a parseable address gets nothing at all."""
+    if not ip or _key(ip) is None:
         return None
+    facts = {"ip_hash": pseudonym("ip", ip)}
     try:
         table, datacenter, vpn = _loaded()
         hit = table.lookup(ip) if table else None
     except Exception as exc:
         log.warning("network lookup skipped: %s", exc)
-        return None
+        return facts
     if hit is None:
-        return None
+        return facts
     asn, country = hit
     return {
+        **facts,
         "country": country,
         "asn": asn,
         "is_datacenter": asn in datacenter or asn in vpn,

@@ -152,7 +152,7 @@
       <tr><td>12</td><td>API → face service</td><td>portrait crop + embed (OIDC, internal)</td><td>Inside 11, hidden under confirm dwell</td><td>server-side</td></tr>
       <tr><td>13</td><td>Browser → API</td><td><code>POST /j/confirm</code></td><td>Applicant confirms (possibly edited) fields</td><td>&lt; 2 KB</td></tr>
       <tr><td>14-21</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT selfie-000…007.jpg</code></td><td>Streaming during the 2 s burst (S7), ~8 parallel PUTs</td><td>~60 KB each</td></tr>
-      <tr><td>22</td><td>Browser → API</td><td><code>POST /j/face</code></td><td>Burst complete; server: network re-lookup → PAD → embeds → cosine → decision</td><td>&lt; 1 KB</td></tr>
+      <tr><td>22</td><td>Browser → API</td><td><code>POST /j/face</code></td><td>Burst complete; server: network re-lookup → PAD → embeds → cosine → decision, with the velocity counts frozen onto the session</td><td>&lt; 1 KB</td></tr>
       <tr><td>23</td><td>API → face service</td><td>liveness + match (OIDC, internal)</td><td>Inside 22; this is the S8 wait</td><td>server-side</td></tr>
       <tr><td>24</td><td>API → Cloud Tasks → customer</td><td>signed webhook POST</td><td>On terminal status, async, retried</td><td>&lt; 1 KB</td></tr>
       <tr><td>25</td><td>Customer backend → API</td><td><code>GET /v1/sessions/{id}/result</code></td><td>On webhook receipt</td><td>~4 KB + signed URLs</td></tr>

@@ -5,9 +5,12 @@ VERITAS_SQL_DSN=postgresql://postgres:x@localhost:5433/postgres pytest tests/tes
 
 import os
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+
+from app.db import _iso
 
 DSN = os.getenv("VERITAS_SQL_DSN", "")
 pytestmark = pytest.mark.skipif(not DSN, reason="VERITAS_SQL_DSN not set")
@@ -126,6 +129,42 @@ def test_list_sessions_filters_and_cursor(sql_store):
     assert [d["id"] for d in s.list_sessions("cus_t", None, 10, live=True)] == ["vs_live"]
     page = s.list_sessions("cus_t", None, 2, before_created="2026-08-19T10:00:02.000000Z")
     assert [d["id"] for d in page] == ["vs_l1", "vs_l0"]
+
+
+def test_velocity_counts_against_seeded_rows(sql_store):
+    """G3.3's feature queries, with the answers worked out by hand. The rate
+    counts are windowed and the ID-number repeat is not, so the 30-hour-old row
+    is the one that separates them."""
+    s = sql_store
+    now = datetime.now(timezone.utc)
+
+    def seed(sid, *, hours_ago=0.0, device="", ip="", id_key=None, live=False):
+        doc = _session(sid, live=live, created=_iso(now - timedelta(hours=hours_ago)))
+        doc["signals"] = {"device_hash": device, "network": {"ip_hash": ip}}
+        if id_key:
+            doc["id_number_key"] = id_key
+        s.put("sessions", sid, doc)
+
+    seed("vs_v0", device="dev-a", ip="ip-a", id_key="ID-1")            # the session being decided
+    seed("vs_v1", hours_ago=1, device="dev-a", ip="ip-a", id_key="ID-1")
+    seed("vs_v2", hours_ago=5, device="dev-a", ip="ip-b")              # same device, other address
+    seed("vs_v3", hours_ago=2, device="dev-b", ip="ip-a")              # other device, same address
+    seed("vs_v4", hours_ago=30, device="dev-a", ip="ip-a", id_key="ID-1")  # outside the window
+    seed("vs_v5", hours_ago=1, device="dev-a", ip="ip-a", live=True)   # sandbox vs live never mix
+    seed("vs_v6", hours_ago=1, device="", ip="")                       # no hints: must match nothing
+
+    counts = s.velocity_counts(
+        "cus_t", live=False, exclude_session="vs_v0", since_h=24,
+        device_hash="dev-a", ip_hash="ip-a", id_number_key="ID-1",
+    )
+    assert counts == {"device": 2, "ip": 2, "id_number": 2}
+
+    # An empty key is not a value: a session that sent no hints must not count
+    # every other silent session as the same device.
+    assert s.velocity_counts(
+        "cus_t", live=False, exclude_session="vs_v6", since_h=24,
+        device_hash="", ip_hash="", id_number_key="",
+    ) == {"device": 0, "ip": 0, "id_number": 0}
 
 
 def test_list_events_and_by_customer(sql_store):

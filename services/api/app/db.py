@@ -33,6 +33,10 @@ class Store(Protocol):
         live: bool | None = None, unerased: bool = False, limit: int = 500,
     ) -> list[dict]: ...
     def rate_count(self, key: str, window: int, n: int = 1) -> int: ...
+    def velocity_counts(
+        self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
+        device_hash: str, ip_hash: str, id_number_key: str,
+    ) -> dict[str, int]: ...
 
 
 class MemoryStore:
@@ -117,6 +121,28 @@ class MemoryStore:
             doc = self._data.setdefault("rateLimits", {}).setdefault(f"{key}_{window}", {"n": 0})
             doc["n"] += n
             return doc["n"]
+
+    def velocity_counts(
+        self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
+        device_hash: str, ip_hash: str, id_number_key: str,
+    ) -> dict[str, int]:
+        since = _iso(datetime.now(timezone.utc) - timedelta(hours=since_h))
+        device = ip = id_number = 0
+        for s in self._data.get("sessions", {}).values():
+            if s["customer_id"] != customer_id or s["id"] == exclude_session or s.get("live", True) != live:
+                continue
+            # The ID-number repeat is deliberately unwindowed; the two rate
+            # counts are not. Mirrors the SQL below — keep the two in step.
+            if id_number_key and s.get("id_number_key") == id_number_key:
+                id_number += 1
+            if s["created_at"] < since:
+                continue
+            signals = s.get("signals") or {}
+            if device_hash and signals.get("device_hash") == device_hash:
+                device += 1
+            if ip_hash and (signals.get("network") or {}).get("ip_hash") == ip_hash:
+                ip += 1
+        return {"device": device, "ip": ip, "id_number": id_number}
 
 
 # ---------- SQLStore doc <-> row mapping ----------
@@ -277,7 +303,7 @@ _SIMPLE = {
     "outbox": ("outbox", _outbox_row, _outbox_doc),
 }
 
-_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "decision", "evidence_paths")
+_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "decision", "evidence_paths")
 
 
 def _session_row(doc: dict) -> tuple[dict, dict]:
@@ -555,6 +581,38 @@ class SQLStore:
                     index_elements=["rate_key", "window_id"], set_={"n": t.c.n + stmt.excluded.n}
                 ).returning(t.c.n)
             ).scalar_one()
+
+    def velocity_counts(
+        self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
+        device_hash: str, ip_hash: str, id_number_key: str,
+    ) -> dict[str, int]:
+        """Two statements rather than one, because they want different indexes:
+        the rate counts ride (customer_id, live, created_at) inside the window,
+        while the ID-number repeat is unwindowed and rides the partial index on
+        (customer_id, id_number_key). Raw SQL — JSONB path equality through Core
+        reads worse than the query it generates. An empty key never matches, so
+        a session with no device hints contributes no phantom counts, and
+        sandbox traffic never inflates a live session's counts."""
+        import sqlalchemy as sa
+
+        since = datetime.now(timezone.utc) - timedelta(hours=since_h)
+        rates = sa.text("""
+            SELECT
+              count(*) FILTER (WHERE :dh <> '' AND signals->>'device_hash' = :dh) AS device,
+              count(*) FILTER (WHERE :ih <> '' AND signals->'network'->>'ip_hash' = :ih) AS ip
+            FROM sessions
+            WHERE customer_id = :cid AND live = :live AND id <> :self AND created_at >= :since
+        """)
+        repeats = sa.text("""
+            SELECT count(*) FROM sessions
+            WHERE customer_id = :cid AND live = :live AND id <> :self
+              AND :ik <> '' AND id_number_key = :ik
+        """)
+        args = {"cid": customer_id, "live": live, "self": exclude_session,
+                "dh": device_hash, "ih": ip_hash, "ik": id_number_key}
+        with self._engine.connect() as conn:
+            row = conn.execute(rates, {**args, "since": since}).one()
+            return {"device": row.device, "ip": row.ip, "id_number": conn.execute(repeats, args).scalar_one()}
 
 
 _store: Store | None = None
