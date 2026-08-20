@@ -434,3 +434,29 @@ def test_jurisdiction_rules_and_tenant_selection_round_trip(sql_store):
     # that never opted in reads the same on both stores.
     s.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
     assert "compliance_jurisdictions" not in s.get("customers", "cus_t")
+
+
+def test_a_refused_shrink_leaves_the_live_list_untouched(sql_store):
+    """The guard raises before the DELETE and inside the transaction, so a
+    refusal on Postgres has to leave every previous row exactly where it was --
+    the one thing worse than an empty sanctions list is half of one."""
+    s = sql_store
+    full = [{"entry_id": str(i), "names": [f"name {i}"], "dob": "", "meta": {}} for i in range(40)]
+    s.load_watchlist("shrinkage", "v1", full)
+
+    with pytest.raises(ValueError, match="refusing to shrink"):
+        s.load_watchlist("shrinkage", "v2-empty", [])
+
+    assert {r["list"]: r["rows"] for r in s.watchlist_status()}["shrinkage"] == 40
+    assert s.get("watchlistEntries", "shrinkage:0")["names"] == ["name 0"]
+
+
+def test_a_repeated_entry_id_does_not_abort_the_load_on_postgres(sql_store):
+    """id is the primary key, so an undeduped repeat aborts the whole insert and
+    wedges the daily refresh for that list until the source fixes itself."""
+    s = sql_store
+    rows = [{"entry_id": "9", "names": ["first"], "dob": "", "meta": {}},
+            {"entry_id": "9", "names": ["second"], "dob": "", "meta": {}}]
+
+    assert s.load_watchlist("dupes", "v1", rows) == {"rows": 1, "reloaded": True}
+    assert s.get("watchlistEntries", "dupes:9")["names"] == ["first"]

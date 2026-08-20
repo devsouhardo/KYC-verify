@@ -171,10 +171,11 @@ class MemoryStore:
             held = [k for k, r in table.items() if r["list"] == list_name]
             if held and table[held[0]]["load_version"] == version:
                 return {"rows": len(held), "reloaded": False}
+            rows = _prepare_watchlist(list_name, entries, len(held))
             for key in held:
                 del table[key]
             now = _iso(datetime.now(timezone.utc))
-            for e in entries:
+            for e in rows:
                 table[f"{list_name}:{e['entry_id']}"] = _watchlist_row(list_name, version, now, e)
             return {"rows": sum(1 for r in table.values() if r["list"] == list_name), "reloaded": True}
 
@@ -385,6 +386,34 @@ def _watchlist_row(list_name: str, version: str, at, entry: dict) -> dict:
         "names": names, "dob": entry.get("dob", ""), "tokens": index_tokens(names),
         "meta": entry.get("meta", {}), "load_version": version, "loaded_at": at,
     }
+
+
+# A load replaces a list wholesale, which is right for a delisting and
+# catastrophic for a bad download: a source that serves a truncated file, or
+# whose schema moves so the parser matches nothing, would empty the list and
+# leave screening answering "checked, clean" for everyone on it — with the
+# freshness gauge reporting a healthy load, because one did happen. Real
+# consolidated lists do not halve overnight, so a load that would is refused and
+# the previous rows stand until a human looks.
+MIN_RETAINED_FRACTION = 0.5
+
+
+def _prepare_watchlist(list_name: str, entries: list[dict], current_rows: int) -> list[dict]:
+    """-> the rows to write, or raise if writing them would gut a live list.
+
+    Also dedupes on entry_id, which the two backends would otherwise disagree
+    about: a dict keyed by id silently keeps the last, while Postgres raises on
+    the primary key and aborts the whole load. Sources do repeat an id."""
+    deduped: dict[str, dict] = {}
+    for entry in entries:
+        deduped.setdefault(entry["entry_id"], entry)
+    rows = list(deduped.values())
+    floor = max(1, int(current_rows * MIN_RETAINED_FRACTION))
+    if current_rows and len(rows) < floor:
+        raise ValueError(
+            f"refusing to shrink the {list_name} watchlist from {current_rows} to {len(rows)} rows"
+        )
+    return rows
 
 
 def _watchlist_entry_row(doc_id: str, doc: dict) -> dict:
@@ -782,12 +811,17 @@ class SQLStore:
         t = self._t["watchlist_entries"]
         with self._engine.begin() as conn:
             held = conn.execute(sa.select(t.c.load_version).where(t.c.list == list_name).limit(1)).scalar()
+            current = int(conn.execute(
+                sa.select(sa.func.count()).select_from(t).where(t.c.list == list_name)
+            ).scalar() or 0)
             if held == version:
-                n = conn.execute(sa.select(sa.func.count()).select_from(t).where(t.c.list == list_name)).scalar()
-                return {"rows": int(n or 0), "reloaded": False}
+                return {"rows": current, "reloaded": False}
+            # Raises before the delete, and the transaction is still open, so a
+            # refusal leaves the existing list exactly as it was.
+            prepared = _prepare_watchlist(list_name, entries, current)
             conn.execute(t.delete().where(t.c.list == list_name))
             now = datetime.now(timezone.utc)
-            rows = [_watchlist_row(list_name, version, now, e) for e in entries]
+            rows = [_watchlist_row(list_name, version, now, e) for e in prepared]
             # Chunked: one INSERT carrying all ~18k OFAC rows is a parameter
             # count no driver enjoys.
             for i in range(0, len(rows), 1000):
