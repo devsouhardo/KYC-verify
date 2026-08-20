@@ -16,6 +16,7 @@ from app.decisions import decide
 from app.extraction import extractor, gate, ExtractionFailed, WrongDocument
 from app.face import face_client
 from app.risk import client_ip, network_facts
+from app.risk.aggregate import aggregate, vector as risk_vector
 from app.risk.velocity import device_hash, features as risk_features
 from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
 from app.webhooks import emit
@@ -709,17 +710,28 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
     decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     # Frozen with the decision, not recomputed later: these counts are what the
     # decision was made on, and they keep moving afterwards (G3.3).
-    velocity = risk_features(
-        store().get("sessions", doc["id"]) or doc,
-        face_reuse=reused,
-        returning="returning_match" in scores,
-    )
+    fresh = store().get("sessions", doc["id"]) or doc
+    velocity = risk_features(fresh, face_reuse=reused, returning="returning_match" in scores)
+    # Score, flags, category from the same frozen evidence (G3.4). Recorded
+    # only — the outcome above is still decide()'s; G3.5's decision matrix is
+    # what gives the score teeth.
+    risk = {
+        "features": velocity,
+        **aggregate(
+            risk_vector(
+                extraction=doc["extraction"], face=scores, tamper=doc.get("tamper", {}),
+                signals=fresh.get("signals", {}), velocity=velocity,
+            ),
+            level.get("thresholds", {}),
+            level.get("risk_weights", {}),
+        ),
+    }
     evidence = _evidence_paths(doc["id"], doc["customer_id"])
     store().update_session(
         doc["id"],
         lambda d: {
             **d, "face": scores, "decision": decision, "evidence_paths": evidence,
-            "risk_features": velocity,
+            "risk_features": risk,
             **({"face_embed": embed} if embed else {}),
             **({"tamper": doc["tamper"]} if "tamper" in doc else {}),
         },
