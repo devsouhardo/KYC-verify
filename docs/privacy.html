@@ -69,7 +69,7 @@
       <tr><td>Device signals</td><td>Device / derived</td><td>Session row, Cloud SQL <code>signals</code></td><td>Fraud-risk input (automation and spoofed-device detection)</td><td>Wiped by erasure and by the retention sweep, with evidence</td></tr>
       <tr><td>Network facts (country, ASN, hosting/VPN flags)</td><td>Derived</td><td>Session row, <code>signals.network</code></td><td>Fraud-risk input; derived from the IP, which is not stored a second time</td><td>Same as device signals</td></tr>
       <tr><td>Repeat keys (device bucket, address hash)</td><td>Pseudonymous</td><td>Session row, <code>signals.device_hash</code> and <code>signals.network.ip_hash</code></td><td>Counting repeats without keeping what was repeated</td><td>Same as device signals — once wiped, the session can no longer be matched to any other</td></tr>
-      <tr><td>Risk features (counts, reuse flags)</td><td>Derived, non-identifying</td><td>Session row, <code>risk_features</code></td><td>The numbers the decision was made on; frozen at decision time</td><td>Kept with the decision (counts and booleans, no identifiers)</td></tr>
+      <tr><td>Risk record (feature counts, risk score, flags, category)</td><td>Derived, non-identifying</td><td>Session row, <code>risk_features</code></td><td>The numbers the decision was made on, and what they scored to; frozen at decision time</td><td>Kept with the decision (counts, weights and booleans, no identifiers)</td></tr>
       <tr><td>Usage counters</td><td>Non-PII</td><td>Cloud SQL <code>usage</code> counters</td><td>Billing, COGS</td><td>Indefinite</td></tr>
     </table>
     </div>

@@ -122,9 +122,15 @@ def _journey(key: str, reference: str, signals: dict) -> str:
     return sid
 
 
+def _snapshot(sid: str) -> dict:
+    """The frozen feature vector inside the session's risk record (the record
+    also carries G3.4's score, flags and category)."""
+    return store().get("sessions", sid)["risk_features"]["features"]
+
+
 def test_a_decided_session_carries_the_feature_snapshot(key):
     first = _journey(key, "vel-1", PHONE)
-    snapshot = store().get("sessions", first)["risk_features"]
+    snapshot = _snapshot(first)
     assert set(snapshot) == {
         "attempts_total", "face_reuse", "returning",
         "sessions_same_device_24h", "sessions_same_ip_24h", "id_number_repeat",
@@ -132,15 +138,14 @@ def test_a_decided_session_carries_the_feature_snapshot(key):
     assert snapshot["sessions_same_device_24h"] == 0  # nothing before it
 
     # Same device and address again: the second session sees the first.
-    second = _journey(key, "vel-2", PHONE)
-    later = store().get("sessions", second)["risk_features"]
+    later = _snapshot(_journey(key, "vel-2", PHONE))
     assert later["sessions_same_device_24h"] == 1
     assert later["sessions_same_ip_24h"] == 1
     # Same stub extraction both times, so the ID number repeats too.
     assert later["id_number_repeat"] == 1
     # The first session's snapshot is frozen — it must not drift as traffic arrives.
-    assert store().get("sessions", first)["risk_features"]["sessions_same_device_24h"] == 0
+    assert _snapshot(first)["sessions_same_device_24h"] == 0
 
     # A different device on the same address moves only the address count.
-    third = store().get("sessions", _journey(key, "vel-3", LAPTOP))["risk_features"]
+    third = _snapshot(_journey(key, "vel-3", LAPTOP))
     assert third["sessions_same_device_24h"] == 0 and third["sessions_same_ip_24h"] == 2

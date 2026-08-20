@@ -401,7 +401,7 @@
       <li>
         <div>
           <h3>Decision</h3>
-          <p>The decision engine in <code>veritas-api</code> combines extraction confidence, doc-expiry and age checks, liveness score, and match score against the level's thresholds: <span class="mono-note">approved</span>, <span class="mono-note">review</span>, or <span class="mono-note">declined</span>. The committed status row reaches reviewers on the dashboard's next poll.</p>
+          <p>The decision engine in <code>veritas-api</code> combines extraction confidence, doc-expiry and age checks, liveness score, and match score against the level's thresholds: <span class="mono-note">approved</span>, <span class="mono-note">review</span>, or <span class="mono-note">declined</span>. Alongside it the risk aggregator blends the same evidence with tamper, network and velocity signals into a <code>risk_score</code>, a list of <code>risk_flags</code> and a <code>fraud_category</code>, frozen onto the session with the decision. Transparent weighted rules, combined noisy-OR, every weight and trigger a level-config override — no model, because there are no labelled fraud sessions to train one on yet. The committed status row reaches reviewers on the dashboard's next poll.</p>
           <span class="tag gcp">Cloud Run</span><span class="tag store">Cloud SQL</span>
         </div>
       </li>
