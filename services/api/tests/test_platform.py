@@ -326,3 +326,25 @@ def test_dashboard_create_link_and_keys():
     assert any(k["prefix"] == prefix for k in client.get("/d/keys", headers=h).json()["data"])
     client.post(f"/d/keys/{prefix}/revoke", headers=h)
     assert client.get("/v1/sessions", headers={"Authorization": f"Bearer {raw}"}).status_code == 401
+
+
+def test_dashboard_session_detail_includes_tamper_regions():
+    tamper = {
+        "probability": 0.95,
+        "signals": {"splicing": 0.95},
+        "regions": [{"kind": "splicing", "bbox": [80, 104, 87, 20], "score": 0.95}],
+    }
+    store().put("sessions", "vs_dashboard_tamper", {
+        "id": "vs_dashboard_tamper",
+        "customer_id": "cus_p",
+        "level": "lv_p",
+        "status": "review",
+        "reference": "tampered-fixture",
+        "extraction": {"fields": {}},
+        "tamper": tamper,
+    })
+
+    r = client.get("/d/sessions/vs_dashboard_tamper", headers={"X-Dev-Customer": "cus_p"})
+
+    assert r.status_code == 200
+    assert r.json()["tamper"] == tamper

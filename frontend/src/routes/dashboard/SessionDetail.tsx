@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
@@ -23,6 +23,79 @@ const EVIDENCE_LABELS: Record<string, string> = {
   doc_front_raw: "Front — as captured",
   doc_back_raw: "Back — as captured",
 };
+
+type TamperRegion = NonNullable<NonNullable<Detail["tamper"]>["regions"]>[number];
+
+function TamperEvidenceImage({ url, label, regions }: { url: string; label: string; regions: TamperRegion[] }) {
+  const frameRef = useRef<HTMLSpanElement>(null);
+  const [naturalSize, setNaturalSize] = useState<[number, number] | null>(null);
+  const [frameSize, setFrameSize] = useState<[number, number] | null>(null);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || !naturalSize) return;
+    const measure = () => setFrameSize([frame.clientWidth, frame.clientHeight]);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [naturalSize]);
+
+  const regionStyle = (region: TamperRegion): CSSProperties | null => {
+    if (!region.bbox || !naturalSize || !frameSize || !frameSize[0] || !frameSize[1]) return null;
+    const [naturalWidth, naturalHeight] = naturalSize;
+    const [frameWidth, frameHeight] = frameSize;
+    const [x, y, width, height] = region.bbox;
+    const x1 = Math.max(0, Math.min(naturalWidth, x));
+    const y1 = Math.max(0, Math.min(naturalHeight, y));
+    const x2 = Math.max(x1, Math.min(naturalWidth, x + width));
+    const y2 = Math.max(y1, Math.min(naturalHeight, y + height));
+    const scale = Math.min(frameWidth / naturalWidth, frameHeight / naturalHeight);
+    const offsetX = (frameWidth - naturalWidth * scale) / 2;
+    const offsetY = (frameHeight - naturalHeight * scale) / 2;
+    return {
+      position: "absolute",
+      left: `${((offsetX + x1 * scale) / frameWidth) * 100}%`,
+      top: `${((offsetY + y1 * scale) / frameHeight) * 100}%`,
+      width: `${(((x2 - x1) * scale) / frameWidth) * 100}%`,
+      height: `${(((y2 - y1) * scale) / frameHeight) * 100}%`,
+      border: "2px solid var(--negative)",
+      background: "rgba(208, 50, 56, 0.16)",
+      boxShadow: "0 0 0 1px rgba(255, 255, 255, 0.8)",
+      pointerEvents: "none",
+      zIndex: 1,
+    };
+  };
+
+  return (
+    <a className={s.thumb} href={url} target="_blank" rel="noopener noreferrer">
+      <span
+        ref={frameRef}
+        style={{ position: "relative", width: "100%", height: "100%", minHeight: 0, overflow: "hidden" }}
+      >
+        <img
+          src={url}
+          alt={label}
+          style={{ objectFit: "contain" }}
+          onLoad={(event) => setNaturalSize([event.currentTarget.naturalWidth, event.currentTarget.naturalHeight])}
+        />
+        {regions.map((region, index) => {
+          const style = regionStyle(region);
+          return style ? (
+            <div
+              key={`${region.kind ?? "tamper"}-${index}`}
+              role="img"
+              aria-label={`Suspected ${region.kind?.replaceAll("_", " ") ?? "tamper"} region${region.score === undefined ? "" : `, score ${formatPercent(region.score)}`}`}
+              data-tamper-region
+              style={style}
+            />
+          ) : null;
+        })}
+      </span>
+      <span className="t-caption">{label}</span>
+    </a>
+  );
+}
 
 function scoreClass(score: number, floor: number): string {
   if (score >= floor) return s.scoreOk;
@@ -453,6 +526,10 @@ export function SessionDetail() {
                     <span className="t-caption">{label}</span>
                   </span>
                 );
+              }
+              const tamperRegions = detail.tamper?.regions ?? [];
+              if (key === "doc_front_raw" && tamperRegions.length) {
+                return <TamperEvidenceImage key={key} url={url} label={label} regions={tamperRegions} />;
               }
               return (
                 <a key={key} className={s.thumb} href={url} target="_blank" rel="noopener noreferrer">
