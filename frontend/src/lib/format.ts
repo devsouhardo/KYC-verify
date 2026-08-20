@@ -11,6 +11,14 @@ export function formatPercent(n: number): string {
   return `${Math.round(n * 100)}%`;
 }
 
+/** Hours since a review opened, in whichever unit reads best — a review
+    queue's SLA badge (G10.7). */
+export function formatAge(hours: number): string {
+  if (hours < 1) return `${Math.max(0, Math.round(hours * 60))}m`;
+  if (hours < 48) return `${hours.toFixed(1)}h`;
+  return `${(hours / 24).toFixed(1)}d`;
+}
+
 const STATUS_LABELS: Record<SessionStatus, string> = {
   created: "Not started",
   doc_captured: "Capturing ID",
