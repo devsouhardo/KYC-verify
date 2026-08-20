@@ -269,6 +269,9 @@ def test_settings_self_service(key):
     assert r.status_code == 200 and r.json()["redirect_domains"] == ["app.acme.com"]
     assert client.patch("/d/settings", json={"redirect_domains": ["https://nope.com"]}, headers=h).status_code == 400
     assert client.patch("/d/settings", json={"monthly_cap": -1}, headers=h).status_code == 400
+    assert client.patch("/d/settings", json={"review_sla_hours": 4}, headers=h).json()["review_sla_hours"] == 4
+    assert client.patch("/d/settings", json={"review_sla_hours": 0}, headers=h).status_code == 400
+    assert client.patch("/d/settings", json={"review_sla_hours": None}, headers=h).json()["review_sla_hours"] == 24
     ok = client.post("/v1/sessions", json={"level": "lv_p", "reference": "rd", "redirect_url": "https://app.acme.com/done"}, headers=auth(key))
     assert ok.status_code == 201
     bad = client.post("/v1/sessions", json={"level": "lv_p", "reference": "rd", "redirect_url": "https://evil.com/x"}, headers=auth(key))
@@ -502,3 +505,34 @@ def test_review_sla_breach_highlight():
         "status": "approved", "reference": "sla-na-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     })
     assert client.get("/d/sessions/vs_sla_na", headers=h).json()["review"] is None
+
+
+def test_review_sla_configured_window():
+    """G10.9: a per-customer review_sla_hours overrides the 24h default — a
+    5h-old review breaches a 4h window, a 3h-old one doesn't."""
+    h = {"X-Dev-Customer": "cus_p"}
+    doc = store().get("customers", "cus_p") or {}
+    store().put("customers", "cus_p", {**doc, "review_sla_hours": 4})
+    try:
+        store().put("sessions", "vs_sla_cfg_breach", {
+            "id": "vs_sla_cfg_breach", "customer_id": "cus_p", "level": "lv_p",
+            "status": "review", "reference": "sla-cfg-breach-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+        store().append_event("vs_sla_cfg_breach", {"type": "status", "to": "review", "at": time.time() - 5 * 3600})
+
+        store().put("sessions", "vs_sla_cfg_ok", {
+            "id": "vs_sla_cfg_ok", "customer_id": "cus_p", "level": "lv_p",
+            "status": "review", "reference": "sla-cfg-ok-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+        store().append_event("vs_sla_cfg_ok", {"type": "status", "to": "review", "at": time.time() - 3 * 3600})
+
+        assert client.get("/d/sessions/vs_sla_cfg_breach", headers=h).json()["review"]["breach"] is True
+        assert client.get("/d/sessions/vs_sla_cfg_ok", headers=h).json()["review"]["breach"] is False
+
+        rows = {s["id"]: s for s in client.get("/d/sessions?status=review", headers=h).json()["data"]}
+        assert rows["vs_sla_cfg_breach"]["review"]["breach"] is True
+        assert rows["vs_sla_cfg_ok"]["review"]["breach"] is False
+    finally:
+        doc = store().get("customers", "cus_p") or {}
+        doc.pop("review_sla_hours", None)
+        store().put("customers", "cus_p", doc)
