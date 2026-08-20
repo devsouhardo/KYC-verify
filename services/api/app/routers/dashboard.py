@@ -210,7 +210,7 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
                 store().append_event(session_id, {"type": "evidence_url_issued", "file": name, "actor": user["customer_id"]})
                 evidence[name] = objects().signed_get_url(bucket, path)
     return {
-        **{k: doc.get(k) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "created_at", "erased")},
+        **{k: doc.get(k, {} if k == "tamper" else None) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "tamper", "created_at", "erased")},
         # Reviewers get the whole risk record, feature counts included — unlike
         # the customer API, a human resolving a review needs to see the working.
         "risk": doc.get("risk_features") or {},

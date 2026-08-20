@@ -167,6 +167,15 @@ export interface Diagnosis {
 export interface SessionDetail extends SessionRow {
   extraction: { fields: ExtractedFields; path?: string } | null;
   face: FaceScores | null;
+  tamper?: {
+    probability?: number;
+    signals?: Record<string, number>;
+    regions?: Array<{
+      kind?: string;
+      bbox?: [number, number, number, number];
+      score?: number;
+    }>;
+  };
   erased?: boolean;
   /** Signed, time-limited evidence URLs keyed by artifact name. */
   evidence: Record<string, string>;
