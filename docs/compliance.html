@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Compliance</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 660px; }
+  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-left-color: var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 10 of 10</p>
+  <h1>Compliance</h1>
+  <p class="sub">Sanctions screening, jurisdiction rules and the regulator audit export — what we check, against what, how confidently, and what survives an erasure request. Endpoints live in the <a href="https://pp.tuiber.com/veritas-api">API reference</a>; retention and subject rights live in the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a>.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <span class="here">compliance</span>
+  </nav>
+
+  <section>
+    <h2>Screening data sources</h2>
+    <p>We ingest the free official consolidated lists directly rather than paying a data vendor for the same public records. Every list is reloaded daily; each load is stamped with a version derived from the payload itself, so an unchanged publication is a no-op and a changed one <b>replaces</b> the list rather than merging into it. A delisting has to actually disappear.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>List</th><th>Publisher</th><th>What it covers</th><th>Refresh</th></tr>
+      <tr><td>ofac</td><td>US Treasury OFAC</td><td>Specially Designated Nationals (SDN), individuals and entities</td><td>Daily, 02:00 UTC</td></tr>
+      <tr><td>un</td><td>UN Security Council</td><td>Consolidated list: individuals and entities under all UNSC regimes</td><td>Daily, 02:00 UTC</td></tr>
+      <tr><td>eu</td><td>European Commission</td><td>Financial Sanctions Files (FSF): EU restrictive measures</td><td>Daily, 02:00 UTC</td></tr>
+    </table>
+    </div>
+    <p class="sub">Each stored entry keeps the source's own identifier, its primary name and every alias, all known dates of birth, the programmes it was listed under and its nationalities. Names are normalized on the way in (see below) and the raw name is kept alongside, because a reviewer has to see the name that actually matched, not a folded version of it.</p>
+    <p class="callout"><b>A refresh is fail-soft per list, but never silently.</b> One publisher being down must not cost the other two their reload, so each is handled on its own. Every list then reports its true age, and a freshness alert fires when any list has been stale for more than 48 hours — or when the refresh job stops reporting at all. A stale sanctions list that looks healthy is the failure mode worth engineering against.</p>
+    <p class="sub">A commercial feed (Dow Jones, Refinitiv and similar) drops in behind the same interface without changing anything downstream, the day a customer's risk appetite pays for one. Setting <code>SCREENING_URL</code> switches screening to an OpenSanctions-compatible match API instead of the lists above.</p>
+  </section>
+
+  <section>
+    <h2>Matching methodology</h2>
+    <p>Screening quality is ours, not a vendor's, so it is worth stating exactly how a match is decided. Two signals of different kinds are combined, because the ways a name drifts are of different kinds.</p>
+    <h3>Normalization</h3>
+    <p>Every name — on the list and on the document — is transliterated to Latin script, casefolded, stripped of punctuation and reduced to single-spaced tokens. Transliteration is the step that makes cross-script screening possible at all: <span class="mono">Владимир Петров</span> and <code>Vladimir Petrov</code> are one person and have to become one string before anything can compare them.</p>
+    <h3>Token edit distance</h3>
+    <p>A length-aware token comparison catches spelling drift inside one script — <code>Hussein</code> against <code>Hussain</code>, a missing middle name, a reordered surname. Deliberately length-aware: a measure that scores a subset as a perfect match would make a query of "Ali" hit every entry containing the token.</p>
+    <h3>Phonetic agreement</h3>
+    <p>A consonant-skeleton key catches drift <em>across</em> scripts, which edit distance cannot see at any weight. Arabic script writes no short vowels, so <span class="mono">محمد علي</span> transliterates to <code>mhmd ly</code> while the passport says <code>Muhammad Ali</code> — almost no characters in common, and the same consonants in the same order. The same key collapses Mohammed/Muhammad/Mohamed, Yusuf/Yousef, Omar/Umar, Vladimir/Wladimir and Smith/Smyth.</p>
+    <h3>Date of birth</h3>
+    <p>A date sharpens or blunts a name match; it never creates one. Dates within a year of each other are treated as agreeing, since sources disagree about a day or a month constantly and many list entries carry only a year. A missing date on either side is a penalty rather than a pass. A genuinely conflicting date demotes a match well below the threshold but does not disqualify it outright — published dates of birth are wrong often enough that treating a mismatch as proof of innocence would be its own failure.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Property</th><th>Value</th><th>Why</th></tr>
+      <tr><td>threshold</td><td>0.82</td><td>Fitted on a committed evaluation set, not chosen by feel</td></tr>
+      <tr><td>precision</td><td>1.00</td><td>Bar for shipping: 0.95</td></tr>
+      <tr><td>recall</td><td>1.00</td><td>Bar for shipping: 0.90</td></tr>
+      <tr><td>separation</td><td>0.28</td><td>Weakest true match 0.85 vs strongest non-match 0.57 — the threshold sits in a gap, not on an edge</td></tr>
+      <tr><td>dob tolerance</td><td>±1 year</td><td>Year-only entries and off-by-one sources are the norm</td></tr>
+    </table>
+    </div>
+    <p class="callout">The evaluation set is committed to the repository and its negatives are adversarial — every one shares a name token or a phonetic key with a real entry. Precision and recall can both read 1.00 while every score creeps toward the cut, so the <b>separation</b> between the weakest true match and the strongest non-match is the number that is actually monitored. Changing a weight or the threshold means moving those measurements, not an opinion.</p>
+    <p class="callout warn"><b>A screening hit is never a decision.</b> It demotes an automatic approval to human review and attaches the reason <code>watchlist_hit</code>; it can never decline a verification on its own, and it can never approve one. Every hit is a person's judgement call, made with the matched name, the list it came from and the score in front of them. Applicants are never shown screening vocabulary — the journey says the same "we are taking a closer look" it says for any other review.</p>
+  </section>
+
+  <section>
+    <h2>When screening runs</h2>
+    <p>Screening is a step on a level, not a global switch. Adding <code>screening</code> to a level's <code>steps</code> turns it on for verifications that use that level; some jurisdictions require it (below), and for the rest it is a choice. It runs in sandbox as well as live, so an integration can be proven before a real customer book depends on it.</p>
+    <p>Names can also be screened outside a verification, through <code>GET /v1/watchlists/check</code> — for a customer's own onboarding checks, or to re-screen an existing book against today's lists. Both paths return the lists that were consulted and how fresh each one was, not only the hits: a clean result nobody can falsify is not a clean result.</p>
+    <p class="sub">The outcome is filed on the session whether or not it hit. "We screened and found nothing" and "we never screened" are different facts, and only one of them is a defence.</p>
+  </section>
+
+  <section>
+    <h2>Jurisdiction rules</h2>
+    <p>A KYC level is a set of steps and accepted document types. Which combinations are acceptable depends on where you operate, so the rules are held in a table rather than in anyone's head: required steps, acceptable identity document classes, and a floor on evidence retention. Tenants select the jurisdictions they operate in from the dashboard (admin role); the FATF baseline is added on top of whatever is selected.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Field</th><th>Meaning</th></tr>
+      <tr><td>required_steps</td><td><b>All</b> of these must appear in the level's steps</td></tr>
+      <tr><td>required_doc_classes</td><td><b>At least one</b> must be accepted by the level — a regulator wants an acceptable government-issued document, not every one on the list</td></tr>
+      <tr><td>retention_min_days</td><td>Floor on the tenant's evidence retention setting</td></tr>
+      <tr><td>notes</td><td>The instrument the rule comes from</td></tr>
+    </table>
+    </div>
+    <p>Rules are enforced when a level is <b>written</b>, not when a verification runs. <code>POST /v1/levels</code> and <code>PATCH /v1/levels/{id}</code> refuse a level that breaks one and name the rule it broke. A level that cannot satisfy a regulator should never come into existence; discovering it at the first live verification is the expensive way to find out. <code>GET /v1/compliance/rules</code> returns the rules a tenant is actually held to.</p>
+    <p class="sub">Selecting no jurisdiction binds a tenant to nothing. The registry describes obligations that come with operating somewhere; it does not invent them for a tenant who has not said where they operate.</p>
+    <p class="callout warn"><b>The seeded rows are a reviewed starting baseline, not legal advice.</b> They are seeded for the FATF baseline and for Bangladesh, the EU, the UK and Singapore, with five-year retention throughout — the record-keeping period FATF Recommendation 11 sets and that national transpositions almost universally follow. They live in a table specifically so a compliance officer can correct one without waiting for a release, and a correction is never overwritten by a deploy. Review them against your own regulatory advice before relying on them.</p>
+  </section>
+
+  <section>
+    <h2>Audit export</h2>
+    <p><code>GET /v1/compliance/report?from=&amp;to=&amp;format=csv|json</code> produces the file a regulator or an auditor asks for: one flat row per session over a date range. Both ends of the range are inclusive. The environment follows the key, so sandbox traffic can never contaminate a filing.</p>
+<pre><code>session_id       the key for pulling that session's full event timeline
+reference        your own identifier for the applicant
+environment      live | test
+level            which level the verification ran
+created_at       when the session was opened
+status           terminal status
+erased           whether the personal data has since been erased
+outcome          approved | review | declined
+reasons          every reason code behind the outcome
+decided_by       auto | reviewer
+decided_at       when the decision was reached
+reviewer_note    the reviewer's own words, where one decided
+screening_checked   whether screening ran at all
+screening_provider  watchlist | yente
+screening_lists     which lists were consulted
+screening_hits      list:entry_id for each match
+doc_type         the document class that was verified
+full_name        · date_of_birth · id_number   as extracted
+risk_score       · risk_flags                  the aggregate and its derivation</code></pre>
+    <p>The response is streamed: rows are read a page at a time and written straight to the wire, so a range covering a year costs the same memory as a range covering a day. Rows come back newest first. One export runs per account at a time — it is a heavy query, and a second returns <code>429 export_in_progress</code>.</p>
+    <p class="sub">Free text in the file is escaped so that a reviewer's note, or a name lifted from a sanctions list, cannot execute as a formula when the export is opened in a spreadsheet.</p>
+  </section>
+
+  <section>
+    <h2>Retention and erasure interplay</h2>
+    <p>Two obligations point in opposite directions. A data-protection regime says delete personal data when the applicant asks or when the purpose has passed; an AML regime says keep the record of the check for five years. Both are satisfiable, because they are asking for different things: one wants the applicant's personal data gone, the other wants proof that a check happened and what it concluded.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Survives erasure</th><th>Removed by erasure</th></tr>
+      <tr><td>Session id, your reference, level, timestamps</td><td>Extracted fields: name, date of birth, ID number</td></tr>
+      <tr><td>Status and decision outcome</td><td>Document images and selfie frames</td></tr>
+      <tr><td>The erasure event itself: when, and at whose request</td><td>Face embeddings</td></tr>
+    </table>
+    </div>
+    <p>So an erased session still appears in the audit export — as a <b>redacted row</b>, with its personal columns reading <code>REDACTED</code> and <code>erased</code> set. This is deliberate. A regulator reading a range with holes in it asks why there are holes, and "the applicant exercised their erasure right on this date" is a far better answer than a missing row. The redaction is spelled out rather than left blank, because a blank cell reads as "we never captured this", which is a different claim entirely.</p>
+    <p class="callout"><b>Jurisdiction rules set a retention floor, and the floor wins.</b> A tenant operating in a jurisdiction with a five-year record-keeping requirement cannot set evidence retention below it — the dashboard refuses the change and names the rule. Leaving that market and shortening retention is a single legitimate decision and is accepted as one; shortening retention while still operating there is not.</p>
+    <p class="sub">The mechanics of erasure — what each deletion path touches, what the tombstone keeps, and how an applicant's request is honoured — are in the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a>. This page only covers where those mechanics meet a regulator's expectations.</p>
+  </section>
+</main>
+</body>
+</html>

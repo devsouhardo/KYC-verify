@@ -46,7 +46,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 5 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 5 of 10</p>
   <h1>API reference</h1>
   <p class="sub">The customer-facing REST API: everything a business integrates against. Base URL <code>https://api.veritas.example/v1</code> (illustrative until the prod domain is finalized). The applicant journey's own endpoints (<code>/j/*</code>) and dashboard endpoints (<code>/d/*</code>) are internal and intentionally undocumented here; see the <a href="https://pp.tuiber.com/veritas">architecture spec</a> for those.</p>
   <nav class="suite">
@@ -59,6 +59,7 @@
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
   </nav>
 
   <section>
@@ -279,6 +280,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 
   <section>
     <h2>Compliance</h2>
+    <p class="sub">Sources, refresh cadence, matching methodology and thresholds, jurisdiction rules and the retention interplay are written up in the <a href="https://pp.tuiber.com/veritas-compliance">compliance doc</a>. This section is the endpoints.</p>
     <h3><span class="verb get">GET</span>/v1/watchlists/check</h3>
     <p class="sub">Screen a name against the sanctions lists we ingest daily &mdash; the free official OFAC, UN and EU consolidated lists &mdash; without opening a session. Requires the <code>compliance</code> scope. Matching is transliteration-aware: a name written in Cyrillic, Arabic or Bengali on the list still meets the Latin spelling on a passport.</p>
 <pre><code>curl -G https://api.veritas.example/v1/watchlists/check \

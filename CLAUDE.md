@@ -1,6 +1,6 @@
 # veritas-serverless
 
-Serverless KYC on GCP. The 9-doc spec suite in `docs/` (live at
+Serverless KYC on GCP. The 10-doc spec suite in `docs/` (live at
 pp.tuiber.com/veritas…) is the source of truth; update it in the same PR when
 reality diverges.
 
