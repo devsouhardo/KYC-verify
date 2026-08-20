@@ -9,6 +9,8 @@
 // The web API key below is public by design: it identifies the project to
 // Identity Platform and grants nothing on its own.
 
+import { fetchWithRetry } from "./fetch-retry";
+
 const API_KEY = "AIzaSyAS0Jwd-kuvHMxxti2dZhpVnFg1S7_sWks";
 const SIGN_IN_URL = `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${API_KEY}`;
 const REFRESH_URL = `https://securetoken.googleapis.com/v1/token?key=${API_KEY}`;
@@ -52,7 +54,7 @@ export function signOut(): void {
 export async function signIn(email: string, password: string): Promise<string | null> {
   let res: Response;
   try {
-    res = await fetch(SIGN_IN_URL, {
+    res = await fetchWithRetry(SIGN_IN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, returnSecureToken: true }),
@@ -82,7 +84,7 @@ export async function refreshIdToken(): Promise<string | null> {
   const refreshToken = localStorage.getItem(REFRESH_KEY);
   if (!refreshToken) return null;
   try {
-    const res = await fetch(REFRESH_URL, {
+    const res = await fetchWithRetry(REFRESH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ grant_type: "refresh_token", refresh_token: refreshToken }),
