@@ -12,7 +12,7 @@ branch_labels = None
 depends_on = None
 
 _TABLES = (
-    "outbox, audit, rate_windows, idempotency, usage, files, events, "
+    "risk_labels, outbox, audit, rate_windows, idempotency, usage, files, events, "
     "webhook_configs, tokens, session_events, extracted_fields, sessions, "
     "levels, api_keys, tenants"
 )
