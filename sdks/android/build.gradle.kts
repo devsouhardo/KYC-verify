@@ -1,20 +1,43 @@
-// ponytail: plain Kotlin/JVM scaffold so CI needs no Android SDK/license setup
-// yet. G8.2 (CameraX capture module) switches this to com.android.library.
 plugins {
-    kotlin("jvm") version "1.9.24"
+    id("com.android.library") version "8.7.3"
+    kotlin("android") version "1.9.24"
 }
 
-group = "com.veritas"
-version = "0.1.0"
+android {
+    namespace = "com.veritas.sdk"
+    compileSdk = 35
 
-repositories {
-    mavenCentral()
+    defaultConfig {
+        minSdk = 24
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    sourceSets {
+        getByName("main") { java.srcDirs("src/main/kotlin") }
+        // testShared is the fake /j/* server, used by both the JVM unit tests
+        // and the instrumented ones — written once, never shipped.
+        getByName("test") { java.srcDirs("src/test/kotlin", "src/testShared/kotlin") }
+        getByName("androidTest") { java.srcDirs("src/androidTest/kotlin", "src/testShared/kotlin") }
+    }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
-    testImplementation(kotlin("test"))
-}
+    val camerax = "1.3.4"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
 
-tasks.test {
-    useJUnitPlatform()
+    testImplementation(kotlin("test"))
+    // android.jar stubs org.json for JVM unit tests; the real thing so the
+    // parsing the SDK does on device is the parsing the tests exercise.
+    testImplementation("org.json:json:20240303")
+
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
 }

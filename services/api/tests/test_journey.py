@@ -213,3 +213,19 @@ def test_live_flow_requires_and_verifies_turn_challenge(key):
 
     second = client.post("/j/face", json={"token": token, "frame_count": 20}).json()
     assert second["status"] == "approved"
+
+
+def test_bootstrap_quality_policy_comes_from_level(key):
+    """The native SDKs' capture gate (G8.2) reads its thresholds here — level
+    config, not a constant baked into an app build."""
+    r = client.post("/v1/sessions", json={"level": "lv_default"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    assert client.get(f"/j/session?token={token}").json()["quality"] == {"blur_min": 180.0, "glare_max": 0.08}
+
+    level = store().get("levels", "lv_default")
+    store().put("levels", "lv_default", {**level, "thresholds": {"capture_blur_min": 900.0}})
+    try:
+        q = client.get(f"/j/session?token={token}").json()["quality"]
+        assert q == {"blur_min": 900.0, "glare_max": 0.08}
+    finally:
+        store().put("levels", "lv_default", level)

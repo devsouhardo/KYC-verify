@@ -35,7 +35,11 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          # AGP 8.7 (the capture module, G8.2) needs Gradle 8.9+.
+          gradle-version: "8.9"
+      # Builds the library and runs the JVM unit tests (the quality gate and
+      # the /j client). The instrumented tests need an emulator and stay a
+      # local/manual gate — see sdks/android/README.md.
       - run: gradle build
         working-directory: sdks/android
 
