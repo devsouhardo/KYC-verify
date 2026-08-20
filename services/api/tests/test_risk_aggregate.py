@@ -147,8 +147,10 @@ def test_a_decided_session_carries_score_flags_and_features(key):
     assert risk["risk_flags"] == ["automation_flag"]
     assert risk["fraud_category"] == "automation"
     assert risk["risk_score"] == W["automation_flag"]
-    # G3.3's counts ride along in the same record.
-    assert "sessions_same_device_24h" in risk["features"]
+    # G3.3's per-session features ride along in the same record. The
+    # cross-session counts are live-only (they say nothing about synthetic
+    # sandbox traffic), so this sandbox session carries the rest.
+    assert "attempts_total" in risk["features"]
     # And the decision table acts on it (G3.5): a score at the review bar sends
     # the session to a human rather than auto-approving it.
     session = store().get("sessions", sid)

@@ -46,6 +46,17 @@ def features(doc: dict, *, face_reuse: bool = False, returning: bool = False) ->
         "face_reuse": face_reuse,
         "returning": returning,
     }
+    if not doc.get("live", True):
+        # Sandbox traffic is synthetic and repetitive by construction: every
+        # fixture extracts the same stub id_number, and integration tests run
+        # from one address on every deploy. Counting that as velocity measures
+        # our own test loop, not fraud — and since the ID-number repeat is
+        # unwindowed, it eventually flags *every* sandbox session and takes the
+        # e2e gate's approve journey down with it. The counts are simply not
+        # collected here; aggregate.EMPTY supplies the innocent zeros, and
+        # per-session signals (attempts, tamper, face, network) still score, so
+        # a customer can still exercise risk in the sandbox.
+        return out
     try:
         counts = store().velocity_counts(
             doc["customer_id"],

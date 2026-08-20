@@ -61,7 +61,7 @@ def test_a_resolved_review_writes_exactly_one_label(key):
     assert row["reasons"] == ["auto_approve_disabled"]
     assert row["note"] == "ID checked by hand"
     # The features the machine saw, so a model can learn from the same view.
-    assert "sessions_same_device_24h" in row["features"]
+    assert "attempts_total" in row["features"]
     assert row["risk_score"] is not None and isinstance(row["risk_flags"], list)
 
 
@@ -89,7 +89,7 @@ def test_export_returns_csv_with_the_features_spread_into_columns(key):
     assert len(rows) == len(_labels())
     assert {"outcome", "auto_outcome", "risk_score", "risk_flags", "session_id"} <= set(rows[0])
     # Feature vector spread flat, so the file loads without a JSON step.
-    assert "sessions_same_device_24h" in rows[0]
+    assert "attempts_total" in rows[0]
     assert all(row["outcome"] in ("approved", "declined") for row in rows)
     # Newest first.
     assert [r["at"] for r in rows] == sorted((r["at"] for r in rows), reverse=True)

@@ -111,14 +111,23 @@ def key() -> str:
     return mint_key("cus_vel", live=False)
 
 
-def _journey(key: str, reference: str, signals: dict) -> str:
+def _journey(key: str, reference: str, signals: dict, *, live: bool = True) -> str:
+    """A full journey. Live by default, because velocity is a live-traffic
+    feature: sandbox sessions deliberately carry no cross-session counts (their
+    fixtures share one ID number and one runner address, so counting them would
+    measure our own test loop). Flipping the flag after creation is the same
+    trick test_tamper_gate uses to exercise the live path hermetically."""
     r = client.post("/v1/sessions", json={"level": "lv_vel", "reference": reference}, headers={"Authorization": f"Bearer {key}"})
     sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    if live:
+        store().update_session(sid, lambda d: {**d, "live": True})
     client.post("/j/consent", json={"token": token, "signals": signals}, headers={"X-Forwarded-For": "103.108.140.7"})
     client.post("/j/upload-url", json={"token": token, "kind": "doc-front", "doc_type": "bd_nid_smart"})
     client.post("/j/extract", json={"token": token})
     client.post("/j/confirm", json={"token": token})
-    client.post("/j/face", json={"token": token})
+    # Live first-time faces get one active challenge before they are scored.
+    if client.post("/j/face", json={"token": token}).json().get("status") == "challenge":
+        client.post("/j/face", json={"token": token, "frame_count": 20})
     return sid
 
 
@@ -149,3 +158,24 @@ def test_a_decided_session_carries_the_feature_snapshot(key):
     # A different device on the same address moves only the address count.
     third = _snapshot(_journey(key, "vel-3", LAPTOP))
     assert third["sessions_same_device_24h"] == 0 and third["sessions_same_ip_24h"] == 2
+
+
+def test_sandbox_sessions_carry_no_velocity_counts(key):
+    """Regression (#149): every sandbox fixture extracts the same stub ID
+    number and integration tests run from one address, so counting sandbox
+    traffic as velocity flagged our own test loop as an identity farm. Since
+    the ID-number repeat is unwindowed, it never decayed — the e2e gate's
+    approve journey drifted to review and stayed there."""
+    first = _journey(key, "sandbox-vel-1", PHONE, live=False)
+    fifth = None
+    for i in range(2, 6):
+        fifth = _journey(key, f"sandbox-vel-{i}", PHONE, live=False)
+
+    assert set(_snapshot(first)) == {"attempts_total", "face_reuse", "returning"}
+    risk = store().get("sessions", fifth)["risk_features"]
+    assert risk["risk_flags"] == []           # not "id_number_reused" on every repeat
+    assert risk["risk_score"] == 0.0
+    # The point of the whole thing: the fifth sandbox run still approves.
+    assert store().get("sessions", fifth)["status"] == "approved"
+    # Per-session signals still score in the sandbox, so risk stays exercisable.
+    assert "attempts_total" in _snapshot(fifth)
