@@ -202,6 +202,39 @@ export interface Insights {
   usage: Record<string, number>;
 }
 
+// ---- Analytics (G10.2) — daily rollups, tenant-scoped, no PII ----
+// Shapes mirror services/api/app/analytics.py's public_rows() exactly.
+
+export interface AnalyticsSummaryPoint {
+  date: string;
+  volume: number;
+  pass_rate: number | null;
+}
+
+export interface AnalyticsLatencyPoint {
+  date: string;
+  p50_ms: number | null;
+  p95_ms: number | null;
+}
+
+export interface AnalyticsDocMixPoint {
+  date: string;
+  doc_type: string;
+  count: number;
+}
+
+export interface AnalyticsDecisionMixPoint {
+  date: string;
+  decision: string;
+  count: number;
+}
+
+export interface AnalyticsRiskPoint {
+  date: string;
+  bucket: string;
+  count: number;
+}
+
 /** A verification level: which documents are accepted, which steps run, and the
     score floors the decision engine applies. Managed through the API, read-only
     in the dashboard. */

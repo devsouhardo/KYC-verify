@@ -12,6 +12,11 @@ import { CAPTURE_JPEG_QUALITY } from "../image-quality";
 import { fetchWithRetry, isTransientStatus, retryDelay } from "../fetch-retry";
 import type { Signals } from "../signals";
 import type {
+  AnalyticsDecisionMixPoint,
+  AnalyticsDocMixPoint,
+  AnalyticsLatencyPoint,
+  AnalyticsRiskPoint,
+  AnalyticsSummaryPoint,
   ApiError,
   ApiKeyRow,
   CreateLinkInput,
@@ -288,6 +293,33 @@ export const api = {
 
   webhook(): Promise<WebhookConfig> {
     return req<WebhookConfig>("/d/webhook", { dashboard: true });
+  },
+
+  // ---- Analytics (G10.2) ----
+
+  async analyticsSummary(days: number): Promise<AnalyticsSummaryPoint[]> {
+    const res = await req<{ data: AnalyticsSummaryPoint[] }>(`/d/analytics/summary?days=${days}`, { dashboard: true });
+    return res.data;
+  },
+
+  async analyticsLatency(days: number): Promise<AnalyticsLatencyPoint[]> {
+    const res = await req<{ data: AnalyticsLatencyPoint[] }>(`/d/analytics/latency?days=${days}`, { dashboard: true });
+    return res.data;
+  },
+
+  async analyticsDocMix(days: number): Promise<AnalyticsDocMixPoint[]> {
+    const res = await req<{ data: AnalyticsDocMixPoint[] }>(`/d/analytics/doc-mix?days=${days}`, { dashboard: true });
+    return res.data;
+  },
+
+  async analyticsDecisionMix(days: number): Promise<AnalyticsDecisionMixPoint[]> {
+    const res = await req<{ data: AnalyticsDecisionMixPoint[] }>(`/d/analytics/decision-mix?days=${days}`, { dashboard: true });
+    return res.data;
+  },
+
+  async analyticsRiskDistribution(days: number): Promise<AnalyticsRiskPoint[]> {
+    const res = await req<{ data: AnalyticsRiskPoint[] }>(`/d/analytics/risk-distribution?days=${days}`, { dashboard: true });
+    return res.data;
   },
 
   async team(): Promise<TeamMember[]> {

@@ -7,6 +7,7 @@ const NAV = [
   { to: "/dashboard", label: "Overview", end: true },
   { to: "/dashboard/sessions", label: "Sessions", end: false },
   { to: "/dashboard/review", label: "Review", end: false },
+  { to: "/dashboard/analytics", label: "Analytics", end: false },
   { to: "/dashboard/create", label: "Create link", end: false },
   { to: "/dashboard/keys", label: "API keys", end: false },
   { to: "/dashboard/levels", label: "Levels", end: false },
