@@ -287,3 +287,18 @@ CREATE TABLE jurisdiction_rules (
   retention_min_days   INT NOT NULL DEFAULT 0,
   notes                TEXT NOT NULL DEFAULT ''
 );
+
+-- level_revisions/{id} — append-only: one row per level config change,
+-- snapshotting the config as it stood BEFORE the change (G10.6 flow builder
+-- rollback). Editing a level never writes here retroactively and never
+-- touches sessions — an in-flight session's own row is untouched by a level
+-- edit, only future decisions read the new config.
+CREATE TABLE level_revisions (
+  id          TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES tenants(id),
+  level_id    TEXT NOT NULL REFERENCES levels(id),
+  snapshot    JSONB NOT NULL,
+  created_by  TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX level_revisions_by_level ON level_revisions (level_id, created_at DESC);

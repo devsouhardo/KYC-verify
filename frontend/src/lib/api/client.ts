@@ -26,6 +26,8 @@ import type {
   FaceResult,
   Insights,
   Level,
+  LevelPatch,
+  LevelRevision,
   MintedKey,
   SessionBootstrap,
   SessionDetail,
@@ -265,6 +267,25 @@ export const api = {
     return req(`/d/levels/${encodeURIComponent(levelId)}/thresholds`, {
       method: "POST",
       json: { thresholds },
+      dashboard: true,
+    });
+  },
+
+  /** Flow builder save (G10.6, admin). Whatever the payload, the server reuses
+      PATCH /v1/levels/{id}'s own validation — an invalid config throws the
+      API's own message via isApiError. */
+  patchLevel(levelId: string, patch: LevelPatch): Promise<Level> {
+    return req<Level>(`/d/levels/${encodeURIComponent(levelId)}`, { method: "PATCH", json: patch, dashboard: true });
+  },
+
+  async levelRevisions(levelId: string): Promise<LevelRevision[]> {
+    const res = await req<{ data: LevelRevision[] }>(`/d/levels/${encodeURIComponent(levelId)}/revisions`, { dashboard: true });
+    return res.data;
+  },
+
+  restoreLevelRevision(levelId: string, revisionId: string): Promise<Level> {
+    return req<Level>(`/d/levels/${encodeURIComponent(levelId)}/revisions/${encodeURIComponent(revisionId)}/restore`, {
+      method: "POST",
       dashboard: true,
     });
   },

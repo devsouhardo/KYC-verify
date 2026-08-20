@@ -350,6 +350,81 @@ def d_update_thresholds(level_id: str, body: dict, authorization: str = Header(d
     return {"id": level_id, "thresholds": doc["thresholds"]}
 
 
+# ---- Flow builder (G10.6): level-config editor, versioned with rollback ----
+# Honest scope (DEVIATIONS.md): steps toggle, doc types, threshold sliders,
+# review rules — not an arbitrary DAG. Builder saves reuse v1.patch_level's
+# exact validation (allowed-field filter + jurisdiction enforcement) by
+# calling that function directly rather than duplicating its rules, so a
+# builder save and a hand-written PATCH /v1/levels/{id} with the same payload
+# produce byte-identical results, and an invalid config surfaces the exact
+# same message. routers/v1.py itself stays untouched (Boundaries).
+#
+# level_revisions is append-only, like riskLabels: a save snapshots the
+# config as it stood BEFORE the change. A level edit only ever writes to
+# levels/level_revisions — never sessions — so an in-flight session's own
+# stored row is untouched by it; only a future decision on that session reads
+# the new config (same as the existing thresholds endpoint above).
+
+_LEVEL_EDIT_FIELDS = ("name", "documents", "steps", "thresholds", "auto_approve")
+
+
+def _record_level_revision(level_id: str, user: dict, prior: dict) -> None:
+    rev_id = new_id("lr")
+    store().put("levelRevisions", rev_id, {
+        "id": rev_id, "customer_id": user["customer_id"], "level_id": level_id,
+        "snapshot": {k: prior.get(k) for k in _LEVEL_EDIT_FIELDS},
+        "created_by": user["customer_id"],
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime()),
+    })
+
+
+@router.patch("/levels/{level_id}")
+def d_patch_level(level_id: str, body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    """Flow builder save."""
+    from app.routers.v1 import patch_level as _v1_patch_level
+
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    prior = store().get("levels", level_id)
+    if not prior or prior["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
+    _record_level_revision(level_id, user, prior)
+    return _v1_patch_level(level_id, body, key={"customer_id": user["customer_id"]})
+
+
+@router.get("/levels/{level_id}/revisions")
+def d_list_level_revisions(level_id: str, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer)
+    doc = store().get("levels", level_id)
+    if not doc or doc["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
+    rows = [r for r in store().list_by_customer("levelRevisions", user["customer_id"]) if r["level_id"] == level_id]
+    rows.sort(key=lambda r: r["created_at"], reverse=True)
+    return {"data": rows}
+
+
+@router.post("/levels/{level_id}/revisions/{revision_id}/restore")
+def d_restore_level_revision(level_id: str, revision_id: str, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    """Rollback: reapply a past snapshot through the same PATCH validation (a
+    snapshot that would now break a jurisdiction rule surfaces that, same as
+    any other save), after snapshotting the current config so a restore is
+    itself one more undoable revision."""
+    from app.routers.v1 import patch_level as _v1_patch_level
+
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    prior = store().get("levels", level_id)
+    if not prior or prior["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
+    rev = store().get("levelRevisions", revision_id)
+    if not rev or rev["customer_id"] != user["customer_id"] or rev["level_id"] != level_id:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such revision."}})
+    _record_level_revision(level_id, user, prior)
+    return _v1_patch_level(level_id, rev["snapshot"], key={"customer_id": user["customer_id"]})
+
+
 @router.post("/sessions/{session_id}/decision")
 def reviewer_decision(session_id: str, body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     user = _dashboard_auth(authorization, x_dev_customer)
