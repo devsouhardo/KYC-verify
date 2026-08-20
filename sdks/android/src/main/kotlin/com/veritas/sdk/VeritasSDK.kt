@@ -2,7 +2,8 @@ package com.veritas.sdk
 
 /**
  * Event names and payloads are copy-exact with the Web SDK — see
- * sdks/README-contract.md. Capture (CameraX) lands in G8.2/G8.3.
+ * sdks/README-contract.md. Capture itself lives in capture/ — DocumentCapture
+ * (G8.2) and LivenessCapture (G8.3).
  */
 sealed class VeritasEvent {
     data class Ready(val status: String) : VeritasEvent()

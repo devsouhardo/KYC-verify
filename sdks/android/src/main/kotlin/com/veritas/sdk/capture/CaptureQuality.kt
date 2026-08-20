@@ -1,5 +1,7 @@
 package com.veritas.sdk.capture
 
+import android.graphics.BitmapFactory
+
 /**
  * The on-device capture gate. Same two cheap signals as the server grader and
  * the Web SDK (`frontend/src/lib/image-quality.ts`) — Laplacian variance for
@@ -71,6 +73,43 @@ object CaptureQuality {
         val mean = if (count > 0) sum / count else 0.0
         val variance = if (count > 0) maxOf(0.0, sumSquares / count - mean * mean) else 0.0
         return score(variance, bright.toDouble() / gray.size, policy)
+    }
+
+    /** Decode just far enough to score: the analysis size, never a full bitmap. */
+    fun measureJpeg(jpeg: ByteArray, policy: QualityPolicy): Quality {
+        val (luma, w, h) = decodeLuma(jpeg, ANALYSIS_MAX_SIDE)
+            ?: return Quality(0.0, 0.0, listOf(QualityWarning.BLUR))
+        return measureLuma(luma, w, h, w, policy)
+    }
+
+    /**
+     * A frame the camera handed back before it woke up: mean luminance under
+     * 10 on a 16 px decode, the Web SDK's `isBlackFrame` test to the number.
+     * Undecodable counts as black — the caller's answer is "grab another one".
+     */
+    fun isBlack(jpeg: ByteArray): Boolean {
+        val (luma, _, _) = decodeLuma(jpeg, 16) ?: return true
+        return luma.sumOf { it.toInt() and 0xFF }.toDouble() / luma.size < 10
+    }
+
+    /** Luma plane of a downscaled decode: (bytes, width, height), row stride = width. */
+    private fun decodeLuma(jpeg: ByteArray, maxSide: Int): Triple<ByteArray, Int, Int>? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+        if (bounds.outWidth <= 0) return null
+        val sample = generateSequence(1) { it * 2 }.first { maxOf(bounds.outWidth, bounds.outHeight) / it <= maxSide }
+        val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: return null
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val luma = ByteArray(pixels.size) { i ->
+            val p = pixels[i]
+            val v = 0.299 * ((p shr 16) and 0xFF) + 0.587 * ((p shr 8) and 0xFF) + 0.114 * (p and 0xFF)
+            v.toInt().coerceIn(0, 255).toByte()
+        }
+        val (w, h) = bitmap.width to bitmap.height
+        bitmap.recycle()
+        return Triple(luma, w, h)
     }
 }
 
