@@ -1,6 +1,8 @@
 """veritas-api: sessions, journey, developer API, decisions, webhooks.
 Docs routes are disabled outside local mode (hardening checklist)."""
 
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import HTTPException
 from fastapi.responses import JSONResponse
@@ -24,10 +26,12 @@ async def strip_hosting_prefix(request, call_next):
 
 app.add_middleware(ApiGuards)
 
-if settings().local:
+# Local GUI dev serves the static frontend from another port. VERITAS_CORS=1
+# covers the full compose stack, which runs real cloud paths (VERITAS_LOCAL=0)
+# but still fronts a cross-origin local GUI; prod sets neither.
+if settings().local or os.getenv("VERITAS_CORS") == "1":
     from fastapi.middleware.cors import CORSMiddleware
 
-    # Local GUI dev serves the static frontend from another port.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 app.include_router(v1.router)

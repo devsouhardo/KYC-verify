@@ -54,6 +54,9 @@ services:
       # Real (non-local) code paths; only the endpoints are emulated.
       VERITAS_LOCAL: "0"
       VERITAS_SEED: "1"
+      # GUI on :8088 is cross-origin to this API — without CORS the browser
+      # blocks every /j fetch and gui-walk screenshots only the error screen.
+      VERITAS_CORS: "1"
     ports: ["8000:8080"]
     depends_on:
       migrate:
