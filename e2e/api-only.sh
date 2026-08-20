@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# API-only integration path (G4.1, G4.2): no hosted journey, no browser — the
+# API-only integration path (G4.1-G4.3): no hosted journey, no browser — the
 # customer POSTs the document sides and the selfie burst, and the session
 # walks the same milestones the browser journey does.
 # Usage: API_URL=http://localhost:8000 TEST_KEY=vk_test_... ./e2e/api-only.sh
@@ -47,7 +47,29 @@ echo "passive-only -> $(jq -c '{status, reasons: .decision.reasons}' <<<"$ch")"
 [ "$(jq -r .status <<<"$ch")" = review ] || fail "borderline liveness did not route to review: $ch"
 [ "$(jq -r '.prompt // "none"' <<<"$ch")" = none ] || fail "API door issued an active challenge"
 
-# 4. Not-a-JPEG is rejected before any pipeline spend.
+# 4. Signed PDF report for the approved session, and the signature checks out.
+REPORT=$(mktemp /tmp/veritas-report-XXXX.pdf)
+fid=$(curl -s -D /tmp/veritas-report-headers -H "Authorization: Bearer $TEST_KEY" \
+  "$API_URL/v1/sessions/$sid/report" -o "$REPORT" -w '' ; grep -i '^x-veritas-file-id' /tmp/veritas-report-headers | tr -d '\r' | awk '{print $2}')
+head -c 4 "$REPORT" | grep -q '%PDF' || fail "report is not a PDF"
+grep -q '%%VERITAS-SIG-V1' "$REPORT" || fail "report carries no signature"
+echo "report -> $(wc -c < "$REPORT") bytes, file $fid"
+[ "$(api -o /dev/null -w '%{http_code}' -s "$API_URL/v1/files/$fid")" = 302 ] || fail "report file id does not resolve"
+if python3 -c "import cryptography" 2>/dev/null; then
+  python3 ../scripts/verify-report.py "$REPORT" --api "$API_URL" || fail "signature did not verify"
+  # One flipped byte must break it, or the signature proves nothing.
+  cp "$REPORT" "$REPORT.bad"; printf 'X' | dd of="$REPORT.bad" bs=1 seek=1500 conv=notrunc status=none
+  if python3 ../scripts/verify-report.py "$REPORT.bad" --api "$API_URL" >/dev/null 2>&1; then
+    fail "a tampered report still verified"
+  fi
+  echo "tampered report -> rejected, as it must be"
+  rm -f "$REPORT.bad"
+else
+  echo "signature check skipped: no cryptography module on this runner (unit suite covers it)"
+fi
+rm -f "$REPORT"
+
+# 5. Not-a-JPEG is rejected before any pipeline spend.
 out=$(new_session "api-badbytes-$RANDOM"); bad_sid=$(jq -r .id <<<"$out")
 BAD=$(mktemp /tmp/veritas-bad-XXXX.gif); printf 'GIF89a not a jpeg' > "$BAD"
 code=$(api -o /tmp/veritas-bad-resp.json -w '%{http_code}' -X POST "$API_URL/v1/sessions/$bad_sid/documents" -F "front=@$BAD")
@@ -56,7 +78,7 @@ rm -f "$BAD"
 echo "non-JPEG -> $code $(jq -c .error.code /tmp/veritas-bad-resp.json)"
 [ "$(api "$API_URL/v1/sessions/$bad_sid" | jq -r .status)" = created ] || fail "rejected upload still moved the session"
 
-# 5. Oversized body is refused by the guard, not by the pipeline. Pushing 17 MB
+# 6. Oversized body is refused by the guard, not by the pipeline. Pushing 17 MB
 # is only worth it locally — against a deployed API it would cost a slow
 # upload on every deploy, and the unit suite already pins the per-side cap.
 if [[ "$API_URL" == *localhost* || "$API_URL" == *127.0.0.1* ]]; then
@@ -67,4 +89,4 @@ if [[ "$API_URL" == *localhost* || "$API_URL" == *127.0.0.1* ]]; then
   echo "oversized -> $code $(jq -c .error.code /tmp/veritas-big-resp.json)"
 fi
 
-echo "api-only OK: upload -> extraction -> liveness -> decision, passive-only routing, and the rejection paths, against $API_URL"
+echo "api-only OK: upload -> extraction -> liveness -> decision -> signed report, passive-only routing, and the rejection paths, against $API_URL"

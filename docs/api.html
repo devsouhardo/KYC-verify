@@ -195,6 +195,15 @@
 }</code></pre>
     <p class="callout">Scores and reason codes appear here and in the dashboard only — the applicant never sees them (see the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a> rules). Evidence URLs expire in minutes; fetch the result again whenever you need fresh ones, and note that raw uploads are deleted on the retention schedule.</p>
 
+    <h3><span class="verb get">GET</span>/v1/sessions/{id}/report</h3>
+    <p class="sub">The audit-ready record of a verification as a signed PDF: session and reference, the decision with its reasons and timestamps, every check that ran (document checks, face match and liveness, tamper probability, risk score and flags), evidence thumbnails, and the session's event timeline. Available once the result is (status terminal or <code>review</code>); <code>409 result_not_ready</code> before that. The same bytes are filed as evidence — the response carries <code>X-Veritas-File-Id</code> and the result payload lists <code>evidence.report</code> — so an archived report is retrievable later by file id.</p>
+<pre><code>curl https://api.veritas.example/v1/sessions/vs_9f2k3j1m8q0x/report \
+  -H "Authorization: Bearer vk_live_…" -o report.pdf
+
+python scripts/verify-report.py report.pdf --api https://api.veritas.example
+OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d6769895bfa814)</code></pre>
+    <p class="sub">The last line of the file is <code>%%VERITAS-SIG-V1 &lt;base64&gt;</code>: an Ed25519 signature over every byte before it. PDF readers ignore trailing bytes, so the file opens normally everywhere; changing any byte of the report breaks the signature. This is deliberately not a PAdES signature — no reader shows a green badge, and the check is the script above or thirty lines of any Ed25519 library. Fetch the public half from <code>GET /v1/report-key</code> (no auth: <code>{ "alg": "Ed25519", "key_id": "vk1_…", "public_key": "…" }</code>). Pin the <code>key_id</code> rather than the URL if you archive reports; a rotation publishes a new key and old reports keep naming the key that signed them.</p>
+
     <h3><span class="verb get">GET</span>/v1/sessions</h3>
 <pre><code>GET /v1/sessions?status=review&amp;created_after=2026-08-01T00:00:00Z&amp;limit=50&amp;cursor=…
 200 → { "data": [ {…session…} ], "next_cursor": null }</code></pre>
@@ -244,7 +253,7 @@
   <section>
     <h2>Files</h2>
     <h3><span class="verb get">GET</span>/v1/files/{id}</h3>
-    <p class="sub">Exchanges a file ID (from a result's evidence block) for a fresh signed URL: <code>302</code> redirect to Cloud Storage with a minutes-scale TTL. Every issuance is audit-logged with the requesting key.</p>
+    <p class="sub">Exchanges a file ID (from a result's evidence block, or the <code>X-Veritas-File-Id</code> of a report) for a fresh signed URL: <code>302</code> redirect to Cloud Storage with a minutes-scale TTL. Every issuance is audit-logged with the requesting key.</p>
   </section>
 
   <section>
