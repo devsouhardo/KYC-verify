@@ -33,7 +33,7 @@ def sql_store():
         conn.execute(sa.text(
             "TRUNCATE tenants, api_keys, levels, sessions, extracted_fields, session_events, "
             "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox, "
-            "risk_labels CASCADE"
+            "risk_labels, watchlist_entries CASCADE"
         ))
     store.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
     store.put("levels", "lv_t", {"id": "lv_t", "customer_id": "cus_t", "name": "default",
@@ -329,3 +329,31 @@ def test_bad_transition_rolls_back_row_unchanged(sql_store):
 
     assert s.get("sessions", "vs_bad") == pre  # rollback left every column and field row intact
     assert s.events("vs_bad") == []  # no audit event for a failed transition
+
+
+def test_watchlist_load_replaces_by_version_and_stays_idempotent(sql_store):
+    """G5.1: the parity that matters — a whole-list replacement on Postgres,
+    with an unchanged version skipping the rewrite entirely."""
+    s = sql_store
+    entries = [
+        {"entry_id": "36", "names": ["ramon abbas", "hushpuppi"], "dob": "1982-10-15",
+         "meta": {"primary_name": "Ramón ABBAS", "type": "individual", "dobs": ["1982-10-15"]}},
+        {"entry_id": "500", "names": ["banco delta asia"], "dob": "", "meta": {"type": "entity"}},
+    ]
+
+    assert s.load_watchlist("ofac", "n1-aaaa", entries) == {"rows": 2, "reloaded": True}
+    assert s.load_watchlist("ofac", "n1-aaaa", entries) == {"rows": 2, "reloaded": False}
+
+    # A shorter list at a new version must shrink the table, not merge into it.
+    assert s.load_watchlist("ofac", "n1-bbbb", entries[:1]) == {"rows": 1, "reloaded": True}
+    s.load_watchlist("un", "n1-cccc", entries[1:])
+
+    status = {r["list"]: r for r in s.watchlist_status()}
+    assert status["ofac"]["rows"] == 1 and status["ofac"]["version"] == "n1-bbbb"
+    assert status["un"]["rows"] == 1
+    assert status["ofac"]["loaded_at"].endswith("Z")
+
+    row = s.get("watchlistEntries", "ofac:36")
+    assert row["names"] == ["ramon abbas", "hushpuppi"]      # TEXT[] round-trips
+    assert row["meta"]["primary_name"] == "Ramón ABBAS"      # JSONB round-trips
+    assert row["loaded_at"].endswith("Z")                    # same ISO shape as memory

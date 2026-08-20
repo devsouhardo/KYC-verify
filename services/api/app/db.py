@@ -39,6 +39,8 @@ class Store(Protocol):
     ) -> dict[str, int]: ...
     def refresh_analytics(self) -> int: ...
     def analytics(self, customer_id: str, since: date, metric: str) -> list[dict]: ...
+    def load_watchlist(self, list_name: str, version: str, entries: list[dict]) -> dict: ...
+    def watchlist_status(self) -> list[dict]: ...
 
 
 class MemoryStore:
@@ -161,6 +163,28 @@ class MemoryStore:
 
         rows = self._analytics.get("summary" if metric == "latency" else metric, [])
         return public_rows(rows, customer_id, since, metric)
+
+    def load_watchlist(self, list_name: str, version: str, entries: list[dict]) -> dict:
+        with self._lock:
+            table = self._data.setdefault("watchlistEntries", {})
+            held = [k for k, r in table.items() if r["list"] == list_name]
+            if held and table[held[0]]["load_version"] == version:
+                return {"rows": len(held), "reloaded": False}
+            for key in held:
+                del table[key]
+            now = _iso(datetime.now(timezone.utc))
+            for e in entries:
+                table[f"{list_name}:{e['entry_id']}"] = _watchlist_row(list_name, version, now, e)
+            return {"rows": sum(1 for r in table.values() if r["list"] == list_name), "reloaded": True}
+
+    def watchlist_status(self) -> list[dict]:
+        out: dict[str, dict] = {}
+        for r in self._data.get("watchlistEntries", {}).values():
+            row = out.setdefault(r["list"], {
+                "list": r["list"], "version": r["load_version"], "loaded_at": r["loaded_at"], "rows": 0,
+            })
+            row["rows"] += 1
+        return sorted(out.values(), key=lambda r: r["list"])
 
 
 # ---------- SQLStore doc <-> row mapping ----------
@@ -330,6 +354,30 @@ def _risk_label_doc(r: dict) -> dict:
     }
 
 
+def _watchlist_row(list_name: str, version: str, at, entry: dict) -> dict:
+    """One watchlist_entries row. Shared by both stores so a parser change can
+    never mean two shapes; `at` is a datetime on SQL and an ISO string in
+    memory, and both get() and watchlist_status() hand back ISO either way."""
+    return {
+        "id": f"{list_name}:{entry['entry_id']}",
+        "list": list_name, "entry_id": entry["entry_id"],
+        "names": list(entry["names"]), "dob": entry.get("dob", ""),
+        "meta": entry.get("meta", {}), "load_version": version, "loaded_at": at,
+    }
+
+
+def _watchlist_entry_row(doc_id: str, doc: dict) -> dict:
+    return {**_watchlist_row(doc["list"], doc["load_version"], _ts(doc["loaded_at"]), doc), "id": doc_id}
+
+
+def _watchlist_entry_doc(r: dict) -> dict:
+    return {
+        "id": r["id"], "list": r["list"], "entry_id": r["entry_id"],
+        "names": list(r["names"]), "dob": r["dob"], "meta": r["meta"],
+        "load_version": r["load_version"], "loaded_at": _iso(r["loaded_at"]),
+    }
+
+
 # collection -> (table name, to_row(doc_id, doc), from_row(row))
 _SIMPLE = {
     "customers": ("tenants", _customer_row, _customer_doc),
@@ -344,6 +392,9 @@ _SIMPLE = {
     # Append-only in practice: every row gets a fresh rl_ id, and nothing in the
     # Store can delete one (G3.6).
     "riskLabels": ("risk_labels", _risk_label_row, _risk_label_doc),
+    # Bulk-written by load_watchlist, never one row at a time — registered here
+    # so a single get() reads the same on Postgres as it does in memory (G5.1).
+    "watchlistEntries": ("watchlist_entries", _watchlist_entry_row, _watchlist_entry_doc),
 }
 
 _SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "decision", "evidence_paths")
@@ -666,6 +717,43 @@ class SQLStore:
         from app.analytics import sql_rows
 
         return sql_rows(self._engine, self._sa, customer_id, since, metric)
+
+    def load_watchlist(self, list_name: str, version: str, entries: list[dict]) -> dict:
+        """Replace one list's rows in a single transaction, or do nothing when
+        the version already on the table matches. Replace rather than upsert:
+        a delisting has to actually disappear, and diffing two consolidated
+        lists costs more than rewriting one."""
+        sa = self._sa
+        t = self._t["watchlist_entries"]
+        with self._engine.begin() as conn:
+            held = conn.execute(sa.select(t.c.load_version).where(t.c.list == list_name).limit(1)).scalar()
+            if held == version:
+                n = conn.execute(sa.select(sa.func.count()).select_from(t).where(t.c.list == list_name)).scalar()
+                return {"rows": int(n or 0), "reloaded": False}
+            conn.execute(t.delete().where(t.c.list == list_name))
+            now = datetime.now(timezone.utc)
+            rows = [_watchlist_row(list_name, version, now, e) for e in entries]
+            # Chunked: one INSERT carrying all ~18k OFAC rows is a parameter
+            # count no driver enjoys.
+            for i in range(0, len(rows), 1000):
+                conn.execute(t.insert(), rows[i:i + 1000])
+            return {"rows": len(rows), "reloaded": True}
+
+    def watchlist_status(self) -> list[dict]:
+        sa = self._sa
+        t = self._t["watchlist_entries"]
+        q = (
+            sa.select(
+                t.c.list, sa.func.max(t.c.load_version).label("version"),
+                sa.func.max(t.c.loaded_at).label("loaded_at"), sa.func.count().label("rows"),
+            )
+            .group_by(t.c.list).order_by(t.c.list)
+        )
+        with self._engine.begin() as conn:
+            return [
+                {"list": r["list"], "version": r["version"], "loaded_at": _iso(r["loaded_at"]), "rows": int(r["rows"])}
+                for r in conn.execute(q).mappings()
+            ]
 
 
 _store: Store | None = None

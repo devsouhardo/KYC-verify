@@ -251,3 +251,20 @@ CREATE TABLE outbox (
   body       TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- watchlistEntries/{list}:{entry_id} — the consolidated sanctions lists
+-- (G5.1). Global, not tenant-scoped: one copy of OFAC/UN/EU serves everyone.
+-- Loads are whole-list replacements stamped with load_version, so a delisting
+-- disappears and re-running an unchanged download is a no-op (db.py
+-- load_watchlist).
+CREATE TABLE watchlist_entries (
+  id           TEXT PRIMARY KEY,                  -- "{list}:{entry_id}"
+  list         TEXT NOT NULL,                     -- ofac | un | eu
+  entry_id     TEXT NOT NULL,                     -- the source's own id
+  names        TEXT[] NOT NULL DEFAULT '{}',      -- normalized, primary first
+  dob          TEXT NOT NULL DEFAULT '',          -- 'YYYY-MM-DD' or 'YYYY' or ''
+  meta         JSONB NOT NULL DEFAULT '{}',       -- raw names, aliases, programs, all dobs
+  load_version TEXT NOT NULL,                     -- content hash + normalizer revision
+  loaded_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX watchlist_entries_by_list ON watchlist_entries (list, loaded_at DESC);

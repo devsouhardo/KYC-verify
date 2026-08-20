@@ -859,7 +859,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue; writes one append-only risk label</td></tr>
       <tr><td>GET·PATCH /d/settings</td><td>ID token (admin to patch)</td><td>Tenant notification toggle, review alert recipient, optional SMS opt-in, retention and redirect settings</td></tr>
       <tr><td>GET /d/risk-labels.csv</td><td>ID token (admin)</td><td>Reviewer labels as CSV — the training set for a future risk model</td></tr>
-      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, weekly geoip table rebuild</td></tr>
+      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, weekly geoip table rebuild, daily OFAC/UN/EU watchlist refresh</td></tr>
     </table>
     </div>
   </section>
@@ -961,7 +961,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>tasks</td><td>Webhook and notification queues: rate limits, seven-attempt exponential retry, provider delivery outside the decision request</td></tr>
       <tr><td>scheduler</td><td>Cron jobs hitting <code>/internal/cron/*</code> with OIDC as <code>sa-scheduler</code></td></tr>
       <tr><td>secrets</td><td>Secret shells (values set out-of-band, never in state), including API-key pepper, SendGrid key and optional Twilio token; accessor bindings</td></tr>
-      <tr><td>monitoring</td><td>The six alert policies, notification channel, uptime check on the journey URL</td></tr>
+      <tr><td>monitoring</td><td>The five alert policies &mdash; face 5xx, journey latency, Document AI failures, webhook DLQ, watchlist staleness &mdash; and the email notification channel</td></tr>
     </table>
     </div>
 
