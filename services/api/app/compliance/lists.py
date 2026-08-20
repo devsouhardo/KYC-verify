@@ -55,10 +55,62 @@ def _text(el: ET.Element | None, name: str) -> str:
 
 
 # A doctypedecl legally appears only in the prolog, reachable from byte zero
-# through nothing but whitespace, processing instructions and comments. Anchoring
-# there means a literal "<!DOCTYPE" inside a later CDATA section — harmless, and
-# not a declaration — cannot trip the guard.
-_PROLOG_DOCTYPE = re.compile(rb"\A(?:\s|<\?.*?\?>|<!--.*?-->)*<!DOCTYPE", re.DOTALL | re.IGNORECASE)
+# through nothing but whitespace, processing instructions and comments. Walking
+# that grammar rather than matching a pattern for it: the obvious regex,
+# rb"\A(?:\s|<\?.*?\?>|<!--.*?-->)*<!DOCTYPE", nests a quantified alternation
+# inside a quantifier, and on input that ends without a DOCTYPE the engine tries
+# every way to partition it — 202 bytes of comments took 1.9 s to reject, at
+# roughly 16x per four more. A scanner is linear, and it is also easier to check
+# against the spec.
+def _scan_past_prolog(head: bytes) -> bool:
+    """Whether a DOCTYPE declaration opens this document."""
+    i, n = 0, len(head)
+    while i < n:
+        if head[i:i + 1].isspace():
+            i += 1
+        elif head.startswith(b"<?", i):
+            end = head.find(b"?>", i + 2)
+            if end < 0:
+                return False           # truncated prolog: nothing to declare a DTD
+            i = end + 2
+        elif head.startswith(b"<!--", i):
+            end = head.find(b"-->", i + 4)
+            if end < 0:
+                return False
+            i = end + 3
+        else:
+            # Whatever comes next ends the prolog: either it is the declaration
+            # or it is the root element, and only one of those matters here.
+            return head[i:i + 9].upper() == b"<!DOCTYPE"
+    return False
+
+# Byte-order marks sit in front of the prolog and are not whitespace, so an
+# anchored match stops matching the moment one is present — and a guard that
+# fails open is worse than no guard, because it is trusted. Longest BOM first,
+# since the UTF-32LE mark starts with the UTF-16LE one.
+_BOMS = (
+    (b"\x00\x00\xfe\xff", "utf-32-be"), (b"\xff\xfe\x00\x00", "utf-32-le"),
+    (b"\xef\xbb\xbf", "utf-8"),
+    (b"\xfe\xff", "utf-16-be"), (b"\xff\xfe", "utf-16-le"),
+)
+
+# A prolog is tens of bytes. Scanning a few KB of it is generous and keeps the
+# decode below bounded whatever the download turns out to be.
+_PROLOG_SCAN = 8192
+
+
+def _declares_dtd(raw: bytes) -> bool:
+    """Whether the document's prolog declares a DTD, whatever it is encoded in.
+
+    The head is normalized to UTF-8 before matching rather than the pattern
+    being taught about encodings: in UTF-16 the same declaration reads
+    ``<\\x00!\\x00D\\x00…``, which no ASCII pattern will ever catch."""
+    head = raw[:_PROLOG_SCAN]
+    for bom, encoding in _BOMS:
+        if head.startswith(bom):
+            head = head[len(bom):].decode(encoding, "ignore").encode()
+            break
+    return _scan_past_prolog(head)
 
 
 def _iter(raw: bytes, *names: str) -> Iterator[ET.Element]:
@@ -74,7 +126,7 @@ def _iter(raw: bytes, *names: str) -> Iterator[ET.Element]:
     internal ones happily, so a payload declaring nested entities can turn a few
     hundred bytes into gigabytes and take the container down with it. No DTD
     means no entity declarations, and none of the three real lists ships one."""
-    if _PROLOG_DOCTYPE.match(raw):
+    if _declares_dtd(raw):
         raise ValueError("refusing a watchlist download that declares a DTD")
     for _, el in ET.iterparse(io.BytesIO(raw), events=("end",)):
         if _tag(el) in names:

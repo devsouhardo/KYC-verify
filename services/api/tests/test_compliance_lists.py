@@ -298,3 +298,64 @@ def test_a_poisoned_source_leaves_the_others_loaded(sources, monkeypatch):
 
     assert rows["ofac"]["reloaded"] is False
     assert rows["un"]["rows"] == 3 and rows["eu"]["rows"] == 2
+
+
+# ---------- the DTD guard, hardened ----------
+
+def _bomb(prefix: bytes = b"", encoding: str = "") -> bytes:
+    body = BILLION_LAUGHS.decode()
+    return prefix + (body.encode(encoding) if encoding else BILLION_LAUGHS)
+
+
+@pytest.mark.parametrize("label, payload", [
+    ("plain", _bomb()),
+    ("utf-8 bom", _bomb(b"\xef\xbb\xbf")),
+    ("utf-16-le bom", _bomb(b"\xff\xfe", "utf-16-le")),
+    ("utf-16-be bom", _bomb(b"\xfe\xff", "utf-16-be")),
+    ("utf-32-le bom", _bomb(b"\xff\xfe\x00\x00", "utf-32-le")),
+    ("utf-32-be bom", _bomb(b"\x00\x00\xfe\xff", "utf-32-be")),
+    ("comment first", b"<!-- hello -->" + BILLION_LAUGHS),
+    ("processing instruction first", b"<?pi x?>" + BILLION_LAUGHS),
+    ("bom then comment", b"\xef\xbb\xbf<!-- c -->" + BILLION_LAUGHS),
+    ("lowercase doctype", BILLION_LAUGHS.replace(b"<!DOCTYPE", b"<!doctype")),
+])
+def test_no_prefix_smuggles_a_dtd_past_the_guard(label, payload):
+    """A byte-order mark is not whitespace, so an anchored pattern silently
+    stops matching the moment one is present. A guard that fails open is worse
+    than no guard, because it is trusted."""
+    with pytest.raises(ValueError, match="DTD"):
+        lists.parse_ofac(payload)
+
+
+CLEAN_SDN = (b'<?xml version="1.0"?><sdnList><sdnEntry><uid>7</uid>'
+             b"<lastName>CLEAN CO</lastName><sdnType>Entity</sdnType></sdnEntry></sdnList>")
+
+
+@pytest.mark.parametrize("label, payload", [
+    ("plain", CLEAN_SDN),
+    ("utf-8 bom", b"\xef\xbb\xbf" + CLEAN_SDN),
+    ("utf-16-le bom", b"\xff\xfe" + CLEAN_SDN.decode().encode("utf-16-le")),
+])
+def test_a_legitimate_download_still_parses_whatever_its_bom(label, payload):
+    """The other half of the guard: hardening it must not start refusing the
+    real lists, which do ship with byte-order marks."""
+    assert [r["names"] for r in lists.parse_ofac(payload)] == [["clean co"]]
+
+
+def test_the_dtd_guard_cannot_be_made_to_hang():
+    """The obvious regex for a prolog nests a quantified alternation inside a
+    quantifier, so input that ends WITHOUT a doctype makes the engine try every
+    partition: 202 bytes of comments took 1.9s, growing ~16x per four more.
+    That turns a guard against a hostile download into a way to pin the CPU
+    with one."""
+    import time
+
+    payload = b"<!--x-->" * 4000 + b"<sdnList/>"     # minutes under the old pattern
+    started = time.time()
+    assert lists._declares_dtd(payload) is False
+    assert time.time() - started < 1.0, "the prolog scan is not linear"
+
+
+def test_an_unterminated_prolog_construct_is_not_a_dtd():
+    assert lists._declares_dtd(b"<!--never closed") is False
+    assert lists._declares_dtd(b"<?xml never closed") is False
