@@ -67,6 +67,7 @@
       <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Cloud SQL</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
       <tr><td>Consent record (timestamp, text version, IP)</td><td>Compliance</td><td>Session events, append-only</td><td>Proof of lawful basis</td><td>Account lifetime</td></tr>
       <tr><td>Device signals</td><td>Device / derived</td><td>Session row, Cloud SQL <code>signals</code></td><td>Fraud-risk input (automation and spoofed-device detection)</td><td>Wiped by erasure and by the retention sweep, with evidence</td></tr>
+      <tr><td>Network facts (country, ASN, hosting/VPN flags)</td><td>Derived</td><td>Session row, <code>signals.network</code></td><td>Fraud-risk input; derived from the IP, which is not stored a second time</td><td>Same as device signals</td></tr>
       <tr><td>Usage counters</td><td>Non-PII</td><td>Cloud SQL <code>usage</code> counters</td><td>Billing, COGS</td><td>Indefinite</td></tr>
     </table>
     </div>
@@ -88,6 +89,7 @@
       <tr><td>touch_points, cores</td><td><code>navigator.maxTouchPoints</code>, <code>hardwareConcurrency</code></td><td>The two properties headless and emulated browsers most often get wrong for the device they claim to be</td></tr>
     </table>
     </div>
+    <p class="sub">Alongside them the API derives <b>network facts</b> from the connection's own address — <code>{country, asn, is_datacenter, is_vpn}</code>, looked up once at consent and again at the face submit that decides. The address itself is already inventoried above as part of the consent record and is not stored a second time; the derived facts answer "is this connection a residential ISP or a rented server", nothing about who the person is. The lookup table is the free public ip2asn dataset plus a published hosting/VPN ASN list, rebuilt weekly into our own bucket by <code>/internal/cron/geoip-refresh</code> — no lookup ever leaves our infrastructure, so no third party learns that this applicant connected.</p>
     <p class="callout">Explicitly <b>not</b> collected: no canvas, WebGL, font, or audio fingerprinting; no third-party or analytics script anywhere in the journey; no cookie, storage, or advertising identifier; no cross-site or cross-session identifier of any kind. Every value above is something the browser already discloses to any server it talks to, and none of it is a stable identifier for the person. It is used to score this one verification, is never sold or shared, and is wiped with the rest of the session's data.</p>
   </section>
 
@@ -98,7 +100,7 @@
       <tr><th>Mechanism</th><th>Behavior</th></tr>
       <tr><td>DELETE /v1/sessions/{id}/data</td><td>Customer-initiated erasure for one applicant: deletes evidence objects, raw uploads (if still inside 30 d), extracted fields, and embeddings; keeps a tombstone (session id, decision outcome, deletion timestamp, actor) so the audit trail proves both the verification and the erasure. Returns 202; completion visible in the session's event log and confirmed by a <code>verification.data_deleted</code> webhook event.</td></tr>
       <tr><td>Dashboard erasure</td><td>Same operation, button on session detail, admin role only, reason required.</td></tr>
-      <tr><td>Retention engine</td><td>Cloud Scheduler sweep applies each customer's retention policy daily; GCS lifecycle rules are the backstop for raw uploads even if the sweep fails.</td></tr>
+      <tr><td>Retention engine</td><td>Cloud Scheduler sweep applies each customer's retention policy daily, clearing extraction, face scores, and signals; GCS lifecycle rules are the backstop for raw uploads even if the sweep fails.</td></tr>
       <tr><td>Account offboarding</td><td>Customer termination = bulk erasure of all their sessions' PII within 30 days, tombstones retained.</td></tr>
       <tr><td>Applicant-initiated requests</td><td>Routed through the customer (they own the applicant relationship); Veritas executes via the same deletion API. Documented in the DPA so the responsibility split is explicit.</td></tr>
     </table>

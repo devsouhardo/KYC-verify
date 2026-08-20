@@ -15,6 +15,7 @@ from app.db import store
 from app.decisions import decide
 from app.extraction import extractor, gate, ExtractionFailed, WrongDocument
 from app.face import face_client
+from app.risk import client_ip, network_facts
 from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
 from app.webhooks import emit
 
@@ -85,17 +86,32 @@ class ConsentBody(TokenBody):
     signals: Signals | None = None
 
 
+def _merge_signals(session_id: str, **parts) -> None:
+    """Signals accrete from several places (the browser's device hints at
+    consent, the network lookup at consent and again at face); each writer
+    merges rather than replaces so a session missing one never loses another."""
+    store().update_session(session_id, lambda d: {**d, "signals": {**d.get("signals", {}), **parts}})
+
+
 @router.post("/consent")
 def consent(body: ConsentBody, request: Request):
     doc = _session(body.token)
-    ip = request.client.host if request.client else ""
+    # Applicant's own address, not the Hosting front end's — the whole point of
+    # the XFF hop. The consent record has always wanted the real one.
+    ip = client_ip(request)
     store().append_event(doc["id"], {"type": "consent", "text_version": "v1", "ip": ip})
     doc = state.transition(store(), doc["id"], state.DOC_CAPTURED, expect=state.CREATED)
-    if body.signals is not None:
-        # After the transition, never before: signals are collected under the
-        # consent this call records, and a replayed consent (which fails the CAS
-        # above) must not overwrite what the first device reported.
-        store().update_session(doc["id"], lambda d: {**d, "signals": body.signals.model_dump()})
+    # After the transition, never before: signals are collected under the
+    # consent this call records, and a replayed consent (which fails the CAS
+    # above) must not overwrite what the first device reported. The applicant's
+    # first contact is also the earliest honest place for the network lookup —
+    # /v1/sessions is a server-to-server call and would geolocate the customer.
+    parts = {} if body.signals is None else {**body.signals.model_dump()}
+    facts = network_facts(ip)
+    if facts:
+        parts["network"] = facts
+    if parts:
+        _merge_signals(doc["id"], **parts)
     emit(doc["customer_id"], "verification.started", _thin(doc), live=doc.get("live", True))
     return {"status": doc["status"]}
 
@@ -551,10 +567,17 @@ class FaceBody(TokenBody):
 
 
 @router.post("/face")
-def face(body: FaceBody):
+def face(body: FaceBody, request: Request):
     doc = _session(body.token)
     if doc["status"] != state.FACE_PENDING:
         raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot run face from {doc['status']}."}})
+    # Second lookup, at the submit that decides: an applicant who consented on
+    # one network and finished on another is exactly what the aggregator wants
+    # to see. Repeat calls in the challenge loop overwrite, so this ends up
+    # describing the burst that actually got scored.
+    facts = network_facts(client_ip(request))
+    if facts:
+        _merge_signals(doc["id"], network_at_face=facts)
     doc = state.transition(store(), doc["id"], state.DECIDING, expect=state.FACE_PENDING)
     try:
         return _face_run(doc, body)

@@ -856,7 +856,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>POST /j/face</td><td>session token</td><td>Run liveness + match on uploaded frames, triggers decision + webhook</td></tr>
       <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (the GUI polls these)</td></tr>
       <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue</td></tr>
-      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup</td></tr>
+      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, weekly geoip table rebuild</td></tr>
     </table>
     </div>
   </section>
@@ -1071,7 +1071,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Cloud SQL (db-f1-micro, regional)</td><td>~$9/mo flat (instance) + $0.17 /GiB-mo storage</td><td>one shared instance, &lt;10 GiB</td><td>Flat cost dominates until well past 100k verifications/mo; scale the tier then</td></tr>
       <tr><td>Cloud Storage (standard)</td><td>$0.020 /GB-mo · $0.005 /1k class-A ops · egress $0.08-0.12 /GB</td><td>5 GB</td><td>~15 MB per verification before lifecycle delete</td></tr>
       <tr><td>Cloud Tasks</td><td>$0.40 /M operations</td><td>1M ops</td><td>A few ops per verification; effectively free</td></tr>
-      <tr><td>Cloud Scheduler</td><td>$0.10 /job-mo</td><td>3 jobs</td><td>We need ~3 jobs; free</td></tr>
+      <tr><td>Cloud Scheduler</td><td>$0.10 /job-mo</td><td>3 jobs</td><td>4 jobs (expiry, retention, sandbox purge, geoip refresh) — one past free, cents</td></tr>
       <tr><td>Secret Manager</td><td>$0.06 /version-mo · $0.03 /10k accesses</td><td>6 versions</td><td>Pennies</td></tr>
       <tr><td>Firebase Hosting</td><td>$0.15 /GB transfer after free</td><td>10 GB storage + 360 MB/day transfer</td><td>SPA is a few MB; free until real traffic</td></tr>
       <tr><td>Identity Platform</td><td>tiered after free</td><td>50k MAU</td><td>Dashboard users only; free for years</td></tr>

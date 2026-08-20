@@ -85,10 +85,20 @@ resource "google_storage_bucket" "evidence" {
   }
 }
 
+# Reference data only — the G3.2 geoip table and ASN sets, rebuilt weekly by
+# /internal/cron/geoip-refresh. Deliberately not the evidence bucket: no
+# applicant bytes live here, so no retention rule should ever reach it.
+resource "google_storage_bucket" "assets" {
+  name                        = "${var.project}-veritas-assets"
+  location                    = var.region
+  uniform_bucket_level_access = true
+}
+
 resource "google_storage_bucket_iam_member" "bucket_access" {
   for_each = {
     api_uploads   = { bucket = google_storage_bucket.uploads.name, sa = google_service_account.api.email }
     api_evidence  = { bucket = google_storage_bucket.evidence.name, sa = google_service_account.api.email }
+    api_assets    = { bucket = google_storage_bucket.assets.name, sa = google_service_account.api.email }
     face_uploads  = { bucket = google_storage_bucket.uploads.name, sa = google_service_account.face.email }
     face_evidence = { bucket = google_storage_bucket.evidence.name, sa = google_service_account.face.email }
   }
@@ -261,6 +271,10 @@ resource "google_cloud_run_v2_service" "api" {
         value = google_storage_bucket.evidence.name
       }
       env {
+        name  = "ASSETS_BUCKET"
+        value = google_storage_bucket.assets.name
+      }
+      env {
         name  = "FACE_SERVICE_URL"
         value = google_cloud_run_v2_service.face.uri
       }
@@ -413,6 +427,20 @@ resource "google_cloud_scheduler_job" "retention" {
   schedule = "0 3 * * *"
   http_target {
     uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/retention"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+# Weekly is right for the ip2asn table: ASN reassignments move on a scale of
+# weeks, and a rebuild is a ~4 MB fetch plus one bucket write.
+resource "google_cloud_scheduler_job" "geoip_refresh" {
+  name     = "veritas-geoip-refresh"
+  schedule = "0 4 * * 1"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/geoip-refresh"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email

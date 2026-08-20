@@ -79,3 +79,40 @@ def retention_sweep(authorization: str = Header(default="")):
             store().append_event(sid, {"type": "erasure", "actor": "retention_sweep"})
             swept += 1
     return {"swept": swept}
+
+
+def _fetch(url: str) -> bytes:
+    """Isolated so the tests can hand the refresh fixture bytes instead of
+    reaching the network."""
+    import httpx
+
+    r = httpx.get(url, timeout=120, follow_redirects=True)
+    r.raise_for_status()
+    return r.content
+
+
+@router.post("/geoip-refresh")
+def geoip_refresh(authorization: str = Header(default="")):
+    """Weekly: rebuild the ip2asn table and the hosting/VPN ASN sets behind
+    G3.2's network lookup (app/risk/network.py) into the assets bucket.
+
+    Deliberately not fail-open — unlike the lookup itself, nobody is waiting on
+    this, so a bad fetch should surface as a failed Scheduler run and retry
+    rather than quietly leaving a stale table in place."""
+    import json
+
+    from app.risk import network
+
+    _require_scheduler(authorization)
+    bucket = settings().assets_bucket
+    rows = network.parse_ip2asn(_fetch(network.IP2ASN_URL))
+    blob = network.pack_table(rows)
+    table = network.AsnTable.unpack(blob)  # refuse to publish a table we can't read back
+    objects().write(bucket, network.TABLE_PATH, blob)
+
+    datacenter = sorted(set(network.parse_bad_asns(_fetch(network.BAD_ASN_URL))) | network.DEFAULT_DATACENTER_ASNS)
+    sets = {"datacenter": datacenter, "vpn": sorted(network.DEFAULT_VPN_ASNS)}
+    objects().write(bucket, network.ASN_SETS_PATH, json.dumps(sets).encode())
+
+    network.reset_cache()
+    return {"ranges": table.count, "datacenter_asns": len(datacenter), "bytes": len(blob)}

@@ -141,7 +141,7 @@
       <tr><th>#</th><th>Caller → Callee</th><th>Call</th><th>When</th><th>~Size</th></tr>
       <tr><td>1</td><td>Customer backend → API</td><td><code>POST /v1/sessions</code></td><td>Before the applicant exists to us</td><td>&lt; 1 KB</td></tr>
       <tr><td>2</td><td>Browser → API</td><td><code>GET /j/session</code></td><td>Link opened (S1): resolve token, level config, resume point</td><td>&lt; 2 KB</td></tr>
-      <tr><td>3</td><td>Browser → API</td><td><code>POST /j/consent</code></td><td>Consent checkbox confirmed; writes the consent event and the session's device signals</td><td>&lt; 1 KB</td></tr>
+      <tr><td>3</td><td>Browser → API</td><td><code>POST /j/consent</code></td><td>Consent checkbox confirmed; writes the consent event, the session's device signals, and the network lookup for the applicant's address</td><td>&lt; 1 KB</td></tr>
       <tr><td>4</td><td>Browser → API</td><td><code>POST /j/upload-url</code> (doc-front)</td><td>The moment auto-capture fires on S3</td><td>&lt; 1 KB</td></tr>
       <tr><td>5</td><td>Browser → GCS</td><td><code>PUT doc-front.jpg</code> (signed)</td><td>Immediately after 4, background</td><td>~350 KB</td></tr>
       <tr><td>6-7</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT doc-back.jpg</code></td><td>S4 capture, parallel with 5 still in flight</td><td>~350 KB</td></tr>
@@ -152,7 +152,7 @@
       <tr><td>12</td><td>API → face service</td><td>portrait crop + embed (OIDC, internal)</td><td>Inside 11, hidden under confirm dwell</td><td>server-side</td></tr>
       <tr><td>13</td><td>Browser → API</td><td><code>POST /j/confirm</code></td><td>Applicant confirms (possibly edited) fields</td><td>&lt; 2 KB</td></tr>
       <tr><td>14-21</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT selfie-000…007.jpg</code></td><td>Streaming during the 2 s burst (S7), ~8 parallel PUTs</td><td>~60 KB each</td></tr>
-      <tr><td>22</td><td>Browser → API</td><td><code>POST /j/face</code></td><td>Burst complete; server: PAD → embeds → cosine → decision</td><td>&lt; 1 KB</td></tr>
+      <tr><td>22</td><td>Browser → API</td><td><code>POST /j/face</code></td><td>Burst complete; server: network re-lookup → PAD → embeds → cosine → decision</td><td>&lt; 1 KB</td></tr>
       <tr><td>23</td><td>API → face service</td><td>liveness + match (OIDC, internal)</td><td>Inside 22; this is the S8 wait</td><td>server-side</td></tr>
       <tr><td>24</td><td>API → Cloud Tasks → customer</td><td>signed webhook POST</td><td>On terminal status, async, retried</td><td>&lt; 1 KB</td></tr>
       <tr><td>25</td><td>Customer backend → API</td><td><code>GET /v1/sessions/{id}/result</code></td><td>On webhook receipt</td><td>~4 KB + signed URLs</td></tr>

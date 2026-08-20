@@ -16,6 +16,10 @@ class Settings(BaseModel):
 
     uploads_bucket: str = os.getenv("UPLOADS_BUCKET", "veritas-uploads")
     evidence_bucket: str = os.getenv("EVIDENCE_BUCKET", "veritas-evidence")
+    # Reference data, no applicant bytes: the geoip table and ASN sets the
+    # refresh cron writes. Separate from evidence so retention rules can't
+    # reach it and so it carries no PII lifecycle.
+    assets_bucket: str = os.getenv("ASSETS_BUCKET", "veritas-assets")
 
     api_key_pepper: str = os.getenv("API_KEY_PEPPER", "dev-pepper")
     verify_base_url: str = os.getenv("VERIFY_BASE_URL", "http://localhost:5173")
