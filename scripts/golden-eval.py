@@ -47,7 +47,8 @@ def main() -> int:
     import numpy as np
     from PIL import Image
 
-    from app.doc_quality import grade, measure
+    from app.doc_quality import score_doc_quality
+    from app.main import _detect_document_quad, _warp
     from app.tamper import score_tamper
 
     ocr_provider = os.getenv("OCR_PROVIDER", "stub")
@@ -62,7 +63,12 @@ def main() -> int:
     for entry in entries:
         path = args.dir / entry["file"]
         raw = path.read_bytes()
-        quality = grade(*measure(np.asarray(Image.open(path).convert("RGB"))))
+        # mirror the journey: rectify when the detector finds the card,
+        # grade the raw frame (ring proxy and all) when it doesn't
+        image = np.asarray(Image.open(path).convert("RGB"))
+        quad = _detect_document_quad(image)
+        card = _warp(image, quad) if quad is not None else None
+        quality = score_doc_quality(card if card is not None else image, rectified=card is not None)
         should_pass = entry.get("should_pass_quality", True)
         passed = quality["quality_score"] >= args.quality_min
         quality_ok = passed == should_pass

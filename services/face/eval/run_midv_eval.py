@@ -31,7 +31,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO_ROOT / "services" / "face"))
 
-from app.doc_quality import grade, measure  # noqa: E402
+from app.doc_quality import score_doc_quality  # noqa: E402
 from app.main import _detect_document_quad, _warp  # noqa: E402
 
 DEFAULT_DIR = REPO_ROOT / "e2e" / "fixtures" / "midv" / "data" / "photo"
@@ -66,7 +66,7 @@ def main() -> int:
         card = _warp(image, quad) if quad is not None else None
         if card is not None:
             rectified += 1
-        out = grade(*measure(card if card is not None else image))
+        out = score_doc_quality(card if card is not None else image, rectified=card is not None)
         scores.append(out["quality_score"])
         if out["quality_score"] < args.quality_min:
             reasons[out["reason"]] += 1

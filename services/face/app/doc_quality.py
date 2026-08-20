@@ -44,14 +44,28 @@ def grade(blur_variance: float, glare_ratio: float, edge_bleed: float) -> dict:
     }
 
 
-def score_doc_quality(image_rgb) -> dict:
-    return grade(*measure(image_rgb))
+def score_doc_quality(image_rgb, rectified: bool = False) -> dict:
+    """rectified=True means the input is already a perspective-cropped card:
+    framing is proven by construction, so the border-ring crop proxy (which
+    false-fails on content near the card edge) is skipped."""
+    blur_variance, glare_ratio, edge_bleed = measure(image_rgb)
+    return grade(blur_variance, glare_ratio, 0.0 if rectified else edge_bleed)
 
 
 def measure(image_rgb) -> tuple[float, float, float]:
-    """(Laplacian variance, saturated-pixel ratio, border-ring std)."""
+    """(Laplacian variance, saturated-pixel ratio, border-ring std).
+
+    Downscales anything larger than 1000px first: Laplacian variance shrinks
+    as the same optical sharpness spreads over more pixels, so a sharp 4000px
+    phone capture scores 'blurry' against thresholds tuned on card-sized
+    renders. Downscale-only — the fixture set stays byte-for-byte comparable."""
     import cv2
     import numpy as np
+
+    h, w = image_rgb.shape[:2]
+    if max(h, w) > 1000:
+        s = 1000 / max(h, w)
+        image_rgb = cv2.resize(image_rgb, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
 
     gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
     blur_variance = float(cv2.Laplacian(gray, cv2.CV_64F).var())
