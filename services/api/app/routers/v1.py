@@ -4,7 +4,7 @@ import base64
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
 from app import state
@@ -12,7 +12,8 @@ from app.auth import scoped
 from app.config import settings
 from app.db import store
 from app.ids import new_id, new_session_token
-from app.storage import objects
+from app.pipeline import expire_if_due, is_jpeg, run_extraction, thin
+from app.storage import DOC_BACK, DOC_FRONT, objects
 from app.webhooks import emit
 
 router = APIRouter(prefix="/v1")
@@ -140,6 +141,58 @@ def _own_session(session_id: str, key: dict) -> dict:
     if doc.get("live", True) != key["live"]:
         raise HTTPException(403, {"error": {"code": "forbidden_environment", "message": "This session belongs to the other environment (test vs live)."}})
     return doc
+
+
+# API-only integrators own the capture UI, so they hand us bytes instead of the
+# applicant. Uploads are accepted before consent (their consent, their record)
+# and on a retake after a failed extraction, which lands back in doc_captured.
+DOCUMENT_UPLOAD_STATES = {state.CREATED, state.DOC_CAPTURED}
+SIDE_PATHS = {"front": DOC_FRONT, "back": DOC_BACK}  # same object layout as the journey's signed PUTs
+
+
+@router.post("/sessions/{session_id}/documents")
+async def upload_documents(
+    session_id: str,
+    front: UploadFile = File(...),
+    back: UploadFile | None = File(default=None),
+    doc_type: str = Form(default=""),
+    key=Depends(scoped("sessions")),
+):
+    """Direct document upload for integrations that never show our hosted
+    journey (G4.1). Same bucket layout, same validation, and the same pipeline
+    the browser path runs — only the door differs."""
+    doc = expire_if_due(_own_session(session_id, key))
+    if doc["status"] not in DOCUMENT_UPLOAD_STATES:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot upload documents from {doc['status']}."}})
+
+    sides = {"front": await front.read()}
+    if back is not None and back.filename:
+        sides["back"] = await back.read()
+    # Validate both sides before writing either: a rejected back must not leave
+    # a half-uploaded document behind.
+    for side, data in sides.items():
+        if len(data) > settings().upload_max_bytes:
+            raise HTTPException(413, {"error": {"code": "invalid_request", "message": f"Document {side} exceeds {settings().upload_max_bytes // (1024 * 1024)} MB."}})
+        if not is_jpeg(data):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"Document {side} must be a JPEG."}})
+    for side, data in sides.items():
+        objects().write(settings().uploads_bucket, f"{session_id}/{SIDE_PATHS[side]}", data)
+
+    if doc_type:
+        doc = store().update_session(session_id, lambda d: {**d, "doc_type": doc_type})
+    store().append_event(session_id, {"type": "documents_uploaded", "via": "api", "sides": sorted(sides)})
+    if doc["status"] == state.CREATED:
+        doc = state.transition(store(), session_id, state.DOC_CAPTURED, expect=state.CREATED)
+        emit(doc["customer_id"], "verification.started", thin(doc), live=doc.get("live", True))
+
+    out = run_extraction(doc)
+    body = {"id": session_id, "status": out["status"]}
+    if "fields" in out:
+        body["document"] = {"fields": out["fields"]}
+    # Retake guidance, same codes the journey shows: reason plus how many tries
+    # are left before the session goes to a human.
+    body.update({k: out[k] for k in ("reason", "quality_reason", "attempts_left") if k in out})
+    return body
 
 
 @router.get("/sessions/{session_id}")
