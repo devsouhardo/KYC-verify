@@ -8,13 +8,14 @@ genuine and tampered) — only the recompression class does. copy_move and
 splicing are checked against the REAL e2e/fixtures/tamper clone_stamp/
 splice (flat renders) and photo_clone_stamp/photo_splice (phone-capture
 simulated) classes: the fixtures the paste detector localizes (IoU >= 0.3
-against manifest ground truth) are pinned by name below, and the genuine
-set guards against false positives — a hard guarantee on the flat tier and
-clean photo controls, a named-list ratchet on the photo controls the
-detector currently misreads (PHOTO_GENUINE_KNOWN_FLAGGED). The unpinned
-tampered fixtures are known misses — flat-on-flat pastes, a clone whose
-destination overwrote its own source, and pastes indistinguishable from
-the card's own design elements (see tamper.py's module comment)."""
+against manifest ground truth) are pinned by name below, and the false-
+positive guard is a HARD guarantee over the entire genuine set, no
+exclusions — the detector's earlier tuning flagged 14/60 genuine photo-tier
+fixtures (capture blur read as paste seams) and traded recall for closing
+that gap to zero (see tamper.py's module comment). The unpinned tampered
+fixtures are known misses — flat-on-flat pastes, a clone whose destination
+overwrote its own source, pastes indistinguishable from the card's own
+design elements, and the recall cost of the false-positive fix."""
 
 import io
 import json
@@ -146,64 +147,29 @@ def test_score_tamper_returns_all_registered_signals_in_range():
 # Real manifest fixtures the paste detector localizes at IoU >= 0.3. The
 # other tampered fixtures in these classes are documented misses (see the
 # module docstring above) — extending this list is progress, shrinking it
-# is a regression.
+# is a regression, except for the recall traded away by the false-positive
+# fix (see tamper.py's module comment).
 CLONE_DETECTED = (
-    "clone_stamp/tampered_clone_stamp_01.jpg",
     "clone_stamp/tampered_clone_stamp_03.jpg",
-    "clone_stamp/tampered_clone_stamp_04.jpg",
     "clone_stamp/tampered_clone_stamp_06.jpg",
     "clone_stamp/tampered_clone_stamp_07.jpg",
 )
 # subset whose surviving source region template-matches back — these must
 # also carry the copy_move kind and clear the scalar flag threshold
 CLONE_COPY_MOVE_KIND = (
-    "clone_stamp/tampered_clone_stamp_01.jpg",
-    "clone_stamp/tampered_clone_stamp_03.jpg",
     "clone_stamp/tampered_clone_stamp_06.jpg",
 )
-SPLICE_DETECTED = (
-    "splice/tampered_splice_01.jpg",
-    "splice/tampered_splice_02.jpg",
-    "splice/tampered_splice_07.jpg",
-    "splice/tampered_splice_08.jpg",
-)
+SPLICE_DETECTED = ()
 # photographed tier (capture-simulated, paste applied to the "photo"):
 PHOTO_CLONE_DETECTED = (
-    "photo_clone_stamp/tampered_photo_clone_stamp_04.jpg",
+    "photo_clone_stamp/tampered_photo_clone_stamp_01.jpg",
     "photo_clone_stamp/tampered_photo_clone_stamp_05.jpg",
     "photo_clone_stamp/tampered_photo_clone_stamp_06.jpg",
-    "photo_clone_stamp/tampered_photo_clone_stamp_08.jpg",
 )
 PHOTO_SPLICE_DETECTED = (
-    "photo_splice/tampered_photo_splice_00.jpg",
-    "photo_splice/tampered_photo_splice_01.jpg",
-    "photo_splice/tampered_photo_splice_05.jpg",
-    "photo_splice/tampered_photo_splice_07.jpg",
+    "photo_splice/tampered_photo_splice_04.jpg",
     "photo_splice/tampered_photo_splice_08.jpg",
     "photo_splice/tampered_photo_splice_09.jpg",
-)
-# Photographed GENUINE controls the detector currently misreads: capture
-# blur turns the cards' high-contrast printed edges into 2-3px ramps whose
-# centers still pass the hard-step ratio test, so banner/box outlines
-# assemble into paste-like rects. Separating those from true seams needs a
-# multi-scale sharpness model — until then this list is a RATCHET: a photo
-# genuine flagging >= 0.5 must be one of these (nothing new may join), and
-# shrinking the list is progress.
-PHOTO_GENUINE_KNOWN_FLAGGED = (
-    "photo_splice/genuine_photo_splice_00.jpg",
-    "photo_splice/genuine_photo_splice_01.jpg",
-    "photo_splice/genuine_photo_splice_02.jpg",
-    "photo_splice/genuine_photo_splice_04.jpg",
-    "photo_splice/genuine_photo_splice_05.jpg",
-    "photo_splice/genuine_photo_splice_06.jpg",
-    "photo_splice/genuine_photo_splice_07.jpg",
-    "photo_splice/genuine_photo_splice_09.jpg",
-    "photo_clone_stamp/genuine_photo_clone_stamp_00.jpg",
-    "photo_clone_stamp/genuine_photo_clone_stamp_02.jpg",
-    "photo_clone_stamp/genuine_photo_clone_stamp_03.jpg",
-    "photo_clone_stamp/genuine_photo_clone_stamp_06.jpg",
-    "photo_clone_stamp/genuine_photo_clone_stamp_08.jpg",
-    "photo_clone_stamp/genuine_photo_clone_stamp_09.jpg",
 )
 
 
@@ -236,31 +202,15 @@ def test_copy_move_kind_and_signal_on_real_clone_fixture(name):
 
 @pytest.mark.parametrize("signal", ["copy_move", "splicing"])
 def test_paste_false_positive_guard_over_genuine_set(signal):
-    """Hard guarantee on every genuine fixture except the documented
-    photo-tier misreads (see PHOTO_GENUINE_KNOWN_FLAGGED)."""
+    """Hard guarantee over the WHOLE genuine set, no exclusions — this is
+    the acceptance bar (G2.3): an honest applicant's capture must never
+    read as tampered."""
     manifest = json.loads((TAMPER_DIR / "manifest.json").read_text())
     for entry in manifest:
-        if entry["tampered"] or entry["file"] in PHOTO_GENUINE_KNOWN_FLAGGED:
+        if entry["tampered"]:
             continue
         score = score_tamper((TAMPER_DIR / entry["file"]).read_bytes())[signal]
         assert score < FLAG_THRESHOLD, f"{entry['file']} scored {score}"
-
-
-def test_photo_genuine_flagged_set_never_grows():
-    """Ratchet: only the documented photo-tier genuine fixtures may flag —
-    a NEW genuine photo crossing the threshold is a regression, and every
-    listed one that stops flagging should be removed from the list."""
-    manifest = json.loads((TAMPER_DIR / "manifest.json").read_text())
-    flagged = set()
-    for entry in manifest:
-        if entry["tampered"] or not entry["tamper_class"].startswith("photo_"):
-            continue
-        scores = score_tamper((TAMPER_DIR / entry["file"]).read_bytes())
-        if scores["copy_move"] >= FLAG_THRESHOLD or scores["splicing"] >= FLAG_THRESHOLD:
-            flagged.add(entry["file"])
-    assert flagged <= set(PHOTO_GENUINE_KNOWN_FLAGGED), (
-        f"new photo-tier genuine false positives: "
-        f"{sorted(flagged - set(PHOTO_GENUINE_KNOWN_FLAGGED))}")
 
 
 def test_manifest_still_has_a_recompression_class_with_ten_pairs():
