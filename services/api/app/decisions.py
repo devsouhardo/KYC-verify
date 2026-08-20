@@ -19,6 +19,7 @@ DEFAULT_THRESHOLDS = {
     "ocr_conf_min": 0.85,
     "old_doc_years": 7,        # portrait older than this counts as old
     "old_doc_match_delta": 0.08,  # approve-threshold relaxation for old docs
+    "tamper_max": 0.8,         # PDF: fused tamper_probability at/above this is a clear forgery, hard reject
 }
 # Below the decline floor a match is a clear mismatch, not a borderline case.
 MATCH_DECLINE_FLOOR = 0.20
@@ -58,7 +59,7 @@ def portrait_age_years(fields: dict) -> float | None:
     return None
 
 
-def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -> tuple[str, list[str]]:
+def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int, tamper: dict | None = None) -> tuple[str, list[str]]:
     t = {**DEFAULT_THRESHOLDS, **thresholds}
     reasons: list[str] = []
 
@@ -70,6 +71,11 @@ def decide(extraction: dict, face: dict, thresholds: dict, edited_fields: int) -
     # Zero usable selfie frames = absence of evidence, not a mismatch.
     no_selfie_evidence = face.get("eligible_frames") == 0
 
+    # Document-integrity check first: whether the face matches a forged
+    # document is moot. Applicants never see "tamper_probability" — the
+    # journey's declined copy is generic by status, not by reason (G2.4).
+    if (tamper or {}).get("probability", 0.0) >= t["tamper_max"]:
+        return "declined", ["document_integrity"]
     if extraction["checks"].get("doc_expiry") == "fail":
         return "declined", ["document_expired"]
     if face["liveness"] < LIVENESS_DECLINE_FLOOR:

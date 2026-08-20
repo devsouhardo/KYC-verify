@@ -277,7 +277,7 @@ _SIMPLE = {
     "outbox": ("outbox", _outbox_row, _outbox_doc),
 }
 
-_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "decision", "evidence_paths")
+_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "decision", "evidence_paths")
 
 
 def _session_row(doc: dict) -> tuple[dict, dict]:

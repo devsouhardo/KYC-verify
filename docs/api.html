@@ -138,6 +138,7 @@
     "extraction_path": "docai_ocr"     // docai_ocr | gemini | id_processor
   },
   "face": { "match_score": 0.87, "liveness_score": 0.96, "liveness_mode": "passive" },
+  "tamper": { "probability": 0.06, "regions": [] },  // fused score (G2.4); regions populate on copy-move/splicing hits
   "checks": { "mrz_checksum": "pass", "cross_zone": "pass", "doc_expiry": "pass", "age_over_18": "pass" },
   "evidence": {                        // short-lived signed URLs + stable file ids
     "doc_front": { "url": "https://storage.googleapis.com/…sig…", "file_id": "fl_9a…" },
@@ -171,7 +172,8 @@
   "thresholds": {
     "match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85,
     "quality_min": 0.55,   // pre-OCR capture-readability floor; below it the applicant is sent back for a retake instead of spending an OCR call
-    "classify_min": 0.60   // doc-type classification confidence floor; at/above it a multi-doc level auto-corrects doc_type instead of round-tripping the picker, below it extraction still runs but the session is routed to manual review
+    "classify_min": 0.60,  // doc-type classification confidence floor; at/above it a multi-doc level auto-corrects doc_type instead of round-tripping the picker, below it extraction still runs but the session is routed to manual review
+    "tamper_max": 0.8      // fused tamper_probability at/above this hard-declines with reasons: ["document_integrity"] (G2.4)
   },
   "auto_approve": true                      // false = everything lands in review
 }
@@ -210,6 +212,7 @@
       <tr><td>review</td><td>Lands in review; resolve it from the sandbox dashboard to receive <code>review.opened</code> then <code>review.resolved</code></td></tr>
       <tr><td>expire</td><td>Session expires after 60 s regardless of <code>expires_in</code>; webhook <code>verification.expired</code></td></tr>
       <tr><td>wrongdoc</td><td>Extraction fails as <code>wrong_document</code>; journey shows the recapture path</td></tr>
+      <tr><td>tamper</td><td>Auto-declined, <code>reasons: ["document_integrity"]</code> — exercises the G2.4 hard-reject gate without a real forged document</td></tr>
       <tr><td>blurdoc / glaredoc / cropdoc</td><td>Capture rejected by the pre-OCR quality gate: <code>quality_rejected</code> with <code>quality_reason</code> <code>blur</code> / <code>glare</code> / <code>crop</code>; journey shows the retake prompt for that problem</td></tr>
       <tr><td>slow</td><td>Decision delayed (~5 s sandbox): exercises your pending-state UI</td></tr>
     </table>
