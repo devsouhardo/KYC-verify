@@ -69,11 +69,14 @@ class ApiGuards(BaseHTTPMiddleware):
         if not request.url.path.startswith("/v1"):
             return await call_next(request)
 
-        # Body cap: uploads never pass through here (they PUT straight to GCS),
-        # so anything over 1 MB is malformed or abusive.
+        # Body cap: browser uploads never pass through here (they PUT straight
+        # to GCS), so 1 MB is generous for JSON. The one exception is the
+        # API-only document upload (G4.1), which carries two image sides —
+        # each capped at upload_max_bytes by the endpoint itself.
+        limit = 2 * settings().upload_max_bytes if request.url.path.endswith("/documents") else BODY_LIMIT
         length = request.headers.get("content-length")
-        if length and int(length) > BODY_LIMIT:
-            return _err(413, "invalid_request", "Request body exceeds 1 MB.")
+        if length and int(length) > limit:
+            return _err(413, "invalid_request", f"Request body exceeds {limit // (1024 * 1024)} MB.")
 
         auth = request.headers.get("authorization", "")
         rate_key = auth[7:23] if auth.startswith("Bearer ") else (request.client.host if request.client else "anon")
@@ -97,7 +100,7 @@ class ApiGuards(BaseHTTPMiddleware):
     async def _idempotent(self, request: Request, idem: str, rate_key: str, call_next):
         body = await request.body()
         record_id = hashlib.sha256(f"{rate_key}:{request.url.path}:{idem}".encode()).hexdigest()
-        body_hash = hashlib.sha256(body).hexdigest()
+        body_hash = hashlib.sha256(_hashable(body, request.headers.get("content-type", ""))).hexdigest()
         prior = store().get("idempotency", record_id)
         if prior and time.time() - prior["at"] < IDEMPOTENCY_TTL_S:
             if prior["body_hash"] != body_hash:
@@ -112,6 +115,17 @@ class ApiGuards(BaseHTTPMiddleware):
                 "body_hash": body_hash, "response": raw.decode(), "status": response.status_code, "at": time.time(),
             })
         return Response(raw, status_code=response.status_code, headers=dict(response.headers), media_type=response.media_type)
+
+
+def _hashable(body: bytes, content_type: str) -> bytes:
+    """The bytes the replay check compares. Multipart clients pick a fresh
+    random boundary per attempt, so hashing it raw would make every honest
+    retry of a document upload look like a different body (409). Drop the
+    boundary and the same files hash the same."""
+    if "boundary=" not in content_type:
+        return body
+    boundary = content_type.split("boundary=", 1)[1].split(";")[0].strip().strip('"')
+    return body.replace(boundary.encode(), b"") if boundary else body
 
 
 def _err(status: int, code: str, message: str) -> JSONResponse:

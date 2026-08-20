@@ -1,4 +1,5 @@
 fastapi>=0.115
+python-multipart>=0.0.9  # multipart form parsing for POST /v1/sessions/{id}/documents
 uvicorn[standard]>=0.30
 pydantic>=2.7
 httpx>=0.27

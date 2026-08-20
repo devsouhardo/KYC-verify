@@ -17,7 +17,7 @@ from app.auth import mint_key
 from app.db import store
 from app.decisions import decide
 from app.main import app
-from app.routers import journey
+from app import pipeline
 from app.tamper import fuse
 
 client = TestClient(app)
@@ -71,14 +71,14 @@ def _approve_face(token: str) -> dict:
 
 
 def test_extract_stores_fused_tamper_probability(key, monkeypatch):
-    monkeypatch.setattr(journey, "_tamper_signals", lambda _sid: {"probability": 0.42, "signals": {"copy_move": 0.42}, "regions": []})
+    monkeypatch.setattr(pipeline, "_tamper_signals", lambda _sid: {"probability": 0.42, "signals": {"copy_move": 0.42}, "regions": []})
     sid, token = _live_session("t-store")
     client.post("/j/extract", json={"token": token})
     assert store().get("sessions", sid)["tamper"]["probability"] == 0.42
 
 
 def test_high_tamper_probability_hard_declines(key, monkeypatch):
-    monkeypatch.setattr(journey, "_tamper_signals", lambda _sid: {
+    monkeypatch.setattr(pipeline, "_tamper_signals", lambda _sid: {
         "probability": 0.95, "signals": {"splicing": 0.95},
         "regions": [{"kind": "splicing", "bbox": [1, 1, 2, 2], "score": 0.95}],
     })
@@ -101,7 +101,7 @@ def test_tamper_max_is_level_config_driven_not_hardcoded(key, monkeypatch):
     since G3.5 the risk aggregator still flags a 0.85 tamper score and the
     decision table routes it to a human. Raising the reject bar must not mean
     silently approving a document that looks forged."""
-    monkeypatch.setattr(journey, "_tamper_signals", lambda _sid: {"probability": 0.85, "signals": {}, "regions": []})
+    monkeypatch.setattr(pipeline, "_tamper_signals", lambda _sid: {"probability": 0.85, "signals": {}, "regions": []})
     # Pin classification confident so the unrelated classify_min gate can't
     # also force review -- isolates the assertion to tamper_max alone.
     monkeypatch.setattr(classify_mod, "classify", lambda _img: {"confidence": 0.99, "doc_type": "bd_nid_smart"})
