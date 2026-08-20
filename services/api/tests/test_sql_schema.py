@@ -62,6 +62,17 @@ def test_create_session_fields_have_columns():
         assert re.search(rf"^\s+{column}\s", body, re.MULTILINE), f"{field} -> {column} missing"
 
 
+def test_journey_attached_fields_have_columns():
+    """The fields journey.py attaches mid-flow round-trip through
+    _SESSION_OPTIONAL; one without a column is silently dropped on Postgres
+    while passing every in-memory test."""
+    from app.db import _SESSION_OPTIONAL
+
+    body = _table_body("sessions")
+    for column in _SESSION_OPTIONAL:
+        assert re.search(rf"^\s+{column}\s", body, re.MULTILINE), f"sessions.{column} missing"
+
+
 def test_extracted_field_values_are_envelope_ready():
     body = _table_body("extracted_fields")
     assert "value" in body and "BYTEA" in body and "key_version" in body

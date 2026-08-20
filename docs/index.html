@@ -848,7 +848,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>GET·POST /v1/levels</td><td>API key</td><td>List and configure verification levels</td></tr>
       <tr><td>POST /v1/webhooks/test</td><td>API key</td><td>Fire a signed test event at the configured URL</td></tr>
       <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, resume state</td></tr>
-      <tr><td>POST /j/consent</td><td>session token</td><td>Record consent (timestamp + text version) before any capture</td></tr>
+      <tr><td>POST /j/consent</td><td>session token</td><td>Record consent (timestamp + text version) before any capture; carries the optional <code>signals</code> device-hint payload</td></tr>
       <tr><td>POST /j/upload-url</td><td>session token</td><td>Mint signed PUT URL for doc or selfie object</td></tr>
       <tr><td>POST /j/extract</td><td>session token</td><td>Run rectify + OCR ladder on the uploaded doc, returns fields</td></tr>
       <tr><td>POST /j/portrait</td><td>session token</td><td>Prefetch: portrait crop + embed A, cached on the session</td></tr>

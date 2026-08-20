@@ -18,10 +18,19 @@ jobs:
           cache: pip
           cache-dependency-path: services/api/requirements.txt
       - run: pip install -q -r services/api/requirements.txt
+      # The face tests `pytest.importorskip("cv2")`. Without these three the whole
+      # vision surface — tamper, doc-quality, rectify — skipped silently: CI ran 15
+      # tests and reported green, so no face PR through #135 was ever actually
+      # tested. Versions come from the face requirements so they can't drift;
+      # insightface/onnxruntime stay out (they live in the face image, no test
+      # imports them).
+      - run: pip install -q -r <(grep -E '^(numpy|opencv-python-headless|Pillow)' services/face/requirements.txt)
       - name: API tests
         run: cd services/api && VERITAS_LOCAL=1 python -m pytest tests/ -q
       - name: Face tests
-        run: cd services/face && python -m pytest tests/ -q
+        # The import is the guard: a missing vision dep must fail the job, never
+        # quietly shrink the suite back to its non-vision subset.
+        run: cd services/face && python -c "import cv2, numpy, PIL" && python -m pytest tests/ -q
       - uses: actions/setup-node@v4
         with:
           node-version: 22

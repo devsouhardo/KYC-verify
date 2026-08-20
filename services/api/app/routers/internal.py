@@ -75,7 +75,7 @@ def retention_sweep(authorization: str = Header(default="")):
         if time.time() - doc["expires_at_epoch"] > retention_s:
             sid = doc["id"]
             objects().delete_prefix(settings().evidence_bucket, f"{sid}/")
-            store().update_session(sid, lambda d: {**d, "extraction": {}, "face": {}, "erased": True})
+            store().update_session(sid, lambda d: {**d, "extraction": {}, "face": {}, "signals": {}, "erased": True})
             store().append_event(sid, {"type": "erasure", "actor": "retention_sweep"})
             swept += 1
     return {"swept": swept}

@@ -66,10 +66,29 @@
       <tr><td>OCR raw JSON</td><td>PII</td><td><code>veritas-evidence</code></td><td>Extraction audit + parity measurement</td><td>Follows evidence retention</td></tr>
       <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Cloud SQL</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
       <tr><td>Consent record (timestamp, text version, IP)</td><td>Compliance</td><td>Session events, append-only</td><td>Proof of lawful basis</td><td>Account lifetime</td></tr>
+      <tr><td>Device signals</td><td>Device / derived</td><td>Session row, Cloud SQL <code>signals</code></td><td>Fraud-risk input (automation and spoofed-device detection)</td><td>Wiped by erasure and by the retention sweep, with evidence</td></tr>
       <tr><td>Usage counters</td><td>Non-PII</td><td>Cloud SQL <code>usage</code> counters</td><td>Billing, COGS</td><td>Indefinite</td></tr>
     </table>
     </div>
     <p class="callout">Minimization stance: webhooks carry no PII (see <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>), evidence is served by short-TTL signed URL instead of being copied to customers, embeddings die with the session, and nothing about an applicant is ever used across sessions or customers.</p>
+  </section>
+
+  <section>
+    <h2>Device signals — the exact list</h2>
+    <p class="sub">Sent by the journey once, in the <code>POST /j/consent</code> body, under the consent that same call records. Declining collects nothing. The API stores these eleven fields and drops every other key in the payload, so this table is the whole set — not a summary of it.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Field</th><th>Source</th><th>Why it is kept</th></tr>
+      <tr><td>user_agent</td><td><code>navigator.userAgent</code></td><td>Browser/OS family the session claims to be; the baseline every other hint is checked against</td></tr>
+      <tr><td>platform</td><td><code>navigator.platform</code></td><td>Same, and it is the first thing an emulated device contradicts</td></tr>
+      <tr><td>language</td><td><code>navigator.language</code></td><td>Locale plausibility against the document's country</td></tr>
+      <tr><td>timezone, timezone_offset</td><td><code>Intl.DateTimeFormat</code>, <code>Date</code></td><td>Same, against the IP's geography</td></tr>
+      <tr><td>screen_w, screen_h, pixel_ratio</td><td><code>window.screen</code>, <code>devicePixelRatio</code></td><td>Whether the screen matches the device the UA names</td></tr>
+      <tr><td>webdriver</td><td><code>navigator.webdriver</code></td><td>The browser saying it is being driven by automation</td></tr>
+      <tr><td>touch_points, cores</td><td><code>navigator.maxTouchPoints</code>, <code>hardwareConcurrency</code></td><td>The two properties headless and emulated browsers most often get wrong for the device they claim to be</td></tr>
+    </table>
+    </div>
+    <p class="callout">Explicitly <b>not</b> collected: no canvas, WebGL, font, or audio fingerprinting; no third-party or analytics script anywhere in the journey; no cookie, storage, or advertising identifier; no cross-site or cross-session identifier of any kind. Every value above is something the browser already discloses to any server it talks to, and none of it is a stable identifier for the person. It is used to score this one verification, is never sold or shared, and is wiped with the rest of the session's data.</p>
   </section>
 
   <section>
@@ -88,7 +107,7 @@
 
   <section>
     <h2>Consent and lawful basis</h2>
-    <p class="sub">Consent is captured on the journey's first screen (S1 in the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>) before any camera access or upload: explicit checkbox naming ID and face processing, versioned consent text, record written to the session's append-only event log with timestamp and text version. Declining fires <code>verification.abandoned</code> so the customer knows consent was refused, and nothing was collected. <b>Separate consent gate:</b> using verified ID-selfie pairs for model fine-tuning (the accuracy plan in the spec) requires its own DPA clause with per-customer opt-in; the training pipeline reads only from customers whose contract includes it. No opt-in, no training data, no exceptions.</p>
+    <p class="sub">Consent is captured on the journey's first screen (S1 in the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>) before any camera access or upload: explicit checkbox naming ID and face processing, versioned consent text, record written to the session's append-only event log with timestamp and text version. The device signals listed above ride in that same request and only in it, so nothing about the applicant's device is recorded before they agree. Declining fires <code>verification.abandoned</code> so the customer knows consent was refused, and nothing was collected. <b>Separate consent gate:</b> using verified ID-selfie pairs for model fine-tuning (the accuracy plan in the spec) requires its own DPA clause with per-customer opt-in; the training pipeline reads only from customers whose contract includes it. No opt-in, no training data, no exceptions.</p>
   </section>
 
   <section>

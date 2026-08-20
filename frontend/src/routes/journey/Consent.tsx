@@ -5,6 +5,7 @@ import { Card } from "../../components/Card";
 import { Icon, type IconName } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { api } from "../../lib/api";
+import { collectSignals } from "../../lib/signals";
 import s from "./Consent.module.css";
 
 export function Consent() {
@@ -23,11 +24,13 @@ export function Consent() {
 
   // Consent is the auditable artifact that opens the session — it must land
   // before anything is captured, so a failure here stops the flow visibly.
+  // The device hints ride along with it and only with it: they are collected
+  // on the agree path, under the consent this same call records.
   async function agree() {
     setBusy(true);
     setError(false);
     try {
-      await api.consent();
+      await api.consent(collectSignals());
       navigate("/permission");
     } catch {
       setError(true);
