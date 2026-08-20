@@ -93,10 +93,12 @@ Veritas-Signature: t=1755266621,v1=6f3a9c…
     "reference": "user-8812",
     "status": "approved",
     "outcome": "approved",
-    "decided_by": "auto"
+    "decided_by": "auto",
+    "risk_score": 0.31,                  // aggregate risk (G3.5), so you can triage from the webhook alone
+    "risk_flags": ["datacenter_network"] // which rules fired; never applicant data
   }
 }</code></pre>
-    <p class="callout">Payloads are deliberately thin: identifiers and outcome only, no PII, no scores, no evidence URLs. On receipt, fetch <code>GET /v1/sessions/{id}/result</code> for the full record. This keeps your webhook endpoint out of PII scope and makes a leaked payload worthless.</p>
+    <p class="callout">Payloads are deliberately thin: identifiers, outcome, and the aggregate risk score with the rule names behind it. No PII, no biometric or extraction scores, no evidence URLs. A score and a list of rule names say nothing about who the applicant is, so this keeps your webhook endpoint out of PII scope and a leaked payload stays worthless — while still letting you route a high-risk approval to your own review queue without a second API call. On receipt, fetch <code>GET /v1/sessions/{id}/result</code> for the full record.</p>
     <p class="sub"><strong>Environments.</strong> Endpoints are configured per environment: <code>PATCH /v1/webhook</code> with a <code>vk_test_</code> key sets the sandbox endpoint, with a <code>vk_live_</code> key the production one — each with its own secret, so integration traffic can never reach a production handler. Every payload also carries <code>live</code> for defense in depth.</p>
   </section>
 

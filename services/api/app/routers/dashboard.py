@@ -209,6 +209,9 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
                 evidence[name] = objects().signed_get_url(bucket, path)
     return {
         **{k: doc.get(k) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "created_at", "erased")},
+        # Reviewers get the whole risk record, feature counts included — unlike
+        # the customer API, a human resolving a review needs to see the working.
+        "risk": doc.get("risk_features") or {},
         "evidence": evidence,
         "events": _session_events(session_id),
         "diagnosis": _diagnosis(doc),

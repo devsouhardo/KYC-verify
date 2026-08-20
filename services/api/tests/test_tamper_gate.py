@@ -95,7 +95,12 @@ def test_high_tamper_probability_hard_declines(key, monkeypatch):
 
 def test_tamper_max_is_level_config_driven_not_hardcoded(key, monkeypatch):
     """Same fused score, stricter vs. lenient level threshold -> opposite
-    outcomes: proves tamper_max is read from level config, not hardcoded."""
+    outcomes: proves tamper_max is read from level config, not hardcoded.
+
+    A level that raises tamper_max stops the *hard reject*, not the suspicion:
+    since G3.5 the risk aggregator still flags a 0.85 tamper score and the
+    decision table routes it to a human. Raising the reject bar must not mean
+    silently approving a document that looks forged."""
     monkeypatch.setattr(journey, "_tamper_signals", lambda _sid: {"probability": 0.85, "signals": {}, "regions": []})
     # Pin classification confident so the unrelated classify_min gate can't
     # also force review -- isolates the assertion to tamper_max alone.
@@ -103,10 +108,11 @@ def test_tamper_max_is_level_config_driven_not_hardcoded(key, monkeypatch):
     level = store().get("levels", "lv_t")
     store().put("levels", "lv_t", {**level, "thresholds": {"tamper_max": 0.99}})
     try:
-        _, token = _live_session("t-lenient")
+        sid, token = _live_session("t-lenient")
         client.post("/j/extract", json={"token": token})
         client.post("/j/confirm", json={"token": token})
-        assert _approve_face(token)["status"] == "approved"
+        assert _approve_face(token)["status"] == "review"
+        assert store().get("sessions", sid)["decision"]["reasons"] == ["elevated_risk"]
     finally:
         store().put("levels", "lv_t", level)
 
