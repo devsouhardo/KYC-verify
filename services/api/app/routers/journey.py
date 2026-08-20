@@ -6,7 +6,7 @@ import time
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import state
 from app.auth import require_session_token
@@ -58,12 +58,44 @@ def bootstrap(token: str):
     }
 
 
+class Signals(BaseModel):
+    """Device hints the browser reports at the consent step (G3.1) — raw input
+    for risk scoring, nothing more. Explicit bounded fields only: pydantic drops
+    unknown keys, so an applicant's browser can never write arbitrary data into
+    the session, and docs/privacy.html can name every value we keep. None of it
+    is a fingerprint (no canvas/WebGL/font/audio probing) and none of it leaves
+    this session — see the data inventory in the data-protection doc."""
+
+    user_agent: str = Field(default="", max_length=512)
+    platform: str = Field(default="", max_length=64)
+    language: str = Field(default="", max_length=32)
+    timezone: str = Field(default="", max_length=64)
+    timezone_offset: int = Field(default=0, ge=-1440, le=1440)  # minutes from UTC
+    screen_w: int = Field(default=0, ge=0, le=100_000)
+    screen_h: int = Field(default=0, ge=0, le=100_000)
+    pixel_ratio: float = Field(default=0.0, ge=0, le=100)
+    # The headless tells: automation flag plus the two properties emulated
+    # browsers most often get wrong for the device their UA claims to be.
+    webdriver: bool = False
+    touch_points: int = Field(default=0, ge=0, le=1000)
+    cores: int = Field(default=0, ge=0, le=1024)
+
+
+class ConsentBody(TokenBody):
+    signals: Signals | None = None
+
+
 @router.post("/consent")
-def consent(body: TokenBody, request: Request):
+def consent(body: ConsentBody, request: Request):
     doc = _session(body.token)
     ip = request.client.host if request.client else ""
     store().append_event(doc["id"], {"type": "consent", "text_version": "v1", "ip": ip})
     doc = state.transition(store(), doc["id"], state.DOC_CAPTURED, expect=state.CREATED)
+    if body.signals is not None:
+        # After the transition, never before: signals are collected under the
+        # consent this call records, and a replayed consent (which fails the CAS
+        # above) must not overwrite what the first device reported.
+        store().update_session(doc["id"], lambda d: {**d, "signals": body.signals.model_dump()})
     emit(doc["customer_id"], "verification.started", _thin(doc), live=doc.get("live", True))
     return {"status": doc["status"]}
 

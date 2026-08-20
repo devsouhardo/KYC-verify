@@ -98,9 +98,13 @@ def test_session_roundtrip_with_extraction(sql_store):
 def test_update_session_and_events(sql_store):
     s = sql_store
     s.put("sessions", "vs_2", _session("vs_2"))
-    updated = s.update_session("vs_2", lambda d: {**d, "status": "doc_captured", "doc_type": "passport"})
+    # doc_type and signals are the two things /j/consent + /j/upload-url attach
+    # mid-flow; both must survive the JSONB round-trip, not just the in-memory one.
+    signals = {"user_agent": "Chrome/124.0", "platform": "Linux armv8l", "webdriver": False, "cores": 8}
+    updated = s.update_session("vs_2", lambda d: {**d, "status": "doc_captured", "doc_type": "passport", "signals": signals})
     assert updated["status"] == "doc_captured"
     assert s.get("sessions", "vs_2")["doc_type"] == "passport"
+    assert s.get("sessions", "vs_2")["signals"] == signals
 
     s.append_event("vs_2", {"type": "status", "to": "doc_captured"})
     s.append_event("vs_2", {"type": "consent", "text_version": "v1"})

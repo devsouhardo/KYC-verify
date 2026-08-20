@@ -91,6 +91,7 @@ CREATE TABLE sessions (
   -- attached during the journey
   doc_type       TEXT,
   corners        JSONB,                            -- {kind: flat quad points}
+  signals        JSONB,                            -- device hints from /j/consent (G3.1); see docs/privacy.html
   extraction     JSONB,                            -- {path, checks} — fields live in extracted_fields
   id_number_key  TEXT,                             -- normalized doc-number key for duplicate detection
   face_challenge JSONB,                            -- {prompt, issued_at}

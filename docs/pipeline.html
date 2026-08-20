@@ -141,7 +141,7 @@
       <tr><th>#</th><th>Caller → Callee</th><th>Call</th><th>When</th><th>~Size</th></tr>
       <tr><td>1</td><td>Customer backend → API</td><td><code>POST /v1/sessions</code></td><td>Before the applicant exists to us</td><td>&lt; 1 KB</td></tr>
       <tr><td>2</td><td>Browser → API</td><td><code>GET /j/session</code></td><td>Link opened (S1): resolve token, level config, resume point</td><td>&lt; 2 KB</td></tr>
-      <tr><td>3</td><td>Browser → API</td><td><code>POST /j/consent</code></td><td>Consent checkbox confirmed; writes the consent event</td><td>&lt; 1 KB</td></tr>
+      <tr><td>3</td><td>Browser → API</td><td><code>POST /j/consent</code></td><td>Consent checkbox confirmed; writes the consent event and the session's device signals</td><td>&lt; 1 KB</td></tr>
       <tr><td>4</td><td>Browser → API</td><td><code>POST /j/upload-url</code> (doc-front)</td><td>The moment auto-capture fires on S3</td><td>&lt; 1 KB</td></tr>
       <tr><td>5</td><td>Browser → GCS</td><td><code>PUT doc-front.jpg</code> (signed)</td><td>Immediately after 4, background</td><td>~350 KB</td></tr>
       <tr><td>6-7</td><td>Browser → API → GCS</td><td>upload-url + <code>PUT doc-back.jpg</code></td><td>S4 capture, parallel with 5 still in flight</td><td>~350 KB</td></tr>

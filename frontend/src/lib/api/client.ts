@@ -8,6 +8,7 @@
 
 import { idToken, refreshIdToken, signOut } from "../auth";
 import { journey } from "../journey";
+import type { Signals } from "../signals";
 import type {
   ApiError,
   ApiKeyRow,
@@ -135,8 +136,10 @@ export const api = {
     return boot;
   },
 
-  consent(): Promise<{ status: SessionStatus }> {
-    return post<{ status: SessionStatus }>("/j/consent");
+  /** `signals` is the device-hint payload collected at the consent screen
+      (lib/signals.ts); omitting it is a supported, fully working flow. */
+  consent(signals?: Signals): Promise<{ status: SessionStatus }> {
+    return post<{ status: SessionStatus }>("/j/consent", signals ? { signals } : {});
   },
 
   abandon(): Promise<{ status: SessionStatus }> {
