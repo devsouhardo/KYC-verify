@@ -134,6 +134,38 @@ def create_session(body: CreateSession, key=Depends(scoped("sessions"))):
     return create_session_for(key["customer_id"], key["live"], body)
 
 
+BATCH_MAX = 1000
+
+
+class BatchBody(BaseModel):
+    sessions: list[CreateSession] = Field(min_length=1, max_length=BATCH_MAX)
+
+
+@router.post("/sessions/batch")
+def create_sessions_batch(body: BatchBody, key=Depends(scoped("sessions"))):
+    """Bulk invites for back-office work (G4.4): one request, up to 1000 rows,
+    one result per row in the order sent. A bad row fails alone — a typo in row
+    400 must not cost the other 999 links."""
+    # The cap is checked once for the whole batch, before anything is created:
+    # per-row checks would let a batch walk past the limit one row at a time,
+    # and a half-created batch is worse than a rejected one.
+    customer = store().get("customers", key["customer_id"]) or {}
+    cap = customer.get("monthly_cap")
+    if cap:
+        usage = store().get("usage", f"{key['customer_id']}_{time.strftime('%Y%m')}") or {}
+        if usage.get("sessions_created", 0) + len(body.sessions) > cap:
+            raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "This batch would exceed your monthly verification cap; raise it in the dashboard or send fewer."}})
+
+    data = []
+    for row in body.sessions:
+        try:
+            data.append(create_session_for(key["customer_id"], key["live"], row))
+        except HTTPException as exc:
+            data.append(exc.detail if isinstance(exc.detail, dict) else {"error": {"code": "invalid_request", "message": str(exc.detail)}})
+    created = sum(1 for r in data if "id" in r)
+    return {"data": data, "created": created, "failed": len(data) - created}
+
+
 def _own_session(session_id: str, key: dict) -> dict:
     doc = store().get("sessions", session_id)
     if not doc or doc["customer_id"] != key["customer_id"]:

@@ -113,6 +113,27 @@
     <h3>Notification settings</h3>
     <p class="sub">Dashboard admins read and patch these fields through <code>GET/PATCH /d/settings</code>: <code>notifications_enabled</code> is the tenant-wide kill switch, <code>review_alert_email</code> receives review-queue alerts, and <code>sms_notifications_enabled</code> opts the tenant into result SMS when the deployment has enabled Twilio. SendGrid email and optional Twilio requests are queued in Cloud Tasks after the session status commits; provider failures retry outside the decision request and never change its outcome.</p>
 
+    <h3><span class="verb post">POST</span>/v1/sessions/batch</h3>
+    <p class="sub">The same call for back-office bulk work: 1 to 1000 rows in one request, each row the body of <code>POST /v1/sessions</code>. Results come back in the order sent, one per row, so a typo in row 400 costs that row and nothing else.</p>
+<pre><code>POST /v1/sessions/batch
+{ "sessions": [
+    { "level": "lv_default_kyc", "reference": "user-8812" },
+    { "level": "lv_typo",        "reference": "user-8813" },
+    { "level": "lv_default_kyc", "reference": "user-8814" }
+] }
+
+200 →
+{
+  "data": [
+    { "id": "vs_9f2k…", "status": "created", "url": "https://verify.veritas.example/s/tk_…", "reference": "user-8812", … },
+    { "error": { "code": "invalid_level", "message": "Level missing or not yours." } },
+    { "id": "vs_3d1a…", "status": "created", "url": "https://verify.veritas.example/s/tk_…", "reference": "user-8814", … }
+  ],
+  "created": 2,
+  "failed": 1
+}</code></pre>
+    <p class="sub">Your monthly cap is checked once for the whole batch before anything is created: a batch that would cross it is refused entire with <code>429 usage_cap_exceeded</code> and creates nothing, rather than filling the remaining room and failing the rest. <code>Idempotency-Key</code> covers the request as a whole — a retried batch replays the original response — but it does not dedupe rows against sessions you created earlier; that is your side's job, and <code>cancel_existing</code> is the per-row tool for it.</p>
+
     <h3><span class="verb post">POST</span>/v1/sessions/{id}/documents</h3>
     <p class="sub">API-only integration: send the document sides yourself instead of handing the applicant our hosted journey. Multipart form — <code>front</code> required, <code>back</code> optional, <code>doc_type</code> optional. JPEG only, proven by magic bytes rather than the declared content type, each side up to 8 MB. The upload runs the same pipeline the browser path runs (rectify, capture-quality gate, tamper scan, classification, the extraction ladder), so a session reaches the same milestones through either door.</p>
 <pre><code>curl https://api.veritas.example/v1/sessions/vs_9f2k3j1m8q0x/documents \
