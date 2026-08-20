@@ -300,6 +300,23 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 }</code></pre>
     <p class="sub">The <code>lists</code> block is the provenance of the search itself, not of the hits: it names what was consulted and how fresh each copy was, so a clean result is falsifiable. An empty <code>lists</code> means nothing was loaded to search &mdash; that is "not checked", not "clean".</p>
     <p class="callout">Screening also runs <b>inside</b> a verification when the level's <code>steps</code> include <code>screening</code>. A hit demotes an approval to <code>review</code> with the reason <code>watchlist_hit</code> and files the full outcome on the session; it never declines on its own, and it never approves. The applicant sees the ordinary "we are taking a closer look" copy &mdash; screening vocabulary stays on the customer side, like every other reason code.</p>
+
+    <h3><span class="verb get">GET</span>/v1/compliance/rules</h3>
+    <p class="sub">The jurisdiction rules this tenant's levels are validated against. Jurisdictions are selected in the dashboard (<code>PATCH /d/settings</code>, admin only); the FATF baseline is added on top of whatever is selected, so what comes back is the set that is actually enforced rather than the set somebody remembered to tick. A tenant that selects none is not held to any of them.</p>
+<pre><code>200 &rarr;
+{
+  "selected": [ "BD" ],
+  "data": [
+    { "jurisdiction": "BD", "name": "Bangladesh",
+      "required_steps": [ "document", "face", "screening" ],
+      "required_doc_classes": [ "bd_nid_smart", "bd_nid_old", "passport" ],
+      "retention_min_days": 1825,
+      "notes": "BFIU AML/CFT guidelines: &hellip;" },
+    { "jurisdiction": "FATF", "name": "FATF baseline", &hellip; }
+  ]
+}</code></pre>
+    <p class="sub"><code>required_steps</code> must <b>all</b> appear in a level's <code>steps</code>. <code>required_doc_classes</code> is "at least one of these" &mdash; a regulator wants an acceptable government-issued document, not every one on the list. <code>retention_min_days</code> is a floor on the tenant's evidence retention setting.</p>
+    <p class="callout">Rules are enforced when a level is <b>written</b>, not when a verification runs: <code>POST /v1/levels</code> and <code>PATCH /v1/levels/{id}</code> return <code>400 jurisdiction_rule</code> with a <code>violations[]</code> array naming each broken rule. A level that cannot satisfy a regulator should never come into existence &mdash; finding out at the first live verification is the expensive way to learn it. The rows themselves are a reviewed starting baseline, not legal advice; they live in a table precisely so a compliance officer can correct one without waiting for a release.</p>
   </section>
 
   <section>
@@ -336,6 +353,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
       <tr><td>bad_state</td><td>409</td><td>Step attempted from a status that does not allow it (e.g. uploading documents to a session already past capture)</td></tr>
       <tr><td>idempotency_conflict</td><td>409</td><td>Idempotency-Key reused with a different body</td></tr>
       <tr><td>insufficient_scope</td><td>403</td><td>Valid key, but minted without the scope this endpoint needs</td></tr>
+      <tr><td>jurisdiction_rule</td><td>400</td><td>A level (or a retention setting) breaks a rule of a jurisdiction the tenant operates in; the message names the rule and the fix</td></tr>
       <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
       <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached; raise it in dashboard settings</td></tr>
       <tr><td>rate_limited</td><td>429</td><td>Over per-key limits (enforced account-wide, not per server); honor Retry-After</td></tr>

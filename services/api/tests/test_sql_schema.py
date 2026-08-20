@@ -28,6 +28,7 @@ COLLECTION_TABLES = {
     "outbox": "outbox",
     "riskLabels": "risk_labels",
     "watchlistEntries": "watchlist_entries",
+    "jurisdictionRules": "jurisdiction_rules",
 }
 
 # session doc field -> column (expires_at_epoch becomes TIMESTAMPTZ expires_at;

@@ -33,7 +33,7 @@ def sql_store():
         conn.execute(sa.text(
             "TRUNCATE tenants, api_keys, levels, sessions, extracted_fields, session_events, "
             "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox, "
-            "risk_labels, watchlist_entries CASCADE"
+            "risk_labels, watchlist_entries, jurisdiction_rules CASCADE"
         ))
     store.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
     store.put("levels", "lv_t", {"id": "lv_t", "customer_id": "cus_t", "name": "default",
@@ -412,3 +412,25 @@ def test_screening_1000_checks_against_50k_rows_stays_in_budget(sql_store):
     assert elapsed < 100, f"{CHECKS} checks took {elapsed:.1f}s"
     print(f"\n{CHECKS} checks against 50k rows: {elapsed:.2f}s total, "
           f"{elapsed / CHECKS * 1000:.1f}ms per check")
+
+
+def test_jurisdiction_rules_and_tenant_selection_round_trip(sql_store):
+    """G5.4: a TEXT[] rule row and the tenant's selection of it. Both are read
+    on every level write, so a mapping that only works in memory would let a
+    level break a regulator's rule the moment it ran on Postgres."""
+    from app.compliance.jurisdictions import SEED
+
+    s = sql_store
+    s.put("jurisdictionRules", "BD", SEED["BD"])
+    rule = s.get("jurisdictionRules", "BD")
+    assert rule["required_steps"] == ["document", "face", "screening"]
+    assert rule["required_doc_classes"] == ["bd_nid_smart", "bd_nid_old", "passport"]
+    assert rule["retention_min_days"] == 1825 and rule["notes"]
+
+    s.put("customers", "cus_t", {**s.get("customers", "cus_t"), "compliance_jurisdictions": ["BD"]})
+    assert s.get("customers", "cus_t")["compliance_jurisdictions"] == ["BD"]
+
+    # An unset selection stays absent rather than arriving as [], so a tenant
+    # that never opted in reads the same on both stores.
+    s.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
+    assert "compliance_jurisdictions" not in s.get("customers", "cus_t")

@@ -42,6 +42,7 @@ CREATE TABLE tenants (
   retention_days   INT NOT NULL DEFAULT 90 CHECK (retention_days BETWEEN 1 AND 3650),
   monthly_cap      INT CHECK (monthly_cap >= 0),  -- NULL = uncapped
   metadata         JSONB NOT NULL DEFAULT '{}',
+  compliance_jurisdictions TEXT[] NOT NULL DEFAULT '{}',  -- keys into jurisdiction_rules (G5.4)
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -273,3 +274,16 @@ CREATE INDEX watchlist_entries_by_list ON watchlist_entries (list, loaded_at DES
 -- Candidate retrieval is an array-overlap on tokens; GIN is what keeps a check
 -- against the full lists inside its latency budget (db.py search_watchlist).
 CREATE INDEX watchlist_entries_tokens ON watchlist_entries USING GIN (tokens);
+
+-- jurisdictionRules/{jurisdiction} — what a KYC level must do to satisfy a
+-- regulator (G5.4). Seeded from app/compliance/jurisdictions.py the first time
+-- the table is empty, then never overwritten: an operator has to be able to
+-- correct a rule without waiting for a release, so the row wins over the code.
+CREATE TABLE jurisdiction_rules (
+  jurisdiction         TEXT PRIMARY KEY,              -- 'FATF' baseline, then ISO-3166 alpha-2
+  name                 TEXT NOT NULL DEFAULT '',
+  required_steps       TEXT[] NOT NULL DEFAULT '{}',  -- every one must be in the level's steps
+  required_doc_classes TEXT[] NOT NULL DEFAULT '{}',  -- the level must accept at least one
+  retention_min_days   INT NOT NULL DEFAULT 0,
+  notes                TEXT NOT NULL DEFAULT ''
+);

@@ -225,6 +225,7 @@ def _customer_row(doc_id: str, doc: dict) -> dict:
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
         "metadata": doc.get("metadata", {}),
+        "compliance_jurisdictions": doc.get("compliance_jurisdictions", []),
     }
 
 
@@ -234,6 +235,8 @@ def _customer_doc(r: dict) -> dict:
         doc["monthly_cap"] = r["monthly_cap"]
     if r["metadata"]:
         doc["metadata"] = r["metadata"]
+    if r["compliance_jurisdictions"]:
+        doc["compliance_jurisdictions"] = list(r["compliance_jurisdictions"])
     return doc
 
 
@@ -396,6 +399,22 @@ def _watchlist_entry_doc(r: dict) -> dict:
     }
 
 
+_JURISDICTION_FIELDS = ("name", "required_steps", "required_doc_classes", "retention_min_days", "notes")
+
+
+def _jurisdiction_row(doc_id: str, doc: dict) -> dict:
+    return {"jurisdiction": doc_id, **{k: doc[k] for k in _JURISDICTION_FIELDS}}
+
+
+def _jurisdiction_doc(r: dict) -> dict:
+    return {
+        "jurisdiction": r["jurisdiction"], "name": r["name"],
+        "required_steps": list(r["required_steps"]),
+        "required_doc_classes": list(r["required_doc_classes"]),
+        "retention_min_days": r["retention_min_days"], "notes": r["notes"],
+    }
+
+
 # collection -> (table name, to_row(doc_id, doc), from_row(row))
 _SIMPLE = {
     "customers": ("tenants", _customer_row, _customer_doc),
@@ -413,6 +432,7 @@ _SIMPLE = {
     # Bulk-written by load_watchlist, never one row at a time — registered here
     # so a single get() reads the same on Postgres as it does in memory (G5.1).
     "watchlistEntries": ("watchlist_entries", _watchlist_entry_row, _watchlist_entry_doc),
+    "jurisdictionRules": ("jurisdiction_rules", _jurisdiction_row, _jurisdiction_doc),
 }
 
 _SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths")

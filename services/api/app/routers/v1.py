@@ -389,10 +389,29 @@ class LevelBody(BaseModel):
     auto_approve: bool = True
 
 
+def _enforce_jurisdictions(customer_id: str, level: dict) -> None:
+    """400 if the level breaks a rule of a jurisdiction the tenant operates in.
+
+    Enforced at the write rather than at decision time: a level that cannot
+    satisfy a regulator should never come into existence, and finding out at
+    the first live verification is the expensive way to learn it."""
+    from app.compliance.jurisdictions import rules_for, violations
+
+    customer = store().get("customers", customer_id) or {}
+    broken = violations(level, rules_for(customer.get("compliance_jurisdictions", [])))
+    if broken:
+        raise HTTPException(400, {"error": {
+            "code": "jurisdiction_rule",
+            "message": " ".join(broken),
+            "violations": broken,
+        }})
+
+
 @router.post("/levels", status_code=201)
 def create_level(body: LevelBody, key=Depends(scoped("levels"))):
     lid = new_id("lv")
     doc = {"id": lid, "customer_id": key["customer_id"], **body.model_dump()}
+    _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", lid, doc)
     return doc
 
@@ -410,6 +429,7 @@ def patch_level(level_id: str, body: dict, key=Depends(scoped("levels"))):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
     allowed = {"name", "documents", "steps", "thresholds", "auto_approve"}
     doc.update({k: v for k, v in body.items() if k in allowed})
+    _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", level_id, doc)
     store().put("audit", new_id("ev"), {"type": "level_changed", "level": level_id, "customer_id": key["customer_id"], "at": _now()})
     return doc
@@ -511,3 +531,17 @@ def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance")))
     if not name.strip():
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "A name is required."}})
     return check(name.strip(), dob.strip())
+
+
+@router.get("/compliance/rules")
+def compliance_rules(key=Depends(scoped("compliance"))):
+    """The jurisdiction rules this tenant's levels are held to (G5.4).
+
+    The FATF baseline is always in the list whether or not it was selected, so
+    what comes back is the set a level is actually validated against rather
+    than the set somebody remembered to tick."""
+    from app.compliance.jurisdictions import rules_for
+
+    customer = store().get("customers", key["customer_id"]) or {}
+    selected = customer.get("compliance_jurisdictions", [])
+    return {"selected": selected, "data": rules_for(selected)}
