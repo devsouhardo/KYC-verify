@@ -175,3 +175,45 @@ def test_every_scope_is_documented(keys):
     api_html = (Path(__file__).resolve().parents[3] / "docs" / "api.html").read_text()
     for scope in SCOPES:
         assert f"<code>{scope}</code>" in api_html, f"scope {scope!r} missing from docs/api.html"
+
+
+# ---------- the endpoint has to be honest about whether it checked ----------
+
+def test_the_response_says_whether_anything_was_actually_searched(keys):
+    """An empty hits list next to an empty lists block reads exactly like a
+    clean result to any caller that did not know to look at `lists`. Before a
+    first refresh completes, or after one that was refused, that is precisely
+    the state — so it has to say so in a field, not by implication."""
+    body = _check(keys["compliance"], name="Nobody At All").json()
+
+    assert body["checked"] is True          # this module seeded a list
+    assert body["hits"] == []
+
+
+def test_an_unloaded_table_reports_not_checked_rather_than_clean(keys, monkeypatch):
+    from app.compliance import screen as screen_mod
+
+    monkeypatch.setattr(screen_mod, "store", lambda: type("S", (), {
+        "watchlist_status": staticmethod(lambda: []),
+        "search_watchlist": staticmethod(lambda *a, **k: []),
+    })())
+
+    body = _check(keys["compliance"], name="Vladimir Petrov").json()
+
+    assert body["checked"] is False, "an unscreened name came back looking clean"
+    assert body["lists"] == [] and body["hits"] == []
+
+
+def test_the_pipeline_outcome_carries_the_same_flag(keys):
+    """screen() used to derive `checked` separately from check(); one source
+    keeps the endpoint and the filed session record from disagreeing."""
+    from app.screening import screen
+
+    out = screen("Nobody At All", "1990-01-01")
+    assert out["checked"] is True and out["provider"] == "watchlist"
+
+
+@pytest.mark.parametrize("length, expected", [(300, 200), (301, 400)])
+def test_a_name_is_length_capped(keys, length, expected):
+    r = _check(keys["compliance"], name="A" * length)
+    assert r.status_code == expected

@@ -17,13 +17,21 @@ CANDIDATE_LIMIT = 200
 
 
 def check(name: str, dob: str = "") -> dict:
-    """-> {checked_at, name, dob, hits[], lists[]}.
+    """-> {checked, checked_at, name, dob, hits[], lists[]}.
 
     `lists` is the provenance of the search itself, not of the hits: an operator
     reading "no hits" needs to know which lists were actually loaded when we
-    looked, or the answer is unfalsifiable."""
+    looked, or the answer is unfalsifiable.
+
+    `checked` says the same thing in one field, because leaving it implied was
+    a trap. Before a first refresh completes, or after one that was refused,
+    nothing is loaded — and an empty `hits` with an empty `lists` reads exactly
+    like a clean result to any caller that did not know to look at `lists`.
+    "We searched and found nothing" and "we searched nothing" cannot be the
+    same response."""
     loaded = store().watchlist_status()
     result = {
+        "checked": bool(loaded),
         "checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "name": name,
         "dob": dob,

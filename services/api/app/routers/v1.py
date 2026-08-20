@@ -521,6 +521,10 @@ def get_file(file_id: str, key=Depends(scoped("files"))):
     return RedirectResponse(objects().signed_get_url(rec["bucket"], rec["path"]), status_code=302)
 
 
+# Long enough for the longest real name on any of the lists, with room to spare.
+MAX_SCREEN_NAME = 300
+
+
 @router.get("/watchlists/check")
 def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance"))):
     """Screen a name against the loaded sanctions lists without opening a
@@ -535,6 +539,11 @@ def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance")))
 
     if not name.strip():
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "A name is required."}})
+    # A person's name is not 60 KB. Unbounded here means every token is
+    # tokenized, keyed and scored against every candidate the retrieval returns,
+    # which is work a caller should not be able to ask for by the megabyte.
+    if len(name) > MAX_SCREEN_NAME:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"name must be at most {MAX_SCREEN_NAME} characters."}})
     return check(name.strip(), dob.strip())
 
 
