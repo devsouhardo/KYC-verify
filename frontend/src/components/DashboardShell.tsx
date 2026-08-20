@@ -11,6 +11,7 @@ const NAV = [
   { to: "/dashboard/keys", label: "API keys", end: false },
   { to: "/dashboard/levels", label: "Levels", end: false },
   { to: "/dashboard/webhooks", label: "Webhooks", end: false },
+  { to: "/dashboard/team", label: "Team", end: false },
 ];
 
 /** Ops dashboard frame: sidebar + top bar + content. Sidebar collapses to a

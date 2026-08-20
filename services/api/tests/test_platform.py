@@ -348,3 +348,68 @@ def test_dashboard_session_detail_includes_tamper_regions():
 
     assert r.status_code == 200
     assert r.json()["tamper"] == tamper
+
+
+def test_team_access_matrix():
+    """Every /d/team endpoint is admin-only (G10.5) — assert the full
+    admin/reviewer/viewer x {list, invite, set-role, remove} 200/403 grid, not
+    just the happy path."""
+    store().put("customers", "cus_team_matrix", {"name": "Matrix Co"})
+    h = {"X-Dev-Customer": "cus_team_matrix"}
+
+    for role in ("reviewer", "viewer"):
+        rh = {**h, "X-Dev-Role": role}
+        assert client.get("/d/team", headers=rh).status_code == 403
+        assert client.post("/d/team/invite", json={"email": "x@example.com", "role": "viewer"}, headers=rh).status_code == 403
+        assert client.post("/d/team/some-uid/role", json={"role": "viewer"}, headers=rh).status_code == 403
+        assert client.post("/d/team/some-uid/remove", headers=rh).status_code == 403
+
+    ah = {**h, "X-Dev-Role": "admin"}
+    assert client.get("/d/team", headers=ah).status_code == 200
+    r = client.post("/d/team/invite", json={"email": "grid@example.com", "role": "viewer"}, headers=ah)
+    assert r.status_code == 201
+    uid = r.json()["uid"]
+    assert client.post(f"/d/team/{uid}/role", json={"role": "reviewer"}, headers=ah).status_code == 200
+    assert client.post(f"/d/team/{uid}/remove", headers=ah).status_code == 200
+
+
+def test_team_invite_sets_claims_role_change_and_audit():
+    """Invite writes {email, role, status} into the local/mocked team store
+    (the shape _dashboard_auth's cloud path reads back as claims), set-role and
+    remove update/clear it, and every change writes an audit event (G10.5)."""
+    store().put("customers", "cus_team_flow", {"name": "Flow Co"})
+    h = {"X-Dev-Customer": "cus_team_flow"}
+
+    r = client.post("/d/team/invite", json={"email": "New.Hire@Example.com", "role": "reviewer"}, headers=h)
+    assert r.status_code == 201
+    body = r.json()
+    uid = body["uid"]
+    assert body["email"] == "new.hire@example.com"
+    assert body["role"] == "reviewer"
+    assert body["status"] == "active"  # local mode: no real Identity Platform round trip
+
+    stored = store().get("customers", "cus_team_flow")["metadata"]["team"][uid]
+    assert stored == {"email": "new.hire@example.com", "role": "reviewer", "status": "active"}
+
+    assert client.post("/d/team/invite", json={"email": "new.hire@example.com", "role": "admin"}, headers=h).status_code == 409
+    assert client.post("/d/team/invite", json={"email": "not-an-email", "role": "admin"}, headers=h).status_code == 400
+    assert client.post("/d/team/invite", json={"email": "z@example.com", "role": "owner"}, headers=h).status_code == 400
+
+    r = client.post(f"/d/team/{uid}/role", json={"role": "admin"}, headers=h)
+    assert r.status_code == 200 and r.json()["role"] == "admin"
+    assert store().get("customers", "cus_team_flow")["metadata"]["team"][uid]["role"] == "admin"
+    assert client.post(f"/d/team/{uid}/role", json={"role": "owner"}, headers=h).status_code == 400
+    assert client.post("/d/team/unknown-uid/role", json={"role": "admin"}, headers=h).status_code == 404
+
+    listed = client.get("/d/team", headers=h).json()["data"]
+    assert {"uid": uid, "email": "new.hire@example.com", "role": "admin", "status": "active"} in listed
+
+    assert client.post(f"/d/team/{uid}/remove", headers=h).status_code == 200
+    assert uid not in store().get("customers", "cus_team_flow")["metadata"]["team"]
+    assert client.post(f"/d/team/{uid}/remove", headers=h).status_code == 404
+
+    audit = store().list_by_customer("audit", "cus_team_flow")
+    assert [a["type"] for a in audit] == ["team_invited", "team_role_changed", "team_removed"]
+    assert audit[0]["uid"] == uid and audit[0]["email"] == "new.hire@example.com"
+    assert audit[1]["uid"] == uid and audit[1]["role"] == "admin"
+    assert audit[2]["uid"] == uid

@@ -1132,7 +1132,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       </dl>
       <dl class="kv">
         <dt>Internal calls</dt><dd>api to face and Scheduler to api use OIDC ID tokens; face service allows no unauthenticated ingress.</dd>
-        <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for reviewer vs admin; clients never talk to the database at all.</dd>
+        <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for admin/reviewer/viewer; clients never talk to the database at all. Admins self-serve team membership through <code>GET/POST /d/team</code> (list, invite, set-role, remove) instead of the old one-off <code>set-dashboard-claims.py</code> script (kept as a break-glass fallback) — every change is admin-gated and writes an audit event.</dd>
         <dt>PII residency</dt><dd>Pin Run, GCS, and Cloud SQL to one region. Document AI is us/eu only, so ID images transit the chosen multiregion; disclose in the DPA.</dd>
         <dt>Retention</dt><dd>Raw uploads 30d lifecycle delete; evidence per customer policy; audit events append-only.</dd>
         <dt>Abuse ceilings</dt><dd>Signed PUTs pin content-type and an 8 MB cap; per-stage attempt caps bound any one session's OCR spend under $1; per-customer monthly usage caps (plan setting) alert and then block, so a leaked key cannot run up unbounded Document AI cost.</dd>
