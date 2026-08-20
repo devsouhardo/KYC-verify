@@ -100,3 +100,60 @@ resource "google_monitoring_alert_policy" "webhook_dlq" {
     }
   }
 }
+
+# watchlist freshness (G5.1). No GCP-native metric knows how old our copy of
+# OFAC/UN/EU is, so the daily refresh logs one structured line per list and the
+# metric below extracts the age from it. A gauge rather than a "did it run"
+# counter: Cloud Monitoring caps an alignment period and a retest window at
+# roughly 24h, so a 48h staleness rule cannot be expressed as a 48h window —
+# but it is trivially expressed as "the age the job itself reported went over
+# 48". The absence condition covers the other failure: the refresh not running
+# at all, which emits no line and would otherwise leave the gauge silent.
+resource "google_logging_metric" "watchlist_age" {
+  name   = "veritas/watchlist_age_hours"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND jsonPayload.event=\"watchlist_freshness\""
+  metric_descriptor {
+    metric_kind = "GAUGE"
+    value_type  = "DOUBLE"
+    unit        = "h"
+    labels {
+      key         = "list"
+      value_type  = "STRING"
+      description = "ofac | un | eu"
+    }
+  }
+  value_extractor  = "EXTRACT(jsonPayload.age_hours)"
+  label_extractors = { "list" = "EXTRACT(jsonPayload.list)" }
+}
+
+resource "google_monitoring_alert_policy" "watchlist_staleness" {
+  display_name          = "watchlist-staleness: a sanctions list is older than 48h"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "list age over 48h"
+    condition_threshold {
+      filter = "metric.type = \"logging.googleapis.com/user/veritas/watchlist_age_hours\" AND resource.type = \"cloud_run_revision\""
+      aggregations {
+        alignment_period     = "3600s"
+        per_series_aligner   = "ALIGN_MAX"
+        cross_series_reducer = "REDUCE_MAX"
+        group_by_fields      = ["metric.label.list"]
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 48
+      duration        = "3600s"
+    }
+  }
+  conditions {
+    display_name = "refresh stopped reporting"
+    condition_absent {
+      filter = "metric.type = \"logging.googleapis.com/user/veritas/watchlist_age_hours\" AND resource.type = \"cloud_run_revision\""
+      aggregations {
+        alignment_period   = "3600s"
+        per_series_aligner = "ALIGN_MAX"
+      }
+      duration = "86400s"
+    }
+  }
+}

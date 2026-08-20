@@ -33,7 +33,7 @@ def sql_store():
         conn.execute(sa.text(
             "TRUNCATE tenants, api_keys, levels, sessions, extracted_fields, session_events, "
             "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox, "
-            "risk_labels CASCADE"
+            "risk_labels, watchlist_entries, jurisdiction_rules CASCADE"
         ))
     store.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
     store.put("levels", "lv_t", {"id": "lv_t", "customer_id": "cus_t", "name": "default",
@@ -329,3 +329,108 @@ def test_bad_transition_rolls_back_row_unchanged(sql_store):
 
     assert s.get("sessions", "vs_bad") == pre  # rollback left every column and field row intact
     assert s.events("vs_bad") == []  # no audit event for a failed transition
+
+
+def test_watchlist_load_replaces_by_version_and_stays_idempotent(sql_store):
+    """G5.1: the parity that matters — a whole-list replacement on Postgres,
+    with an unchanged version skipping the rewrite entirely."""
+    s = sql_store
+    entries = [
+        {"entry_id": "36", "names": ["ramon abbas", "hushpuppi"], "dob": "1982-10-15",
+         "meta": {"primary_name": "Ramón ABBAS", "type": "individual", "dobs": ["1982-10-15"]}},
+        {"entry_id": "500", "names": ["banco delta asia"], "dob": "", "meta": {"type": "entity"}},
+    ]
+
+    assert s.load_watchlist("ofac", "n1-aaaa", entries) == {"rows": 2, "reloaded": True}
+    assert s.load_watchlist("ofac", "n1-aaaa", entries) == {"rows": 2, "reloaded": False}
+
+    # A shorter list at a new version must shrink the table, not merge into it.
+    assert s.load_watchlist("ofac", "n1-bbbb", entries[:1]) == {"rows": 1, "reloaded": True}
+    s.load_watchlist("un", "n1-cccc", entries[1:])
+
+    status = {r["list"]: r for r in s.watchlist_status()}
+    assert status["ofac"]["rows"] == 1 and status["ofac"]["version"] == "n1-bbbb"
+    assert status["un"]["rows"] == 1
+    assert status["ofac"]["loaded_at"].endswith("Z")
+
+    row = s.get("watchlistEntries", "ofac:36")
+    assert row["names"] == ["ramon abbas", "hushpuppi"]      # TEXT[] round-trips
+    assert row["meta"]["primary_name"] == "Ramón ABBAS"      # JSONB round-trips
+    assert row["loaded_at"].endswith("Z")                    # same ISO shape as memory
+
+
+def _synthetic_entries(n: int) -> list[dict]:
+    """A pool big enough that no single token is rare — the case a GIN index has
+    to survive, not a table of unique strings where anything looks fast."""
+    from app.compliance.names import normalize
+
+    first = ["mohammed", "vladimir", "yusuf", "ali", "nikolai", "saddam", "ayman",
+             "viktor", "abdul", "semion", "ramon", "hassan", "ibrahim", "omar"]
+    last = ["abbas", "petrov", "tikriti", "majid", "zawahiri", "bout", "yasin",
+            "mogilevich", "rahman", "tsvetkov", "milosevic", "omar", "khan"]
+    out = []
+    for i in range(n):
+        name = f"{first[i % len(first)]} {last[(i // len(first)) % len(last)]} {i}"
+        out.append({
+            "entry_id": str(i), "names": [normalize(name)], "dob": f"19{50 + i % 50}",
+            "meta": {"primary_name": name, "type": "individual", "dobs": [f"19{50 + i % 50}"]},
+        })
+    return out
+
+
+def test_screening_1000_checks_against_50k_rows_stays_in_budget(sql_store):
+    """G5.2 timing gate: 1,000 checks against a 50k-row table under 100s.
+
+    This measures the index, not the scorer. Without the GIN index on tokens
+    every one of those checks is a sequential scan of 50k rows, so the assertion
+    below is really "the index is being used" — and EXPLAIN says so directly."""
+    import time
+
+    import sqlalchemy as sa
+
+    from app.compliance import match
+
+    CHECKS = 1000
+    s = sql_store
+    s.load_watchlist("perf", "n2-perf", _synthetic_entries(50_000))
+    assert {r["list"]: r["rows"] for r in s.watchlist_status()}["perf"] == 50_000
+
+    with s._engine.connect() as conn:
+        plan = "\n".join(row[0] for row in conn.execute(sa.text(
+            "EXPLAIN SELECT id FROM watchlist_entries "
+            "WHERE tokens && CAST(ARRAY['mhmd','rhmn'] AS text[])"
+        )))
+    assert "watchlist_entries_tokens" in plan, plan   # the GIN index...
+    assert "Seq Scan" not in plan, plan               # ...and nothing falling back
+
+    started = time.time()
+    for i in range(CHECKS):
+        rows = s.search_watchlist(match.query_tokens(f"Mohammed Rahman {i}"))
+        match.rank("Mohammed Rahman", "1975", rows)
+    elapsed = time.time() - started
+
+    assert elapsed < 100, f"{CHECKS} checks took {elapsed:.1f}s"
+    print(f"\n{CHECKS} checks against 50k rows: {elapsed:.2f}s total, "
+          f"{elapsed / CHECKS * 1000:.1f}ms per check")
+
+
+def test_jurisdiction_rules_and_tenant_selection_round_trip(sql_store):
+    """G5.4: a TEXT[] rule row and the tenant's selection of it. Both are read
+    on every level write, so a mapping that only works in memory would let a
+    level break a regulator's rule the moment it ran on Postgres."""
+    from app.compliance.jurisdictions import SEED
+
+    s = sql_store
+    s.put("jurisdictionRules", "BD", SEED["BD"])
+    rule = s.get("jurisdictionRules", "BD")
+    assert rule["required_steps"] == ["document", "face", "screening"]
+    assert rule["required_doc_classes"] == ["bd_nid_smart", "bd_nid_old", "passport"]
+    assert rule["retention_min_days"] == 1825 and rule["notes"]
+
+    s.put("customers", "cus_t", {**s.get("customers", "cus_t"), "compliance_jurisdictions": ["BD"]})
+    assert s.get("customers", "cus_t")["compliance_jurisdictions"] == ["BD"]
+
+    # An unset selection stays absent rather than arriving as [], so a tenant
+    # that never opted in reads the same on both stores.
+    s.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
+    assert "compliance_jurisdictions" not in s.get("customers", "cus_t")

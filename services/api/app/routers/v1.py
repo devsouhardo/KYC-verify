@@ -4,7 +4,7 @@ import base64
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
 from app import state
@@ -389,10 +389,29 @@ class LevelBody(BaseModel):
     auto_approve: bool = True
 
 
+def _enforce_jurisdictions(customer_id: str, level: dict) -> None:
+    """400 if the level breaks a rule of a jurisdiction the tenant operates in.
+
+    Enforced at the write rather than at decision time: a level that cannot
+    satisfy a regulator should never come into existence, and finding out at
+    the first live verification is the expensive way to learn it."""
+    from app.compliance.jurisdictions import rules_for, violations
+
+    customer = store().get("customers", customer_id) or {}
+    broken = violations(level, rules_for(customer.get("compliance_jurisdictions", [])))
+    if broken:
+        raise HTTPException(400, {"error": {
+            "code": "jurisdiction_rule",
+            "message": " ".join(broken),
+            "violations": broken,
+        }})
+
+
 @router.post("/levels", status_code=201)
 def create_level(body: LevelBody, key=Depends(scoped("levels"))):
     lid = new_id("lv")
     doc = {"id": lid, "customer_id": key["customer_id"], **body.model_dump()}
+    _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", lid, doc)
     return doc
 
@@ -410,6 +429,7 @@ def patch_level(level_id: str, body: dict, key=Depends(scoped("levels"))):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
     allowed = {"name", "documents", "steps", "thresholds", "auto_approve"}
     doc.update({k: v for k, v in body.items() if k in allowed})
+    _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", level_id, doc)
     store().put("audit", new_id("ev"), {"type": "level_changed", "level": level_id, "customer_id": key["customer_id"], "at": _now()})
     return doc
@@ -494,3 +514,85 @@ def get_file(file_id: str, key=Depends(scoped("files"))):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such file."}})
     store().append_event(rec["session_id"], {"type": "evidence_url_issued", "file": file_id})
     return RedirectResponse(objects().signed_get_url(rec["bucket"], rec["path"]), status_code=302)
+
+
+@router.get("/watchlists/check")
+def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance"))):
+    """Screen a name against the loaded sanctions lists without opening a
+    session (G5.3): the door for a customer's own onboarding checks and for
+    re-screening an existing book against today's lists.
+
+    The lists that were consulted come back even when nothing matched — "no
+    hits" is only meaningful next to what was actually searched, and a
+    regulator asking "what did you check against on the 3rd" needs the answer
+    to be in the response, not inferred."""
+    from app.compliance.screen import check
+
+    if not name.strip():
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "A name is required."}})
+    return check(name.strip(), dob.strip())
+
+
+@router.get("/compliance/rules")
+def compliance_rules(key=Depends(scoped("compliance"))):
+    """The jurisdiction rules this tenant's levels are held to (G5.4).
+
+    The FATF baseline is always in the list whether or not it was selected, so
+    what comes back is the set a level is actually validated against rather
+    than the set somebody remembered to tick."""
+    from app.compliance.jurisdictions import rules_for
+
+    customer = store().get("customers", key["customer_id"]) or {}
+    selected = customer.get("compliance_jurisdictions", [])
+    return {"selected": selected, "data": rules_for(selected)}
+
+
+# One export per tenant at a time. Implemented with the shared window counter
+# rather than a lock row, because that counter is already the cross-instance
+# primitive here and a lock needs a table, a TTL and a release path that
+# survives a crash. ponytail: the ceiling is that this is really
+# one-export-per-minute — a retry straight after a *finished* export is refused
+# too. That errs toward refusing a heavy query, which is the safe direction;
+# swap in a real lock the day a tenant legitimately needs two a minute.
+EXPORT_WINDOW_S = 60
+
+
+@router.get("/compliance/report")
+def compliance_report(
+    format: str = "csv",
+    from_: str = Query("", alias="from"),
+    to: str = "",
+    key=Depends(scoped("compliance")),
+):
+    """The regulator audit export (G5.5): sessions, decisions, screening
+    outcomes and reviewer actions over a date range, streamed.
+
+    Environment follows the key, as everywhere else — a sandbox key exports
+    sandbox sessions, so test traffic can never contaminate a filing. Erased
+    sessions appear as redacted rows rather than gaps; a range with holes in it
+    is a question a regulator will ask."""
+    from fastapi.responses import StreamingResponse
+
+    from app.compliance.export import bounds, csv_stream, json_stream, rows
+
+    if format not in ("csv", "json"):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "format must be csv or json."}})
+    if not from_ or not to:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "from and to are required (YYYY-MM-DD)."}})
+    start, end = bounds(from_, to)
+    if start > end:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "from must not be after to."}})
+    if store().rate_count(f"export:{key['customer_id']}", EXPORT_WINDOW_S) > 1:
+        raise HTTPException(429, {"error": {
+            "code": "export_in_progress",
+            "message": "An export is already running for this account. Wait for it to finish and retry.",
+        }})
+
+    stream = rows(key["customer_id"], live=key["live"], start=start, end=end)
+    if format == "json":
+        return StreamingResponse(json_stream(stream), media_type="application/json")
+    return StreamingResponse(
+        csv_stream(stream),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="veritas-compliance-{from_}-{to}.csv"'},
+    )

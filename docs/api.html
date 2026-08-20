@@ -46,7 +46,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 5 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 5 of 10</p>
   <h1>API reference</h1>
   <p class="sub">The customer-facing REST API: everything a business integrates against. Base URL <code>https://api.veritas.example/v1</code> (illustrative until the prod domain is finalized). The applicant journey's own endpoints (<code>/j/*</code>) and dashboard endpoints (<code>/d/*</code>) are internal and intentionally undocumented here; see the <a href="https://pp.tuiber.com/veritas">architecture spec</a> for those.</p>
   <nav class="suite">
@@ -59,6 +59,7 @@
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
   </nav>
 
   <section>
@@ -67,7 +68,7 @@
     <table>
       <tr><th>Concern</th><th>Rule</th></tr>
       <tr><td>Authentication</td><td><code>Authorization: Bearer vk_live_…</code> or <code>vk_test_…</code>. Keys are created in the dashboard only (never via API), shown once, stored hashed. Test keys hit the sandbox environment: same API shape, canned document behavior, no real Document AI spend.</td></tr>
-      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
+      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>, <code>compliance</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
       <tr><td>Versioning</td><td>Path-versioned (<code>/v1</code>). Additive changes (new fields, new event types) are not breaking; consumers must tolerate unknown JSON fields.</td></tr>
       <tr><td>Idempotency</td><td><code>Idempotency-Key</code> header honored on all POSTs for 24 h; same key + same body returns the original response, same key + different body returns <code>409 idempotency_conflict</code>. Multipart uploads compare the file bytes, not the boundary your client randomizes per attempt, so a retried upload replays instead of conflicting.</td></tr>
       <tr><td>Rate limits</td><td>Per key; defaults 10 req/s sustained, burst 50. Every response carries <code>RateLimit-Limit</code> / <code>RateLimit-Remaining</code> / <code>RateLimit-Reset</code>; exceeding returns <code>429</code> with <code>Retry-After</code>.</td></tr>
@@ -278,6 +279,64 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
   </section>
 
   <section>
+    <h2>Compliance</h2>
+    <p class="sub">Sources, refresh cadence, matching methodology and thresholds, jurisdiction rules and the retention interplay are written up in the <a href="https://pp.tuiber.com/veritas-compliance">compliance doc</a>. This section is the endpoints.</p>
+    <h3><span class="verb get">GET</span>/v1/watchlists/check</h3>
+    <p class="sub">Screen a name against the sanctions lists we ingest daily &mdash; the free official OFAC, UN and EU consolidated lists &mdash; without opening a session. Requires the <code>compliance</code> scope. Matching is transliteration-aware: a name written in Cyrillic, Arabic or Bengali on the list still meets the Latin spelling on a passport.</p>
+<pre><code>curl -G https://api.veritas.example/v1/watchlists/check \
+  -H "Authorization: Bearer vk_live_&hellip;" \
+  --data-urlencode "name=Vladimir Petrov" \
+  --data-urlencode "dob=1971-03-09"          // optional; sharpens or blunts a name match
+
+200 &rarr;
+{
+  "checked_at": "2026-08-20T14:22:07Z",
+  "name": "Vladimir Petrov",
+  "dob": "1971-03-09",
+  "lists": [ { "list": "ofac", "version": "n2-4f1c&hellip;", "loaded_at": "&hellip;" },
+             { "list": "un",   "version": "n2-9ab2&hellip;", "loaded_at": "&hellip;" },
+             { "list": "eu",   "version": "n2-1d70&hellip;", "loaded_at": "&hellip;" } ],
+  "hits": [ { "list": "un", "entry_id": "7000001", "score": 1.0,
+              "name": "&#1042;&#1083;&#1072;&#1076;&#1080;&#1084;&#1080;&#1088; &#1055;&#1077;&#1090;&#1088;&#1086;&#1074;", "aliases": [],
+              "dob": "1971-03-09", "type": "individual", "programs": [&hellip;] } ]
+}</code></pre>
+    <p class="sub">The <code>lists</code> block is the provenance of the search itself, not of the hits: it names what was consulted and how fresh each copy was, so a clean result is falsifiable. An empty <code>lists</code> means nothing was loaded to search &mdash; that is "not checked", not "clean".</p>
+    <p class="callout">Screening also runs <b>inside</b> a verification when the level's <code>steps</code> include <code>screening</code>. A hit demotes an approval to <code>review</code> with the reason <code>watchlist_hit</code> and files the full outcome on the session; it never declines on its own, and it never approves. The applicant sees the ordinary "we are taking a closer look" copy &mdash; screening vocabulary stays on the customer side, like every other reason code.</p>
+
+    <h3><span class="verb get">GET</span>/v1/compliance/rules</h3>
+    <p class="sub">The jurisdiction rules this tenant's levels are validated against. Jurisdictions are selected in the dashboard (<code>PATCH /d/settings</code>, admin only); the FATF baseline is added on top of whatever is selected, so what comes back is the set that is actually enforced rather than the set somebody remembered to tick. A tenant that selects none is not held to any of them.</p>
+<pre><code>200 &rarr;
+{
+  "selected": [ "BD" ],
+  "data": [
+    { "jurisdiction": "BD", "name": "Bangladesh",
+      "required_steps": [ "document", "face", "screening" ],
+      "required_doc_classes": [ "bd_nid_smart", "bd_nid_old", "passport" ],
+      "retention_min_days": 1825,
+      "notes": "BFIU AML/CFT guidelines: &hellip;" },
+    { "jurisdiction": "FATF", "name": "FATF baseline", &hellip; }
+  ]
+}</code></pre>
+    <p class="sub"><code>required_steps</code> must <b>all</b> appear in a level's <code>steps</code>. <code>required_doc_classes</code> is "at least one of these" &mdash; a regulator wants an acceptable government-issued document, not every one on the list. <code>retention_min_days</code> is a floor on the tenant's evidence retention setting.</p>
+    <p class="callout">Rules are enforced when a level is <b>written</b>, not when a verification runs: <code>POST /v1/levels</code> and <code>PATCH /v1/levels/{id}</code> return <code>400 jurisdiction_rule</code> with a <code>violations[]</code> array naming each broken rule. A level that cannot satisfy a regulator should never come into existence &mdash; finding out at the first live verification is the expensive way to learn it. The rows themselves are a reviewed starting baseline, not legal advice; they live in a table precisely so a compliance officer can correct one without waiting for a release.</p>
+
+    <h3><span class="verb get">GET</span>/v1/compliance/report</h3>
+    <p class="sub">The audit export a regulator asks for: every session in a date range with its decision, reasons, screening outcome, reviewer action and risk score. <code>from</code> and <code>to</code> are <code>YYYY-MM-DD</code> and both ends are inclusive &mdash; "January to March" covers the whole of March. <code>format</code> is <code>csv</code> (default) or <code>json</code>. Environment follows the key, so a sandbox key exports sandbox sessions and test traffic can never contaminate a filing.</p>
+<pre><code>curl -G https://api.veritas.example/v1/compliance/report \
+  -H "Authorization: Bearer vk_live_&hellip;" \
+  --data-urlencode "from=2026-01-01" \
+  --data-urlencode "to=2026-03-31" \
+  -o q1-2026.csv
+
+session_id,reference,environment,level,created_at,status,erased,outcome,reasons,decided_by,
+decided_at,reviewer_note,screening_checked,screening_provider,screening_lists,screening_hits,
+doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags</code></pre>
+    <p class="sub">The response is <b>streamed</b>: rows are pulled a page at a time and written straight to the wire, so a range covering a year costs the same memory as a range covering a day. Rows come back newest first, and <code>session_id</code> is the key for pulling that session's full event timeline from the dashboard when an auditor wants the working behind a row.</p>
+    <p class="callout"><b>Erased sessions appear as redacted rows, not gaps.</b> A session whose personal data was erased on request still exports with its identifiers, timestamps, status and decision; the personal fields read <code>REDACTED</code> and <code>erased</code> is <code>true</code>. A range with holes in it is a question a regulator will ask, and "we deleted it because we were asked to" is a better answer than a missing row. Free text is escaped so a reviewer's note cannot execute as a formula when the file is opened in a spreadsheet.</p>
+    <p class="sub">One export runs per account at a time; a second returns <code>429 export_in_progress</code>. It is a heavy query, and the guard is deliberately a little conservative &mdash; a retry immediately after a finished export may also be refused for up to a minute.</p>
+  </section>
+
+  <section>
     <h2>Sandbox fixtures</h2>
     <p class="sub">With a <code>vk_test_…</code> key, the hosted journey accepts any images but the pipeline is short-circuited by the session's <code>reference</code>, so every outcome is reachable deterministically from integration code without real documents:</p>
     <div class="scroll">
@@ -311,6 +370,8 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
       <tr><td>bad_state</td><td>409</td><td>Step attempted from a status that does not allow it (e.g. uploading documents to a session already past capture)</td></tr>
       <tr><td>idempotency_conflict</td><td>409</td><td>Idempotency-Key reused with a different body</td></tr>
       <tr><td>insufficient_scope</td><td>403</td><td>Valid key, but minted without the scope this endpoint needs</td></tr>
+      <tr><td>export_in_progress</td><td>429</td><td>A compliance export is already running for this account; wait for it to finish</td></tr>
+      <tr><td>jurisdiction_rule</td><td>400</td><td>A level (or a retention setting) breaks a rule of a jurisdiction the tenant operates in; the message names the rule and the fix</td></tr>
       <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
       <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached; raise it in dashboard settings</td></tr>
       <tr><td>rate_limited</td><td>429</td><td>Over per-key limits (enforced account-wide, not per server); honor Retry-After</td></tr>

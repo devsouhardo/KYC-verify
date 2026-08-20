@@ -119,7 +119,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 2 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 2 of 10</p>
   <h1>Serverless shift: GCP architecture and build plan</h1>
   <p class="sub">Full design for moving Veritas off the VPS stack (Dokploy, Traefik, Supabase, R2, cloudflared) onto scale-to-zero Google Cloud, with Google OCR for text extraction and the existing face pipeline for ID-portrait vs live-camera match with liveness. Covers services, architecture, dataflow, data model, API surface, infra config, CI/CD, the phased build plan, cost, security, and monitoring.</p>
   <nav class="toc" style="margin-bottom:0">
@@ -131,6 +131,7 @@
     <a href="https://pp.tuiber.com/veritas-integration" style="color:var(--accent)">integration guide ↗</a>
     <a href="https://pp.tuiber.com/veritas-pipeline" style="color:var(--accent)">runtime pipeline ↗</a>
     <a href="https://pp.tuiber.com/veritas-privacy" style="color:var(--accent)">data protection ↗</a>
+    <a href="https://pp.tuiber.com/veritas-compliance" style="color:var(--accent)">compliance ↗</a>
   </nav>
   <nav class="toc">
     <a href="#services">services</a>
@@ -167,7 +168,7 @@
       <li><strong>Returning-applicant fast pass.</strong> Same extracted ID number as a prior <em>approved</em> session + fresh selfie matching that session's stored selfie embedding (cosine ≥ 0.65) → the first <span class="mono-note">/j/face</span> call decides directly, skipping the turn challenge; borderline passive liveness still triggers one. The same stored embeddings flag the same face approved under a different ID number (<span class="mono-note">face_reuse</span> → review).</li>
       <li><strong>Ghost cross-check.</strong> At extract, the smart NID's ghost portrait is matched against the main portrait; a low cosine records <span class="mono-note">ghost_portrait: fail</span> → <span class="mono-note">doc_portrait_mismatch</span> review reason (never a decline — the ghost crop is grainy).</li>
       <li><strong>Uploads are stage-scoped.</strong> Doc sides mint only in <span class="mono-note">doc_captured</span>, selfies only in <span class="mono-note">face_pending</span> (frame index &lt; 64); terminal sessions 409, so decided evidence is immutable.</li>
-      <li><strong>Screening hook.</strong> An OpenSanctions/yente-compatible client (<span class="mono-note">SCREENING_URL</span>/<span class="mono-note">SCREENING_API_KEY</span>) screens name + DOB at decision time; a hit demotes approval to review (<span class="mono-note">sanctions_hit</span>). Unset = no-op; outages fail open with a logged warning.</li>
+      <li><strong>Screening.</strong> Name + DOB are screened at decision time against the OFAC/UN/EU consolidated lists we ingest daily, when the level's <span class="mono-note">steps</span> include <span class="mono-note">screening</span>; a hit demotes approval to review (<span class="mono-note">watchlist_hit</span>) and the outcome is filed on the session either way. Setting <span class="mono-note">SCREENING_URL</span>/<span class="mono-note">SCREENING_API_KEY</span> swaps in an OpenSanctions/yente-compatible feed behind the same interface. Outages fail open with a logged warning.</li>
       <li><strong>Applicant sees the portrait.</strong> <span class="mono-note">/j/extract</span> returns the ID portrait as a data URL for the check-your-details screen (embed-A prefetch moved from confirm to extract).</li>
       <li><strong>Dashboard diagnosis.</strong> Session detail gained an ops panel: the compared portrait/selfie pair, raw scores vs effective thresholds, per-level threshold editing (admin, <span class="mono-note">POST /d/levels/{id}/thresholds</span>), the full event log, score histograms per outcome in usage (<span class="mono-note">hist_match_*</span>), and expanded signed evidence (rectified sides, portrait, selfie, raws).</li>
       <li><strong>Tenant analytics.</strong> Nightly PostgreSQL materialized views roll up tenant/day volume, pass rate, document and decision mix, risk-score buckets, and end-to-end p50/p95 latency from terminal status events. Dashboard series under <span class="mono-note">/d/analytics/*</span> expose aggregate chart dimensions only; no applicant identifiers, references, extracted fields, device signals, or reviewer notes enter the views.</li>
@@ -859,7 +860,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue; writes one append-only risk label</td></tr>
       <tr><td>GET·PATCH /d/settings</td><td>ID token (admin to patch)</td><td>Tenant notification toggle, review alert recipient, optional SMS opt-in, retention and redirect settings</td></tr>
       <tr><td>GET /d/risk-labels.csv</td><td>ID token (admin)</td><td>Reviewer labels as CSV — the training set for a future risk model</td></tr>
-      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, weekly geoip table rebuild</td></tr>
+      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, weekly geoip table rebuild, daily OFAC/UN/EU watchlist refresh</td></tr>
     </table>
     </div>
   </section>
@@ -961,7 +962,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>tasks</td><td>Webhook and notification queues: rate limits, seven-attempt exponential retry, provider delivery outside the decision request</td></tr>
       <tr><td>scheduler</td><td>Cron jobs hitting <code>/internal/cron/*</code> with OIDC as <code>sa-scheduler</code></td></tr>
       <tr><td>secrets</td><td>Secret shells (values set out-of-band, never in state), including API-key pepper, SendGrid key and optional Twilio token; accessor bindings</td></tr>
-      <tr><td>monitoring</td><td>The six alert policies, notification channel, uptime check on the journey URL</td></tr>
+      <tr><td>monitoring</td><td>The five alert policies &mdash; face 5xx, journey latency, Document AI failures, webhook DLQ, watchlist staleness &mdash; and the email notification channel</td></tr>
     </table>
     </div>
 

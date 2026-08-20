@@ -74,6 +74,7 @@ def get_settings(authorization: str = Header(default=""), x_dev_customer: str = 
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        **_compliance_settings(doc),
         **tenant_config(doc),
     }
 
@@ -119,6 +120,13 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         email = body["review_alert_email"]
         if not isinstance(email, str) or len(email) > 254 or (email and (email.count("@") != 1 or "." not in email.rsplit("@", 1)[1])):
             raise HTTPException(400, {"error": {"code": "invalid_request", "message": "review_alert_email must be a valid email address or empty."}})
+    if "compliance_jurisdictions" in body:
+        doc["compliance_jurisdictions"] = _validated_jurisdictions(body["compliance_jurisdictions"])
+    # Retention and jurisdictions constrain each other, so check the pair after
+    # both have been applied — lowering retention and dropping the jurisdiction
+    # that required it is a legitimate single request.
+    _check_retention_floor(doc)
+
     notification_fields = {"notifications_enabled", "review_alert_email", "sms_notifications_enabled"}
     if notification_fields & body.keys():
         metadata = doc.setdefault("metadata", {})
@@ -126,7 +134,7 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         configured.update({k: body[k].strip() if k == "review_alert_email" else body[k] for k in notification_fields & body.keys()})
 
     store().put("customers", user["customer_id"], doc)
-    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap", *notification_fields})})
+    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap", "compliance_jurisdictions", *notification_fields})})
     from app.notify.service import tenant_config
 
     return {
@@ -134,8 +142,44 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        **_compliance_settings(doc),
         **tenant_config(doc),
     }
+
+
+def _compliance_settings(doc: dict) -> dict:
+    """The jurisdiction selection plus the retention floor it implies (G5.4).
+
+    The floor is returned alongside the selection because a number an operator
+    cannot see is a number they will trip over: picking a jurisdiction can make
+    the current retention setting illegal, and the UI has to be able to say so
+    before the save fails."""
+    from app.compliance.jurisdictions import retention_floor, rules_for
+
+    selected = doc.get("compliance_jurisdictions", [])
+    return {
+        "compliance_jurisdictions": selected,
+        "retention_min_days": retention_floor(rules_for(selected)),
+    }
+
+
+def _validated_jurisdictions(value) -> list[str]:
+    from app.compliance.jurisdictions import unknown
+
+    if not isinstance(value, list) or not all(isinstance(j, str) for j in value):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "compliance_jurisdictions must be a list of jurisdiction codes."}})
+    selected = sorted({j.strip().upper() for j in value if j.strip()})
+    if missing := unknown(selected):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"No rules are registered for: {', '.join(missing)}."}})
+    return selected
+
+
+def _check_retention_floor(doc: dict) -> None:
+    from app.compliance.jurisdictions import retention_floor, rules_for
+
+    floor = retention_floor(rules_for(doc.get("compliance_jurisdictions", [])))
+    if doc.get("retentionDays", 90) < floor:
+        raise HTTPException(400, {"error": {"code": "jurisdiction_rule", "message": f"Retention must be at least {floor} days for the selected jurisdictions."}})
 
 
 @router.get("/keys")
@@ -337,11 +381,9 @@ LABEL_COLUMNS = (
 # Excel and Sheets execute any cell whose text starts with one of these, so a
 # reviewer note is a formula waiting to run in the admin's spreadsheet. Numbers
 # pass through untouched — only free text can carry the trigger.
-_FORMULA_LEADS = frozenset("=+-@\t\r")
-
-
-def _csv_cell(v):
-    return f"'{v}" if isinstance(v, str) and v[:1] in _FORMULA_LEADS else v
+# The escaping itself lives in app/csvsafe.py — the compliance export needs the
+# same guard, and a security fix applied to one copy is not applied.
+from app.csvsafe import cell as _csv_cell
 
 
 def _write_label(doc: dict, decision: dict, user: dict) -> None:

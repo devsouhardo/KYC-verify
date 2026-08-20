@@ -89,12 +89,13 @@ def analytics_refresh(authorization: str = Header(default="")):
     return {"tenant_days": store().refresh_analytics()}
 
 
-def _fetch(url: str) -> bytes:
+def _fetch(url: str, timeout: int = 120) -> bytes:
     """Isolated so the tests can hand the refresh fixture bytes instead of
-    reaching the network."""
+    reaching the network. Callers that make several fetches in one request pass
+    a smaller budget — the Cloud Run timeout is shared by all of them."""
     import httpx
 
-    r = httpx.get(url, timeout=120, follow_redirects=True)
+    r = httpx.get(url, timeout=timeout, follow_redirects=True)
     r.raise_for_status()
     return r.content
 
@@ -124,3 +125,59 @@ def geoip_refresh(authorization: str = Header(default="")):
 
     network.reset_cache()
     return {"ranges": table.count, "datacenter_asns": len(datacenter), "bytes": len(blob)}
+
+
+# A list that has never loaded is infinitely stale; reporting it as a very
+# large age keeps the freshness gauge one number instead of a number plus a
+# special case the alert would have to know about.
+NEVER_LOADED_AGE_H = 9999.0
+
+# Three downloads share one Cloud Run request (timeout 300s in main.tf), so the
+# default 120s budget would let a single hung source eat the whole request and
+# take the other two lists down with it — the exact outcome the per-list
+# fail-soft below exists to prevent. 3 x 60s leaves room to parse.
+WATCHLIST_FETCH_TIMEOUT_S = 60
+
+
+@router.post("/watchlist-refresh")
+def watchlist_refresh(authorization: str = Header(default="")):
+    """Daily: reload the free OFAC/UN/EU consolidated lists (G5.1).
+
+    Fail-soft per list — one source being down must not cost the other two
+    their refresh — but every list reports its real age afterwards, so a source
+    that has been failing quietly still trips the staleness alert instead of
+    leaving a stale table looking healthy."""
+    import json
+    import logging
+    from datetime import datetime, timezone
+
+    from app.compliance import lists
+
+    _require_scheduler(authorization)
+    log = logging.getLogger("veritas.compliance")
+    loaded: dict[str, dict] = {}
+    for name, (url, parse) in lists.SOURCES.items():
+        try:
+            raw = _fetch(url, WATCHLIST_FETCH_TIMEOUT_S)
+            loaded[name] = store().load_watchlist(name, lists.version_of(raw), parse(raw))
+        except Exception as exc:
+            log.warning("watchlist refresh failed for %s: %s", name, exc)
+
+    now = datetime.now(timezone.utc)
+    status = {row["list"]: row for row in store().watchlist_status()}
+    out = []
+    for name in lists.SOURCES:
+        row = status.get(name)
+        entry = {
+            "list": name,
+            "rows": row["rows"] if row else 0,
+            "reloaded": loaded.get(name, {}).get("reloaded", False),
+            "age_hours": round((now - datetime.fromisoformat(row["loaded_at"])).total_seconds() / 3600, 2)
+            if row else NEVER_LOADED_AGE_H,
+        }
+        # One structured line per list. monitoring.tf turns jsonPayload.age_hours
+        # into the freshness gauge the staleness alert reads — a plain-text log
+        # would arrive as textPayload and the extractor would find nothing.
+        print(json.dumps({"event": "watchlist_freshness", **entry}), flush=True)
+        out.append(entry)
+    return {"lists": out}

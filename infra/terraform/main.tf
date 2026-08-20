@@ -526,6 +526,24 @@ resource "google_cloud_scheduler_job" "purge_sandbox" {
   }
 }
 
+# Daily is the cadence the sources themselves publish at; the staleness alert
+# in monitoring.tf allows two misses before it pages.
+resource "google_cloud_scheduler_job" "watchlist_refresh" {
+  name     = "veritas-watchlist-refresh"
+  schedule = "0 2 * * *"
+  # Three multi-megabyte downloads plus parsing do not fit the 180s default.
+  # Cloud Run's own 300s request timeout stays the real ceiling; this only
+  # stops Scheduler from calling it a failure while the work is still running.
+  attempt_deadline = "600s"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/watchlist-refresh"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
 resource "google_cloud_run_v2_service_iam_member" "scheduler_invokes_api" {
   name     = google_cloud_run_v2_service.api.name
   location = var.region

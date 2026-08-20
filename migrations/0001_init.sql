@@ -42,6 +42,7 @@ CREATE TABLE tenants (
   retention_days   INT NOT NULL DEFAULT 90 CHECK (retention_days BETWEEN 1 AND 3650),
   monthly_cap      INT CHECK (monthly_cap >= 0),  -- NULL = uncapped
   metadata         JSONB NOT NULL DEFAULT '{}',
+  compliance_jurisdictions TEXT[] NOT NULL DEFAULT '{}',  -- keys into jurisdiction_rules (G5.4)
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -98,6 +99,7 @@ CREATE TABLE sessions (
   face           JSONB,                            -- scores {match, liveness, ...}
   tamper         JSONB,                            -- {probability, signals, regions} — fused tamper score (G2.4)
   risk_features  JSONB,                            -- {features, risk_score, risk_flags, fraud_category} frozen at decision time (G3.3/G3.4)
+  screening      JSONB,                            -- watchlist screening outcome (G5.3): filed whenever screening ran, hit or not
   decision       JSONB,                            -- {outcome, reasons[], decided_by, reviewer_note, decided_at}
   evidence_paths JSONB,                            -- {name: {bucket, path, file_id}}
   face_embed     BYTEA,                            -- biometric template, opaque (envelope-ready)
@@ -250,4 +252,38 @@ CREATE TABLE outbox (
   signature  TEXT NOT NULL,
   body       TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- watchlistEntries/{list}:{entry_id} — the consolidated sanctions lists
+-- (G5.1). Global, not tenant-scoped: one copy of OFAC/UN/EU serves everyone.
+-- Loads are whole-list replacements stamped with load_version, so a delisting
+-- disappears and re-running an unchanged download is a no-op (db.py
+-- load_watchlist).
+CREATE TABLE watchlist_entries (
+  id           TEXT PRIMARY KEY,                  -- "{list}:{entry_id}"
+  list         TEXT NOT NULL,                     -- ofac | un | eu
+  entry_id     TEXT NOT NULL,                     -- the source's own id
+  names        TEXT[] NOT NULL DEFAULT '{}',      -- normalized, primary first
+  dob          TEXT NOT NULL DEFAULT '',          -- 'YYYY-MM-DD' or 'YYYY' or ''
+  meta         JSONB NOT NULL DEFAULT '{}',       -- raw names, aliases, programs, all dobs
+  tokens       TEXT[] NOT NULL DEFAULT '{}',      -- literal name tokens + phonetic keys
+  load_version TEXT NOT NULL,                     -- content hash + normalizer revision
+  loaded_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX watchlist_entries_by_list ON watchlist_entries (list, loaded_at DESC);
+-- Candidate retrieval is an array-overlap on tokens; GIN is what keeps a check
+-- against the full lists inside its latency budget (db.py search_watchlist).
+CREATE INDEX watchlist_entries_tokens ON watchlist_entries USING GIN (tokens);
+
+-- jurisdictionRules/{jurisdiction} — what a KYC level must do to satisfy a
+-- regulator (G5.4). Seeded from app/compliance/jurisdictions.py the first time
+-- the table is empty, then never overwritten: an operator has to be able to
+-- correct a rule without waiting for a release, so the row wins over the code.
+CREATE TABLE jurisdiction_rules (
+  jurisdiction         TEXT PRIMARY KEY,              -- 'FATF' baseline, then ISO-3166 alpha-2
+  name                 TEXT NOT NULL DEFAULT '',
+  required_steps       TEXT[] NOT NULL DEFAULT '{}',  -- every one must be in the level's steps
+  required_doc_classes TEXT[] NOT NULL DEFAULT '{}',  -- the level must accept at least one
+  retention_min_days   INT NOT NULL DEFAULT 0,
+  notes                TEXT NOT NULL DEFAULT ''
 );
