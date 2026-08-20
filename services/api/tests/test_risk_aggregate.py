@@ -149,5 +149,8 @@ def test_a_decided_session_carries_score_flags_and_features(key):
     assert risk["risk_score"] == W["automation_flag"]
     # G3.3's counts ride along in the same record.
     assert "sessions_same_device_24h" in risk["features"]
-    # Scored, not enforced: G3.5 is what lets the score change an outcome.
-    assert store().get("sessions", sid)["status"] == "approved"
+    # And the decision table acts on it (G3.5): a score at the review bar sends
+    # the session to a human rather than auto-approving it.
+    session = store().get("sessions", sid)
+    assert session["status"] == "review"
+    assert "elevated_risk" in session["decision"]["reasons"]

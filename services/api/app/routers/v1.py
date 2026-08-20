@@ -133,6 +133,11 @@ def get_result(session_id: str, key=Depends(scoped("sessions"))):
             "url": objects().signed_get_url(rec["bucket"], rec["path"]),
             "file_id": rec["file_id"],
         }
+    # The aggregate score and the rules behind it (G3.4/G3.5). Flags are the
+    # score's derivation, not a summary of it, so a customer can act on the
+    # number without having to guess what produced it. The velocity feature
+    # counts stay internal — those are our working, not the customer's record.
+    risk = doc.get("risk_features") or {}
     return {
         "id": doc["id"],
         "status": doc["status"],
@@ -140,6 +145,7 @@ def get_result(session_id: str, key=Depends(scoped("sessions"))):
         "document": doc.get("extraction", {}),
         "face": doc.get("face", {}),
         "tamper": doc.get("tamper", {}),
+        "risk": {k: risk[k] for k in ("risk_score", "risk_flags", "fraud_category") if k in risk},
         "reference": doc["reference"],
         "evidence": evidence,
     }

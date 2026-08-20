@@ -139,6 +139,11 @@
   },
   "face": { "match_score": 0.87, "liveness_score": 0.96, "liveness_mode": "passive" },
   "tamper": { "probability": 0.06, "regions": [] },  // fused score (G2.4); regions populate on copy-move/splicing hits
+  "risk": {                            // aggregate over doc, face, tamper, network and velocity evidence (G3.4/G3.5)
+    "risk_score": 0.31,                // 0-1, noisy-OR over the rules that fired
+    "risk_flags": ["datacenter_network"],  // the score's derivation, not a summary of it
+    "fraud_category": "automation"     // category of the strongest flag; null when none fired
+  },
   "checks": { "mrz_checksum": "pass", "cross_zone": "pass", "doc_expiry": "pass", "age_over_18": "pass" },
   "evidence": {                        // short-lived signed URLs + stable file ids
     "doc_front": { "url": "https://storage.googleapis.com/…sig…", "file_id": "fl_9a…" },

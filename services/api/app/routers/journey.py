@@ -688,33 +688,14 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
     embed = scores.pop("embed", None)
     level = store().get("levels", doc["level"]) or {}
     edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
-    outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited, doc.get("tamper", {}))
-    if not level.get("auto_approve", True) and outcome == "approved":
-        outcome, reasons = "review", ["auto_approve_disabled"]
-    reused = False
-    if doc.get("live", True):
-        # Fraud + compliance gates that can only demote, never approve: the
-        # same face approved under a different ID number, and sanctions/PEP
-        # screening (no-op until SCREENING_URL is configured).
-        from app.screening import screen
 
-        reused = bool(embed) and _face_reuse(doc, embed)
-        extra = ["face_reuse"] if reused else []
-        fields = doc["extraction"]["fields"]
-        extra += screen((fields.get("full_name") or {}).get("value"), (fields.get("date_of_birth") or {}).get("value"))
-        if extra:
-            reasons = [*reasons, *extra]
-            if outcome == "approved":
-                outcome = "review"
-
-    decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
-    # Frozen with the decision, not recomputed later: these counts are what the
-    # decision was made on, and they keep moving afterwards (G3.3).
+    # Risk is scored BEFORE the decision, because the decision table reads it
+    # (G3.5). Frozen here rather than recomputed on read: the velocity counts
+    # keep moving, and the decision has to stay auditable against the numbers
+    # it was actually made on (G3.3).
+    reused = doc.get("live", True) and bool(embed) and _face_reuse(doc, embed)
     fresh = store().get("sessions", doc["id"]) or doc
     velocity = risk_features(fresh, face_reuse=reused, returning="returning_match" in scores)
-    # Score, flags, category from the same frozen evidence (G3.4). Recorded
-    # only — the outcome above is still decide()'s; G3.5's decision matrix is
-    # what gives the score teeth.
     risk = {
         "features": velocity,
         **aggregate(
@@ -726,6 +707,25 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
             level.get("risk_weights", {}),
         ),
     }
+
+    outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited, doc.get("tamper", {}), risk)
+    if not level.get("auto_approve", True) and outcome == "approved":
+        outcome, reasons = "review", ["auto_approve_disabled"]
+    if doc.get("live", True):
+        # Gates outside the decision table because they can only ever demote:
+        # the same face approved under a different ID number, and sanctions/PEP
+        # screening (a no-op until SCREENING_URL is configured).
+        from app.screening import screen
+
+        extra = ["face_reuse"] if reused else []
+        fields = doc["extraction"]["fields"]
+        extra += screen((fields.get("full_name") or {}).get("value"), (fields.get("date_of_birth") or {}).get("value"))
+        if extra:
+            reasons = [*reasons, *extra]
+            if outcome == "approved":
+                outcome = "review"
+
+    decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     evidence = _evidence_paths(doc["id"], doc["customer_id"])
     store().update_session(
         doc["id"],
@@ -744,5 +744,13 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
     store().bump_usage(doc["customer_id"], f"hist_match_{outcome}_{_bucket(scores['match'])}")
     store().bump_usage(doc["customer_id"], f"hist_liveness_{outcome}_{_bucket(scores['liveness'])}")
     event = "verification.review.opened" if outcome == "review" else "verification.completed"
-    emit(doc["customer_id"], event, {**_thin(doc), "outcome": outcome, "decided_by": "auto"}, live=doc.get("live", True))
+    # risk_score/risk_flags ride along so a customer can triage from the
+    # webhook alone. Still no PII in the payload (webhooks doc): a score and a
+    # list of rule names say nothing about who the applicant is.
+    emit(
+        doc["customer_id"], event,
+        {**_thin(doc), "outcome": outcome, "decided_by": "auto",
+         "risk_score": risk["risk_score"], "risk_flags": risk["risk_flags"]},
+        live=doc.get("live", True),
+    )
     return {"status": doc["status"], "redirect_url": doc["redirect_url"]}
