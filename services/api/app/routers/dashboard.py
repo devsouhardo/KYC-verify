@@ -76,6 +76,7 @@ def get_settings(authorization: str = Header(default=""), x_dev_customer: str = 
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        "review_sla_hours": _review_sla_hours(user["customer_id"]),
         **_compliance_settings(doc),
         **tenant_config(doc),
     }
@@ -114,6 +115,14 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
             doc.pop("monthly_cap", None)
         else:
             doc["monthly_cap"] = cap
+    if "review_sla_hours" in body:
+        sla = body["review_sla_hours"]
+        if sla is not None and (not isinstance(sla, (int, float)) or isinstance(sla, bool) or sla <= 0):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": "review_sla_hours must be a positive number or null."}})
+        if sla is None:
+            doc.pop("review_sla_hours", None)
+        else:
+            doc["review_sla_hours"] = sla
     if "notifications_enabled" in body and not isinstance(body["notifications_enabled"], bool):
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "notifications_enabled must be a boolean."}})
     if "sms_notifications_enabled" in body and not isinstance(body["sms_notifications_enabled"], bool):
@@ -136,7 +145,7 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         configured.update({k: body[k].strip() if k == "review_alert_email" else body[k] for k in notification_fields & body.keys()})
 
     store().put("customers", user["customer_id"], doc)
-    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap", "compliance_jurisdictions", *notification_fields})})
+    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap", "review_sla_hours", "compliance_jurisdictions", *notification_fields})})
     from app.notify.service import tenant_config
 
     return {
@@ -144,6 +153,7 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        "review_sla_hours": _review_sla_hours(user["customer_id"]),
         **_compliance_settings(doc),
         **tenant_config(doc),
     }
@@ -248,11 +258,12 @@ def list_sessions(status: str | None = None, limit: int = 50, authorization: str
     """List for the ops GUI, which polls it for near-live updates."""
     user = _dashboard_auth(authorization, x_dev_customer)
     rows = store().list_sessions(user["customer_id"], status, min(limit, 100))
+    sla_hours = _review_sla_hours(user["customer_id"])
     return {"data": [
         {
             **{k: s.get(k) for k in ("id", "status", "reference", "level", "created_at", "decision")},
             "assigned_to": s.get("assigned_to"),
-            "review": _review_sla(s["id"], s["status"]),
+            "review": _review_sla(s["id"], s["status"], sla_hours),
         }
         for s in rows
     ]}
@@ -285,7 +296,7 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
     return {
         **{k: doc.get(k, {} if k == "tamper" else None) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "tamper", "created_at", "erased")},
         "assigned_to": doc.get("assigned_to"),
-        "review": _review_sla(session_id, doc["status"]),
+        "review": _review_sla(session_id, doc["status"], _review_sla_hours(doc["customer_id"])),
         # Reviewers get the whole risk record, feature counts included — unlike
         # the customer API, a human resolving a review needs to see the working.
         "risk": doc.get("risk_features") or {},
@@ -467,15 +478,23 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
 # update_session, and a note is a session_events entry the same way
 # evidence_url_issued already is.
 
-# ponytail: fixed threshold, not customer-configurable. The golden rule's
-# "thresholds live in level config" is about decision thresholds (match,
-# liveness, ...); this is an ops-workflow reminder, not a decision input.
-# Revisit (move into level/customer config) if a customer's contracted SLA
-# differs from one day.
-SLA_BREACH_HOURS = 24
+# Customer config, not level config: a review-turnaround SLA is a contract
+# term with the customer, not a per-verification-level decision threshold
+# (the "thresholds live in level config" golden rule is about match/liveness
+# inputs to a decision, which this isn't) — and a customer runs one ops SLA
+# across whichever levels they use, not a different one per level.
+DEFAULT_REVIEW_SLA_HOURS = 24
 
 
-def _review_sla(session_id: str, status: str) -> dict | None:
+def _review_sla_hours(customer_id: str) -> float:
+    """This customer's configured review SLA window, falling back to the
+    G10.7 default (24h) when unset — same store().get("customers", ...) read
+    used by get_settings/patch_settings for other per-customer tunables."""
+    hours = (store().get("customers", customer_id) or {}).get("review_sla_hours")
+    return hours if isinstance(hours, (int, float)) and not isinstance(hours, bool) and hours > 0 else DEFAULT_REVIEW_SLA_HOURS
+
+
+def _review_sla(session_id: str, status: str, sla_hours: float) -> dict | None:
     """Age since the session entered review — the {"type": "status", "to":
     "review"} event state.transition always appends. None outside review: a
     resolved or still-in-flight session has no SLA clock running."""
@@ -492,7 +511,7 @@ def _review_sla(session_id: str, status: str) -> dict | None:
     return {
         "opened_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(opened_epoch)),
         "age_hours": round(age_hours, 1),
-        "breach": age_hours >= SLA_BREACH_HOURS,
+        "breach": age_hours >= sla_hours,
     }
 
 
