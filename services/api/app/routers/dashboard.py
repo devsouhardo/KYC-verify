@@ -248,7 +248,14 @@ def list_sessions(status: str | None = None, limit: int = 50, authorization: str
     """List for the ops GUI, which polls it for near-live updates."""
     user = _dashboard_auth(authorization, x_dev_customer)
     rows = store().list_sessions(user["customer_id"], status, min(limit, 100))
-    return {"data": [{k: s.get(k) for k in ("id", "status", "reference", "level", "created_at", "decision")} for s in rows]}
+    return {"data": [
+        {
+            **{k: s.get(k) for k in ("id", "status", "reference", "level", "created_at", "decision")},
+            "assigned_to": s.get("assigned_to"),
+            "review": _review_sla(s["id"], s["status"]),
+        }
+        for s in rows
+    ]}
 
 
 @router.get("/sessions/{session_id}")
@@ -277,6 +284,8 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
                 evidence[name] = objects().signed_get_url(bucket, path)
     return {
         **{k: doc.get(k, {} if k == "tamper" else None) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "tamper", "created_at", "erased")},
+        "assigned_to": doc.get("assigned_to"),
+        "review": _review_sla(session_id, doc["status"]),
         # Reviewers get the whole risk record, feature counts included — unlike
         # the customer API, a human resolving a review needs to see the working.
         "risk": doc.get("risk_features") or {},
@@ -373,6 +382,79 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
         "outcome": outcome, "decided_by": "reviewer",
     }, live=doc.get("live", True))
     return {"id": session_id, "status": doc["status"]}
+
+
+# ---- Case management (G10.7): assignment, note threads, SLA timer ----
+# Ops-internal only — no /j route reads any of this, and nothing here emits a
+# webhook (assignment and notes are not a "verification" event a customer
+# subscribes to). Neither is a status change, so neither goes through
+# state.transition (golden rule): assignment is a plain field mutation via
+# update_session, and a note is a session_events entry the same way
+# evidence_url_issued already is.
+
+# ponytail: fixed threshold, not customer-configurable. The golden rule's
+# "thresholds live in level config" is about decision thresholds (match,
+# liveness, ...); this is an ops-workflow reminder, not a decision input.
+# Revisit (move into level/customer config) if a customer's contracted SLA
+# differs from one day.
+SLA_BREACH_HOURS = 24
+
+
+def _review_sla(session_id: str, status: str) -> dict | None:
+    """Age since the session entered review — the {"type": "status", "to":
+    "review"} event state.transition always appends. None outside review: a
+    resolved or still-in-flight session has no SLA clock running."""
+    if status != state.REVIEW:
+        return None
+    opened = next(
+        (e["at"] for e in store().events(session_id) if e.get("type") == "status" and e.get("to") == state.REVIEW),
+        None,
+    )
+    if opened is None:
+        return None
+    opened_epoch = opened.timestamp() if hasattr(opened, "timestamp") else opened
+    age_hours = (time.time() - opened_epoch) / 3600
+    return {
+        "opened_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(opened_epoch)),
+        "age_hours": round(age_hours, 1),
+        "breach": age_hours >= SLA_BREACH_HOURS,
+    }
+
+
+@router.post("/sessions/{session_id}/assign")
+def assign_session(session_id: str, body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    """Case assignment — ops metadata, never a status change. `uid` is a free
+    identifier (typically a /d/team uid, not validated against the roster:
+    decorative metadata, not an authz boundary); null clears the assignment."""
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] not in ("admin", "reviewer"):
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Reviewer role required."}})
+    uid = body.get("uid")
+    if uid is not None and (not isinstance(uid, str) or not uid.strip() or len(uid) > 254):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "uid must be a non-empty string (<=254 chars) or null."}})
+    doc = store().get("sessions", session_id)
+    if not doc or doc["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such session."}})
+    uid = uid.strip() if uid else None
+    store().update_session(session_id, lambda d: {**d, "assigned_to": uid})
+    return {"id": session_id, "assigned_to": uid}
+
+
+@router.post("/sessions/{session_id}/notes")
+def add_session_note(session_id: str, body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    """Append-only note thread: a session_events entry typed 'note'. Ops-only —
+    never a status change, never surfaced to the applicant."""
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] not in ("admin", "reviewer"):
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Reviewer role required."}})
+    text = (body.get("text") or "").strip()
+    if not text or len(text) > 2000:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "text must be 1-2000 characters."}})
+    doc = store().get("sessions", session_id)
+    if not doc or doc["customer_id"] != user["customer_id"]:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such session."}})
+    store().append_event(session_id, {"type": "note", "text": text, "by": user["role"]})
+    return {"id": session_id, "text": text, "by": user["role"]}
 
 
 LABEL_COLUMNS = (

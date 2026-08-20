@@ -8,7 +8,7 @@ import { Icon } from "../../components/Icon";
 import { StatusPill } from "../../components/StatusPill";
 import { Bento, Cell, SkeletonTable, StatTile } from "../../components/dashboard";
 import { api, isApiError, type SessionDetail as Detail } from "../../lib/api";
-import { formatDateTime, formatPercent, statusLabel, statusToPill } from "../../lib/format";
+import { formatAge, formatDateTime, formatPercent, statusLabel, statusToPill } from "../../lib/format";
 import s from "./SessionDetail.module.css";
 
 const LOW_CONFIDENCE = 0.9;
@@ -151,7 +151,9 @@ function DiagnosisCard({
     ] as [string, string | undefined][]
   ).filter((e): e is [string, string] => !!e[1] && /^https?:/.test(e[1]));
 
-  const log = (detail.events ?? []).filter((e) => e.type !== "evidence_url_issued");
+  // Notes get their own card below (Case management) — this timeline is the
+  // decision-relevant event stream, not the whole session_events firehose.
+  const log = (detail.events ?? []).filter((e) => e.type !== "evidence_url_issued" && e.type !== "note");
   const evidenceViews = (detail.events ?? []).length - log.length;
 
   const jsonBlocks: [label: string, obj: unknown][] = [
@@ -345,6 +347,12 @@ export function SessionDetail() {
   // fields the operator actually changed are sent.
   const [tweaks, setTweaks] = useState<Record<string, string>>({});
   const [tweakMsg, setTweakMsg] = useState<string | null>(null);
+  // Case management (G10.7): assignment + note thread.
+  const [assignInput, setAssignInput] = useState("");
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [noteText, setNoteText] = useState("");
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -358,6 +366,39 @@ export function SessionDetail() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setAssignInput(detail?.assigned_to ?? "");
+  }, [detail?.assigned_to]);
+
+  async function assign() {
+    setAssignBusy(true);
+    setError(null);
+    try {
+      await api.assignSession(id, assignInput.trim() || null);
+      await load();
+    } catch (e) {
+      setError(isApiError(e) ? e.message : "Couldn't update the assignment.");
+    } finally {
+      setAssignBusy(false);
+    }
+  }
+
+  async function addNote() {
+    const text = noteText.trim();
+    if (!text) return;
+    setNoteBusy(true);
+    setNoteError(null);
+    try {
+      await api.addSessionNote(id, text);
+      setNoteText("");
+      await load();
+    } catch (e) {
+      setNoteError(isApiError(e) ? e.message : "Couldn't add that note.");
+    } finally {
+      setNoteBusy(false);
+    }
+  }
 
   async function saveThresholds() {
     const current = detail?.diagnosis?.thresholds ?? {};
@@ -431,7 +472,71 @@ export function SessionDetail() {
         <span className={s.metaChip}>{detail.level}</span>
         {detail.created_at ? <span className={s.metaChip}>{formatDateTime(detail.created_at)}</span> : null}
         {detail.erased ? <span className={s.metaChip}>PII erased</span> : null}
+        {detail.review ? (
+          <span className={detail.review.breach ? "pill pill--rejected" : "pill pill--processing"}>
+            <span className="pill__glyph" aria-hidden="true">
+              ⏱
+            </span>
+            <span>
+              {formatAge(detail.review.age_hours)} in review{detail.review.breach ? " — SLA breached" : ""}
+            </span>
+          </span>
+        ) : null}
       </div>
+
+      {detail.status === "review" || detail.assigned_to ? (
+        <Card className={s.decision}>
+          <p className="t-body-strong">Case management</p>
+          <div className={s.matchRow}>
+            <label className="field" style={{ flex: 1 }}>
+              <span className="field__label">Assigned to</span>
+              <input
+                className="field__input"
+                value={assignInput}
+                onChange={(e) => setAssignInput(e.target.value)}
+                placeholder="Unassigned"
+              />
+            </label>
+            <Button variant="secondary" loading={assignBusy} onClick={() => void assign()}>
+              Save
+            </Button>
+          </div>
+
+          <p className="t-body-strong">Notes</p>
+          {(detail.events ?? []).filter((e) => e.type === "note").length ? (
+            <ul className={s.noteList}>
+              {(detail.events ?? [])
+                .filter((e) => e.type === "note")
+                .map((n, i) => (
+                  <li key={i} className={s.note}>
+                    <span className={`t-caption ${s.dim}`}>
+                      {n.by} · {fmtTime(n.at)}
+                    </span>
+                    <p className="t-body">{n.text}</p>
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <p className={`t-small ${s.dim}`}>No notes yet.</p>
+          )}
+          <div className={s.matchRow}>
+            <input
+              className="field__input"
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder="Add a note for the team…"
+            />
+            <Button variant="secondary" loading={noteBusy} disabled={!noteText.trim()} onClick={() => void addNote()}>
+              Add note
+            </Button>
+          </div>
+          {noteError ? (
+            <p className={`t-small ${s.dim}`} role="alert">
+              <Icon name="alert" size={14} /> {noteError}
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
 
       {empty ? (
         <EmptyState

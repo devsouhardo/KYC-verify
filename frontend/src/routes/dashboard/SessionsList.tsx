@@ -16,7 +16,7 @@ import {
   type Segment,
 } from "../../components/dashboard";
 import { api, isApiError, type SessionRow } from "../../lib/api";
-import { formatDateTime, statusLabel, statusToPill } from "../../lib/format";
+import { formatAge, formatDateTime, statusLabel, statusToPill } from "../../lib/format";
 import s from "./SessionsList.module.css";
 
 type Filter = "all" | "approved" | "review" | "declined";
@@ -36,7 +36,7 @@ const PILL_LABEL = {
   processing: "In progress",
 } as const;
 
-const columns: Column<SessionRow>[] = [
+const BASE_COLUMNS: Column<SessionRow>[] = [
   {
     key: "reference",
     header: "Reference",
@@ -53,6 +53,36 @@ const columns: Column<SessionRow>[] = [
     header: "Status",
     render: (r) => <StatusPill status={statusToPill(r.status)} label={statusLabel(r.status)} />,
   },
+];
+
+/** Assignment + SLA age: only meaningful for the review queue, so these are
+    spliced in only when it's shown (initialFilter === "review"). */
+const REVIEW_COLUMNS: Column<SessionRow>[] = [
+  {
+    key: "assigned",
+    header: "Assigned",
+    render: (r) => <span className="t-caption">{r.assigned_to ?? "Unassigned"}</span>,
+  },
+  {
+    key: "sla",
+    header: "Age",
+    render: (r) =>
+      r.review ? (
+        <span className={r.review.breach ? "pill pill--rejected" : "t-caption"}>
+          {r.review.breach ? (
+            <span className="pill__glyph" aria-hidden="true">
+              ⏱
+            </span>
+          ) : null}
+          <span>{formatAge(r.review.age_hours)}</span>
+        </span>
+      ) : (
+        <span className="t-caption">—</span>
+      ),
+  },
+];
+
+const TAIL_COLUMNS: Column<SessionRow>[] = [
   {
     key: "decided_by",
     header: "Decided by",
@@ -74,6 +104,8 @@ export function SessionsList({ initialFilter = "all", title = "Sessions" }: { in
   const [rows, setRows] = useState<SessionRow[] | null>(null);
   const [usage, setUsage] = useState<Record<string, number> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Assignment + SLA age only earn their place on the dedicated review queue.
+  const columns = initialFilter === "review" ? [...BASE_COLUMNS, ...REVIEW_COLUMNS, ...TAIL_COLUMNS] : [...BASE_COLUMNS, ...TAIL_COLUMNS];
 
   const load = useCallback(async (silent = false) => {
     setError(null);

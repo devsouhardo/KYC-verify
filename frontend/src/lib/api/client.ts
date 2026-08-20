@@ -236,6 +236,16 @@ export const api = {
     });
   },
 
+  /** Case assignment (G10.7) — ops metadata, not a status change. `uid` null clears it. */
+  assignSession(id: string, uid: string | null): Promise<{ id: string; assigned_to: string | null }> {
+    return req(`/d/sessions/${encodeURIComponent(id)}/assign`, { method: "POST", json: { uid }, dashboard: true });
+  },
+
+  /** Appends one note to the session's event stream. */
+  addSessionNote(id: string, text: string): Promise<{ id: string; text: string; by: string }> {
+    return req(`/d/sessions/${encodeURIComponent(id)}/notes`, { method: "POST", json: { text }, dashboard: true });
+  },
+
   insights(): Promise<Insights> {
     return req<Insights>("/d/insights", { dashboard: true });
   },

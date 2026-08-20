@@ -115,6 +115,15 @@ export interface Decision {
   decided_at: string;
 }
 
+/** Age since the session entered review (G10.7) — the review queue's SLA
+    badge. Absent whenever the session isn't currently in review. */
+export interface ReviewSla {
+  opened_at: string;
+  age_hours: number;
+  /** age_hours past the (fixed, 24h) SLA threshold. */
+  breach: boolean;
+}
+
 export interface SessionRow {
   id: string;
   status: SessionStatus;
@@ -122,6 +131,9 @@ export interface SessionRow {
   level: string;
   created_at: string | null;
   decision: Decision | null;
+  /** Case assignment (G10.7): a free identifier, typically a /d/team uid. */
+  assigned_to: string | null;
+  review: ReviewSla | null;
 }
 
 export interface FaceScores {
@@ -139,7 +151,7 @@ export interface FaceScores {
 }
 
 /** One entry from the session's server-side event log (challenges issued,
-    evidence views, …). Extra keys vary by type. */
+    evidence views, reviewer notes …). Extra keys vary by type. */
 export interface SessionEvent {
   type: string;
   at?: number;
@@ -149,6 +161,9 @@ export interface SessionEvent {
   issue?: string | null;
   observed?: string | null;
   file?: string;
+  /** note events (G10.7): the text and the author's dashboard role. */
+  text?: string;
+  by?: string;
 }
 
 /** What the decision engine compared: effective thresholds (level over

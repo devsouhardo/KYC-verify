@@ -3,6 +3,7 @@ webhook config guards, erasure tombstones, sandbox fixtures, reviewer
 decisions."""
 
 import os
+import time
 
 os.environ["VERITAS_LOCAL"] = "1"
 
@@ -342,6 +343,10 @@ def test_dashboard_session_detail_includes_tamper_regions():
         "reference": "tampered-fixture",
         "extraction": {"fields": {}},
         "tamper": tamper,
+        # A real session always has one; list_sessions sorts on it, and G10.7's
+        # /d/sessions?status=review now enumerates every review-status session
+        # in the store, this fixture included.
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     })
 
     r = client.get("/d/sessions/vs_dashboard_tamper", headers={"X-Dev-Customer": "cus_p"})
@@ -413,3 +418,87 @@ def test_team_invite_sets_claims_role_change_and_audit():
     assert audit[0]["uid"] == uid and audit[0]["email"] == "new.hire@example.com"
     assert audit[1]["uid"] == uid and audit[1]["role"] == "admin"
     assert audit[2]["uid"] == uid
+
+
+def test_session_assign_and_notes_persist():
+    """Assignment and a note thread (G10.7): both persist on the session doc /
+    event stream and are readable again on a fresh GET — i.e. survive a reload
+    — without ever touching status (golden rule: only state.transition does that)."""
+    store().put("sessions", "vs_case_mgmt", {
+        "id": "vs_case_mgmt", "customer_id": "cus_p", "level": "lv_p",
+        "status": "review", "reference": "case-mgmt-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    h = {"X-Dev-Customer": "cus_p"}
+
+    r = client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": "rev_amara"}, headers=h)
+    assert r.status_code == 200 and r.json()["assigned_to"] == "rev_amara"
+
+    r1 = client.post("/d/sessions/vs_case_mgmt/notes", json={"text": "Doc looks fine, waiting on liveness re-check."}, headers=h)
+    assert r1.status_code == 200 and r1.json()["by"] == "admin"
+    r2 = client.post("/d/sessions/vs_case_mgmt/notes", json={"text": "Approved after manual liveness check."}, headers=h)
+    assert r2.status_code == 200
+
+    assert store().get("sessions", "vs_case_mgmt")["assigned_to"] == "rev_amara"
+
+    # A fresh GET (a reload) sees the same assignment and both notes in order.
+    detail = client.get("/d/sessions/vs_case_mgmt", headers=h).json()
+    assert detail["assigned_to"] == "rev_amara"
+    assert detail["status"] == "review"  # unaffected by either write
+    notes = [e for e in detail["events"] if e["type"] == "note"]
+    assert [n["text"] for n in notes] == [
+        "Doc looks fine, waiting on liveness re-check.",
+        "Approved after manual liveness check.",
+    ]
+    assert all(n["by"] == "admin" for n in notes)
+
+    row = next(s for s in client.get("/d/sessions?status=review", headers=h).json()["data"] if s["id"] == "vs_case_mgmt")
+    assert row["assigned_to"] == "rev_amara"
+
+    assert client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": None}, headers=h).json()["assigned_to"] is None
+    assert store().get("sessions", "vs_case_mgmt")["assigned_to"] is None
+
+    assert client.post("/d/sessions/vs_case_mgmt/notes", json={"text": ""}, headers=h).status_code == 400
+    assert client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": "  "}, headers=h).status_code == 400
+    assert client.post("/d/sessions/does-not-exist/assign", json={"uid": "x"}, headers=h).status_code == 404
+    assert client.post("/d/sessions/does-not-exist/notes", json={"text": "x"}, headers=h).status_code == 404
+
+    vh = {**h, "X-Dev-Role": "viewer"}
+    assert client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": "x"}, headers=vh).status_code == 403
+    assert client.post("/d/sessions/vs_case_mgmt/notes", json={"text": "x"}, headers=vh).status_code == 403
+
+
+def test_review_sla_breach_highlight():
+    """A review open for 3 days breaches the (fixed, 24h) SLA; a just-opened
+    one doesn't — both the session-detail and the review-queue list carry it
+    (G10.7)."""
+    three_days_ago = time.time() - 3 * 86400
+    store().put("sessions", "vs_sla_breach", {
+        "id": "vs_sla_breach", "customer_id": "cus_p", "level": "lv_p",
+        "status": "review", "reference": "sla-breach-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    store().append_event("vs_sla_breach", {"type": "status", "to": "review", "at": three_days_ago})
+
+    store().put("sessions", "vs_sla_fresh", {
+        "id": "vs_sla_fresh", "customer_id": "cus_p", "level": "lv_p",
+        "status": "review", "reference": "sla-fresh-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    store().append_event("vs_sla_fresh", {"type": "status", "to": "review"})
+
+    h = {"X-Dev-Customer": "cus_p"}
+    breached = client.get("/d/sessions/vs_sla_breach", headers=h).json()
+    assert breached["review"]["breach"] is True
+    assert breached["review"]["age_hours"] >= 24
+
+    fresh = client.get("/d/sessions/vs_sla_fresh", headers=h).json()
+    assert fresh["review"]["breach"] is False
+
+    rows = {s["id"]: s for s in client.get("/d/sessions?status=review", headers=h).json()["data"]}
+    assert rows["vs_sla_breach"]["review"]["breach"] is True
+    assert rows["vs_sla_fresh"]["review"]["breach"] is False
+
+    # Outside review, the SLA clock isn't running.
+    store().put("sessions", "vs_sla_na", {
+        "id": "vs_sla_na", "customer_id": "cus_p", "level": "lv_p",
+        "status": "approved", "reference": "sla-na-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    assert client.get("/d/sessions/vs_sla_na", headers=h).json()["review"] is None
