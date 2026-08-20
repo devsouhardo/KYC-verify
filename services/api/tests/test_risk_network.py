@@ -45,17 +45,29 @@ def table():
 
 
 def test_lookup_resolves_v4_v6_and_misses_honestly(table):
-    assert network.network_facts("103.108.140.7") == {
+    facts = network.network_facts("103.108.140.7")
+    assert {k: v for k, v in facts.items() if k != "ip_hash"} == {
         "country": "BD", "asn": 24432, "is_datacenter": False, "is_vpn": False,
     }
     assert network.network_facts("2400:cb00::1")["asn"] == 13335
     # Boundaries are inclusive on both ends.
     assert network.network_facts("134.209.0.0")["asn"] == 14061
     assert network.network_facts("134.209.255.255")["asn"] == 14061
-    # A gap between ranges is a miss, never the neighbouring range's answer.
-    assert network.network_facts("203.0.113.9") is None
+    # A gap between ranges yields no ASN — never the neighbouring range's
+    # answer — but still an ip_hash, which is all velocity counting needs.
+    gap = network.network_facts("203.0.113.9")
+    assert set(gap) == {"ip_hash"}
+    # Anything that isn't an address gets nothing, not a hash of the garbage.
     assert network.network_facts("not-an-ip") is None
     assert network.network_facts("") is None
+
+
+def test_ip_hash_is_stable_peppered_and_namespaced(table):
+    a = network.network_facts("103.108.140.7")["ip_hash"]
+    assert a == network.network_facts("103.108.140.7")["ip_hash"]
+    assert a != network.network_facts("103.108.140.8")["ip_hash"]
+    # Namespacing keeps the same input from colliding across features.
+    assert network.pseudonym("ip", "x") != network.pseudonym("device", "x")
 
 
 def test_hosting_and_vpn_asns_are_flagged(table):
@@ -67,11 +79,12 @@ def test_hosting_and_vpn_asns_are_flagged(table):
 
 
 def test_disabled_without_a_table():
-    """No cron run yet is the normal state on a fresh project: no facts, no
-    error, no effect on the journey."""
+    """No cron run yet is the normal state on a fresh project: no geo, no
+    error, no effect on the journey — and velocity counting still works,
+    because ip_hash needs no table."""
     network.reset_cache()
     objects().objects.pop(f"{settings().assets_bucket}/{network.TABLE_PATH}", None)
-    assert network.network_facts("134.209.1.1") is None
+    assert set(network.network_facts("134.209.1.1")) == {"ip_hash"}
     network.reset_cache()
 
 
@@ -127,7 +140,8 @@ def test_journey_records_network_at_consent_and_at_face(key, table):
     sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
 
     client.post("/j/consent", json={"token": token}, headers={"X-Forwarded-For": "103.108.140.7"})
-    assert store().get("sessions", sid)["signals"]["network"] == {
+    net = store().get("sessions", sid)["signals"]["network"]
+    assert {k: v for k, v in net.items() if k != "ip_hash"} == {
         "country": "BD", "asn": 24432, "is_datacenter": False, "is_vpn": False,
     }
 

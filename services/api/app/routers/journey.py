@@ -16,6 +16,7 @@ from app.decisions import decide
 from app.extraction import extractor, gate, ExtractionFailed, WrongDocument
 from app.face import face_client
 from app.risk import client_ip, network_facts
+from app.risk.velocity import device_hash, features as risk_features
 from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
 from app.webhooks import emit
 
@@ -107,6 +108,10 @@ def consent(body: ConsentBody, request: Request):
     # first contact is also the earliest honest place for the network lookup —
     # /v1/sessions is a server-to-server call and would geolocate the customer.
     parts = {} if body.signals is None else {**body.signals.model_dump()}
+    if parts:
+        # Written here, not derived at decision time: this is the key the
+        # velocity query matches other sessions' rows against (G3.3).
+        parts["device_hash"] = device_hash(parts)
     facts = network_facts(ip)
     if facts:
         parts["network"] = facts
@@ -685,13 +690,15 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
     outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited, doc.get("tamper", {}))
     if not level.get("auto_approve", True) and outcome == "approved":
         outcome, reasons = "review", ["auto_approve_disabled"]
+    reused = False
     if doc.get("live", True):
         # Fraud + compliance gates that can only demote, never approve: the
         # same face approved under a different ID number, and sanctions/PEP
         # screening (no-op until SCREENING_URL is configured).
         from app.screening import screen
 
-        extra = ["face_reuse"] if embed and _face_reuse(doc, embed) else []
+        reused = bool(embed) and _face_reuse(doc, embed)
+        extra = ["face_reuse"] if reused else []
         fields = doc["extraction"]["fields"]
         extra += screen((fields.get("full_name") or {}).get("value"), (fields.get("date_of_birth") or {}).get("value"))
         if extra:
@@ -700,11 +707,19 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
                 outcome = "review"
 
     decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    # Frozen with the decision, not recomputed later: these counts are what the
+    # decision was made on, and they keep moving afterwards (G3.3).
+    velocity = risk_features(
+        store().get("sessions", doc["id"]) or doc,
+        face_reuse=reused,
+        returning="returning_match" in scores,
+    )
     evidence = _evidence_paths(doc["id"], doc["customer_id"])
     store().update_session(
         doc["id"],
         lambda d: {
             **d, "face": scores, "decision": decision, "evidence_paths": evidence,
+            "risk_features": velocity,
             **({"face_embed": embed} if embed else {}),
             **({"tamper": doc["tamper"]} if "tamper" in doc else {}),
         },
