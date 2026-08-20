@@ -200,6 +200,21 @@ def _doc_quality(session_id: str) -> dict | None:
         return None
 
 
+def _tamper_signals(session_id: str) -> dict | None:
+    """Fused tamper_probability (G2.4) from the face service's per-signal
+    scores. Same fail-open contract as _doc_quality: a missed call costs
+    nothing but the fraud signal, never strands the applicant."""
+    if settings().local or not settings().face_service_url:
+        return None
+    from app.tamper import fuse
+
+    try:
+        raw = face_client().tamper_signals(session_id)
+        return {"probability": fuse(raw["signals"]), "signals": raw["signals"], "regions": raw["regions"]}
+    except Exception:
+        return None
+
+
 @router.post("/extract")
 def extract(body: TokenBody):
     doc = _session(body.token)
@@ -232,6 +247,11 @@ def extract(body: TokenBody):
             quality = _doc_quality(doc["id"])
             if quality and quality["quality_score"] < thresholds.get("quality_min", QUALITY_MIN_DEFAULT):
                 raise QualityRejected(quality["reason"])
+            # Raw upload bytes (pre-rectify, pre-quality-regrade): fused score
+            # stored now so decide() has it once face scoring completes.
+            tamper = _tamper_signals(doc["id"])
+            if tamper:
+                store().update_session(doc["id"], lambda d: {**d, "tamper": tamper})
         images = _load_doc_images(doc["id"])
         # Magic-byte validation (hardening ph2): the signed PUT pins the
         # content-type header, but only the bytes themselves prove JPEG.
@@ -582,6 +602,8 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
             scores = {"liveness": 0.95, "match": 0.35, "liveness_mode": "passive"}
         elif "challenge" in ref and not doc.get("face_challenge"):
             scores = {"liveness": 0.65, "match": 0.92, "liveness_mode": "passive"}
+        if "tamper" in ref:
+            doc = {**doc, "tamper": {"probability": 0.95, "signals": {}, "regions": []}}
         if "slow" in ref:
             time.sleep(min(30, 5))  # ponytail: 5 s locally; enough to exercise pending UI
 
@@ -605,7 +627,7 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
     embed = scores.pop("embed", None)
     level = store().get("levels", doc["level"]) or {}
     edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
-    outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited)
+    outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited, doc.get("tamper", {}))
     if not level.get("auto_approve", True) and outcome == "approved":
         outcome, reasons = "review", ["auto_approve_disabled"]
     if doc.get("live", True):
@@ -624,7 +646,14 @@ def _face_run(doc: dict, body: FaceBody) -> dict:
 
     decision = {"outcome": outcome, "reasons": reasons, "decided_by": "auto", "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     evidence = _evidence_paths(doc["id"], doc["customer_id"])
-    store().update_session(doc["id"], lambda d: {**d, "face": scores, "decision": decision, "evidence_paths": evidence, **({"face_embed": embed} if embed else {})})
+    store().update_session(
+        doc["id"],
+        lambda d: {
+            **d, "face": scores, "decision": decision, "evidence_paths": evidence,
+            **({"face_embed": embed} if embed else {}),
+            **({"tamper": doc["tamper"]} if "tamper" in doc else {}),
+        },
+    )
     doc = state.transition(store(), doc["id"], {"approved": state.APPROVED, "review": state.REVIEW, "declined": state.DECLINED}[outcome])
 
     store().bump_usage(doc["customer_id"], f"decisions_{outcome}")

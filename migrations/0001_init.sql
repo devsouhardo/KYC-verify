@@ -95,6 +95,7 @@ CREATE TABLE sessions (
   id_number_key  TEXT,                             -- normalized doc-number key for duplicate detection
   face_challenge JSONB,                            -- {prompt, issued_at}
   face           JSONB,                            -- scores {match, liveness, ...}
+  tamper         JSONB,                            -- {probability, signals, regions} — fused tamper score (G2.4)
   decision       JSONB,                            -- {outcome, reasons[], decided_by, reviewer_note, decided_at}
   evidence_paths JSONB,                            -- {name: {bucket, path, file_id}}
   face_embed     BYTEA,                            -- biometric template, opaque (envelope-ready)

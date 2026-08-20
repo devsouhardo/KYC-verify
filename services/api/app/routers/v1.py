@@ -139,6 +139,7 @@ def get_result(session_id: str, key=Depends(scoped("sessions"))):
         "decision": doc.get("decision", {}),
         "document": doc.get("extraction", {}),
         "face": doc.get("face", {}),
+        "tamper": doc.get("tamper", {}),
         "reference": doc["reference"],
         "evidence": evidence,
     }

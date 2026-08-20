@@ -7,6 +7,7 @@ returning a tamper score in ``[0, 1]``.
 """
 
 import argparse
+import importlib.util
 import json
 from pathlib import Path
 
@@ -26,6 +27,31 @@ def dummy_detect(image_path):
     checksum = sum((index + 1) * ord(character)
                    for index, character in enumerate(Path(image_path).name))
     return (checksum % 1000) / 1000.0
+
+
+_FUSED_MODULES = {}
+
+
+def _cross_service_module(name, path):
+    """Load a module by file path, not import: services/face and services/api
+    each have their own app.tamper, so a plain `import app.tamper` would be
+    ambiguous (same pattern services/api/tests/test_journey_quality.py uses
+    for the reverse direction)."""
+    if name not in _FUSED_MODULES:
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _FUSED_MODULES[name] = mod
+    return _FUSED_MODULES[name]
+
+
+def fused_detect(image_path):
+    """The real G2.4 detector: services/face's six per-signal scores
+    (app.tamper.score_tamper), fused by services/api's weighted-max combine
+    (app.tamper.fuse) -- the exact pipeline /j/extract runs."""
+    face_tamper = _cross_service_module("face_tamper_signals", REPO_ROOT / "services" / "face" / "app" / "tamper.py")
+    api_tamper = _cross_service_module("api_tamper_fusion", REPO_ROOT / "services" / "api" / "app" / "tamper.py")
+    return api_tamper.fuse(face_tamper.score_tamper(Path(image_path).read_bytes()))
 
 
 def _repo_path(path_value, repo_root=REPO_ROOT):
@@ -110,16 +136,19 @@ def main(argv=None):
                         help="directory containing fixture images (relative to repo root by default)")
     parser.add_argument("--dummy", action="store_true",
                         help="use the built-in deterministic dummy detector")
+    parser.add_argument("--fused", action="store_true",
+                        help="use the real G2.4 fused detector (score_tamper + fuse)")
     args = parser.parse_args(argv)
 
-    if not args.dummy:
-        parser.error("a tamper detector is not configured; pass --dummy")
+    if not (args.dummy or args.fused):
+        parser.error("a tamper detector is not configured; pass --dummy or --fused")
 
     manifest_path = _repo_path(args.manifest)
     with manifest_path.open(encoding="utf-8") as manifest_file:
         entries = _manifest_entries(json.load(manifest_file))
 
-    scored = run_evaluation(entries, _repo_path(args.fixtures_dir), dummy_detect)
+    detect = fused_detect if args.fused else dummy_detect
+    scored = run_evaluation(entries, _repo_path(args.fixtures_dir), detect)
     _print_report(scored, sweep(scored, DEFAULT_THRESHOLDS))
     return 0
 
