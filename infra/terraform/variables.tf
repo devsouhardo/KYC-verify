@@ -23,3 +23,20 @@ variable "sql_store" {
   type    = bool
   default = false # G0.8 flip: true points the API's Store at Cloud SQL (IAM connector)
 }
+variable "notification_from_email" {
+  type    = string
+  default = "notifications@veritas.example"
+}
+variable "twilio_enabled" {
+  type    = bool
+  default = false # cost-controlled; tenants have a second opt-in in /d/settings
+}
+variable "twilio_account_sid" {
+  type      = string
+  default   = ""
+  sensitive = true
+}
+variable "twilio_from_number" {
+  type    = string
+  default = ""
+}

@@ -114,13 +114,15 @@ const res = await fetch("https://api.veritas.example/v1/sessions", {
     level: "lv_default_kyc",
     reference: user.id,                                  // your ID, echoed everywhere
     redirect_url: `https://app.acme.com/verify/done?state=${nonce}`,
+    applicant_email: user.email,                         // optional result email
+    applicant_phone: user.phoneE164,                     // optional; SMS is flag-gated
   }),
 });
 const { id, url } = await res.json();
 // store id against the user, then send them to url</code></pre>
 
     <h3>2 · Hand the user the URL</h3>
-    <p class="sub">Redirect the browser, open it from your mobile app (SFSafariViewController / Chrome Custom Tabs — not a bare webview), or send it by SMS/email for async onboarding. Desktop users get an automatic QR handoff to their phone (see <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>).</p>
+    <p class="sub">Redirect the browser, open it from your mobile app (SFSafariViewController / Chrome Custom Tabs — not a bare webview), or send it by SMS/email for async onboarding. When tenant notifications are enabled, an optional <code>applicant_email</code> receives the final approved/declined result; review states alert the tenant address configured in dashboard settings. Delivery runs through Cloud Tasks, so SendGrid or Twilio downtime never blocks the decision. Desktop users get an automatic QR handoff to their phone (see <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>).</p>
 
     <h3>3 · Receive the webhook, fetch the result</h3>
 <pre><code>// Express — the only webhook handler you need

@@ -55,8 +55,10 @@ milestone groups (G0–G12) on the repo issues / project board.
 - **Pricing figures, revenue projections, fundraising, GTM sections** of the PDF
   are business content — not tracked on the engineering board. Billing
   *mechanics* (Stripe metering, plan gates) are G7.
-- **SMS OTP fallback** ships behind a flag (Twilio cost) in G9; email
-  notifications (SendGrid) are the default channel.
+- **SMS OTP fallback and result SMS** ship behind the environment-level
+  `TWILIO_ENABLED=0` flag (Twilio cost) in G9, plus a per-tenant opt-in; email
+  notifications (SendGrid) are the default channel. The Twilio auth token stays
+  in Secret Manager and is not mounted unless the environment flag is enabled.
 - **Sanctions/PEP data**: free official OFAC/UN/EU consolidated lists with
   in-house fuzzy matching first (G5); a commercial feed (Dow Jones etc.) is a
   drop-in behind the same interface when a customer's risk appetite pays for it.

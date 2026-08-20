@@ -283,6 +283,50 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.verify_origin
       }
       env {
+        name  = "NOTIFICATION_QUEUE"
+        value = google_cloud_tasks_queue.notifications.id
+      }
+      env {
+        name  = "NOTIFICATION_FROM_EMAIL"
+        value = var.notification_from_email
+      }
+      env {
+        name = "SENDGRID_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.sendgrid.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        # Global cost gate. Tenants also opt in independently in /d/settings.
+        name  = "TWILIO_ENABLED"
+        value = var.twilio_enabled ? "1" : "0"
+      }
+      dynamic "env" {
+        for_each = var.twilio_enabled ? {
+          TWILIO_ACCOUNT_SID = var.twilio_account_sid
+          TWILIO_FROM_NUMBER = var.twilio_from_number
+        } : {}
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = var.twilio_enabled ? { TWILIO_AUTH_TOKEN = true } : {}
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.twilio_auth_token.secret_id
+              version = "latest"
+            }
+          }
+        }
+      }
+      env {
         # Without this the API defaults to the stub extractor and live sessions
         # get canned fields — the ladder never reaches the processor below.
         name  = "OCR_PROVIDER"
@@ -409,6 +453,17 @@ resource "google_cloud_tasks_queue" "webhooks" {
   }
 }
 
+resource "google_cloud_tasks_queue" "notifications" {
+  name     = "veritas-notifications"
+  location = var.region
+  retry_config {
+    max_attempts  = 7
+    min_backoff   = "60s"
+    max_backoff   = "86400s"
+    max_doublings = 5
+  }
+}
+
 # ---------- Cloud Scheduler ----------
 resource "google_cloud_scheduler_job" "expire" {
   name     = "veritas-expire-sweep"
@@ -474,4 +529,20 @@ resource "google_secret_manager_secret" "pepper" {
     auto {}
   }
   # Value set out-of-band: gcloud secrets versions add api-key-pepper --data-file=-
+}
+
+resource "google_secret_manager_secret" "sendgrid" {
+  secret_id = "sendgrid-api-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band: gcloud secrets versions add sendgrid-api-key --data-file=-
+}
+
+resource "google_secret_manager_secret" "twilio_auth_token" {
+  secret_id = "twilio-auth-token"
+  replication {
+    auto {}
+  }
+  # Optional while var.twilio_enabled=false. Add a version before enabling.
 }

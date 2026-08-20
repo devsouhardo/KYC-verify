@@ -5,7 +5,7 @@ import time
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import state
 from app.auth import scoped
@@ -42,6 +42,26 @@ class CreateSession(BaseModel):
     locale: str = "en"
     expires_in: int = Field(default=0, ge=0)
     cancel_existing: bool = False
+    applicant_email: str = Field(default="", max_length=254)
+    applicant_phone: str = Field(default="", max_length=16)
+
+    @field_validator("applicant_email")
+    @classmethod
+    def valid_email(cls, value: str) -> str:
+        value = value.strip()
+        if value and (value.count("@") != 1 or "." not in value.rsplit("@", 1)[1]):
+            raise ValueError("applicant_email must be a valid email address")
+        return value
+
+    @field_validator("applicant_phone")
+    @classmethod
+    def valid_phone(cls, value: str) -> str:
+        import re
+
+        value = value.strip()
+        if value and not re.fullmatch(r"\+[1-9][0-9]{7,14}", value):
+            raise ValueError("applicant_phone must be E.164 (for example +15551234567)")
+        return value
 
 
 def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> dict:
@@ -88,6 +108,12 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         "attempts": {},
         "created_at": _now(),
         "expires_at_epoch": time.time() + expires_in,
+        "metadata": {
+            "notifications": {
+                **({"email": body.applicant_email} if body.applicant_email else {}),
+                **({"phone": body.applicant_phone} if body.applicant_phone else {}),
+            }
+        },
     }
     store().put("sessions", sid, doc)
     store().put("tokens", token, {"session_id": sid})
