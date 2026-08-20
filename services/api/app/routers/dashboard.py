@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, HTTPException
 from app import state
 from app.config import settings
 from app.db import store
+from app.ids import new_id
 from app.storage import objects, selfie_frame
 from app.webhooks import emit
 
@@ -18,13 +19,14 @@ router = APIRouter(prefix="/d")
 log = logging.getLogger("veritas.dashboard")
 
 
-def _dashboard_auth(authorization: str = "", dev_customer: str = "") -> dict:
-    """-> {customer_id, role}. Local mode trusts X-Dev-Customer; cloud verifies
-    the Firebase/Identity Platform ID token and reads custom claims."""
+def _dashboard_auth(authorization: str = "", dev_customer: str = "", dev_role: str = "") -> dict:
+    """-> {customer_id, role}. Local mode trusts X-Dev-Customer (and optionally
+    X-Dev-Role, default admin, so the /d access matrix is testable hermetically);
+    cloud verifies the Firebase/Identity Platform ID token and reads custom claims."""
     if settings().local:
         if not dev_customer:
             raise HTTPException(401, {"error": {"code": "unauthorized", "message": "X-Dev-Customer required locally."}})
-        return {"customer_id": dev_customer, "role": "admin"}
+        return {"customer_id": dev_customer, "role": dev_role or "admin"}
     if not authorization.startswith("Bearer "):
         raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
     import google.auth.transport.requests
@@ -474,6 +476,195 @@ def offboard(authorization: str = Header(default=""), x_dev_customer: str = Head
     )
     store().append_event("offboard", {"type": "offboard", "customer_id": user["customer_id"], "sessions": erased})
     return {"erased_sessions": erased}
+
+
+# ---- Team management (G10.5) ----
+# Self-serve replacement for scripts/set-dashboard-claims.py (kept, deprecated,
+# as a fallback). Members live in customers.metadata.team ({uid: {email, role,
+# status}}) rather than a new table — metadata is already a JSONB blob every
+# store backend round-trips (see get/patch_settings above), so no migration is
+# needed and the whole feature stays inside this router's boundary.
+
+TEAM_ROLES = ("admin", "reviewer", "viewer")
+
+
+def _valid_team_email(email: str) -> bool:
+    return isinstance(email, str) and 0 < len(email) <= 254 and email.count("@") == 1 and "." in email.rsplit("@", 1)[1]
+
+
+def _team_now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _team_dict(doc: dict) -> dict:
+    return doc.setdefault("metadata", {}).setdefault("team", {})
+
+
+def _ip_headers() -> tuple[dict, str]:
+    """ADC-authenticated call into Identity Platform's project-scoped admin
+    API — the exact pattern scripts/set-dashboard-claims.py already proves.
+    The issue pointed at firebase-admin; it isn't a dependency of this service
+    and the issue also forbids adding new ones, so this reuses the httpx + ADC
+    calls already living in that script instead (deviation noted in the PR)."""
+    import google.auth
+    import google.auth.transport.requests
+
+    creds, project = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    project = settings().project or project
+    creds.refresh(google.auth.transport.requests.Request())
+    return {"Authorization": f"Bearer {creds.token}", "x-goog-user-project": project}, project
+
+
+def _ip_lookup(email: str) -> dict | None:
+    import httpx
+
+    headers, project = _ip_headers()
+    r = httpx.post(f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:lookup", headers=headers, json={"email": [email]})
+    r.raise_for_status()
+    users = r.json().get("users", [])
+    return users[0] if users else None
+
+
+def _ip_set_claims(uid: str, customer_id: str, role: str) -> None:
+    import json
+
+    import httpx
+
+    headers, project = _ip_headers()
+    r = httpx.post(
+        f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:update",
+        headers=headers,
+        json={"localId": uid, "customAttributes": json.dumps({"customerId": customer_id, "role": role})},
+    )
+    r.raise_for_status()
+
+
+def _ip_revoke_claims(uid: str) -> None:
+    import httpx
+
+    headers, project = _ip_headers()
+    r = httpx.post(
+        f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:update",
+        headers=headers,
+        json={"localId": uid, "customAttributes": "{}"},
+    )
+    r.raise_for_status()
+
+
+def _ip_send_invite(email: str) -> None:
+    """Best-effort: accounts:sendOobCode (an Identity Platform email sign-in
+    link) targets an account that doesn't exist yet, so there is no localId to
+    stamp claims on. ponytail: claims land once an admin re-invites (or sets
+    their role) after that first sign-in creates the account — a provisioning
+    webhook would close the gap automatically but isn't built."""
+    import httpx
+
+    headers, project = _ip_headers()
+    httpx.post(
+        f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:sendOobCode",
+        headers=headers,
+        json={"requestType": "EMAIL_SIGNIN", "email": email, "canHandleCodeInApp": True},
+    ).raise_for_status()
+
+
+@router.get("/team")
+def list_team(authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    team = _team_dict(store().get("customers", user["customer_id"]) or {})
+    return {"data": sorted(({"uid": uid, **m} for uid, m in team.items()), key=lambda m: m["email"])}
+
+
+@router.post("/team/invite", status_code=201)
+def invite_team_member(body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    """Invite by email and set the customerId/role custom claims that
+    _dashboard_auth reads back on the next sign-in. Local mode (no real
+    Identity Platform) writes the same shape straight into the store, so the
+    flow is hermetically testable; cloud mode looks the user up and stamps
+    claims immediately, or emails a sign-in link when no account exists yet."""
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    email = (body.get("email") or "").strip().lower()
+    role = body.get("role")
+    if not _valid_team_email(email):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "A valid email is required."}})
+    if role not in TEAM_ROLES:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"role must be one of {TEAM_ROLES}."}})
+
+    doc = store().get("customers", user["customer_id"])
+    if not doc:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such customer."}})
+    team = _team_dict(doc)
+    if any(m["email"] == email for m in team.values()):
+        raise HTTPException(409, {"error": {"code": "conflict", "message": "Already a team member."}})
+
+    if settings().local:
+        uid, status = f"local:{email}", "active"
+    else:
+        existing = _ip_lookup(email)
+        if existing:
+            uid, status = existing["localId"], "active"
+            _ip_set_claims(uid, user["customer_id"], role)
+        else:
+            uid, status = f"pending:{email}", "invited"
+            try:
+                _ip_send_invite(email)
+            except Exception:
+                log.warning("invite email not sent to %s", email, exc_info=True)
+
+    team[uid] = {"email": email, "role": role, "status": status}
+    store().put("customers", user["customer_id"], doc)
+    store().put("audit", new_id("ev"), {
+        "type": "team_invited", "customer_id": user["customer_id"],
+        "uid": uid, "email": email, "role": role, "at": _team_now(),
+    })
+    return {"uid": uid, "email": email, "role": role, "status": status}
+
+
+@router.post("/team/{uid}/role")
+def set_team_role(uid: str, body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    role = body.get("role")
+    if role not in TEAM_ROLES:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"role must be one of {TEAM_ROLES}."}})
+    doc = store().get("customers", user["customer_id"])
+    member = _team_dict(doc).get(uid) if doc else None
+    if not member:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such team member."}})
+
+    if not settings().local and member["status"] == "active":
+        _ip_set_claims(uid, user["customer_id"], role)
+    member["role"] = role
+    store().put("customers", user["customer_id"], doc)
+    store().put("audit", new_id("ev"), {
+        "type": "team_role_changed", "customer_id": user["customer_id"], "uid": uid, "role": role, "at": _team_now(),
+    })
+    return {"uid": uid, **member}
+
+
+@router.post("/team/{uid}/remove")
+def remove_team_member(uid: str, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    doc = store().get("customers", user["customer_id"])
+    team = _team_dict(doc) if doc else {}
+    member = team.get(uid)
+    if not member:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such team member."}})
+
+    if not settings().local and member["status"] == "active":
+        _ip_revoke_claims(uid)
+    del team[uid]
+    store().put("customers", user["customer_id"], doc)
+    store().put("audit", new_id("ev"), {
+        "type": "team_removed", "customer_id": user["customer_id"], "uid": uid, "at": _team_now(),
+    })
+    return {"uid": uid, "removed": True}
 
 
 @router.get("/insights")

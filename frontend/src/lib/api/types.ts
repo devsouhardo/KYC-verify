@@ -217,6 +217,21 @@ export interface WebhookConfig {
   events: string[];
 }
 
+/** The three dashboard roles _dashboard_auth reads off the Identity Platform
+    custom claims (services/api/app/routers/dashboard.py) — no others exist. */
+export type TeamRole = "admin" | "reviewer" | "viewer";
+
+export const TEAM_ROLES: readonly TeamRole[] = ["admin", "reviewer", "viewer"];
+
+/** A dashboard team member. `status` is "invited" until they complete their
+    first Identity Platform sign-in (cloud only — local mode is always "active"). */
+export interface TeamMember {
+  uid: string;
+  email: string;
+  role: TeamRole;
+  status: "active" | "invited";
+}
+
 export interface CreateLinkInput {
   level: string;
   reference?: string;

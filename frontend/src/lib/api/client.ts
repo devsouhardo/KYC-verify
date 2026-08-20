@@ -26,6 +26,8 @@ import type {
   SessionDetail,
   SessionRow,
   SessionStatus,
+  TeamMember,
+  TeamRole,
   UploadKind,
   UploadTarget,
   WebhookConfig,
@@ -276,6 +278,29 @@ export const api = {
 
   webhook(): Promise<WebhookConfig> {
     return req<WebhookConfig>("/d/webhook", { dashboard: true });
+  },
+
+  async team(): Promise<TeamMember[]> {
+    const res = await req<{ data: TeamMember[] }>("/d/team", { dashboard: true });
+    return res.data;
+  },
+
+  /** Sets the customerId/role claims (or, cloud-side, emails a sign-in link
+      when the account doesn't exist yet). Admin only. */
+  inviteTeamMember(email: string, role: TeamRole): Promise<TeamMember> {
+    return req<TeamMember>("/d/team/invite", { method: "POST", json: { email, role }, dashboard: true });
+  },
+
+  setTeamRole(uid: string, role: TeamRole): Promise<TeamMember> {
+    return req<TeamMember>(`/d/team/${encodeURIComponent(uid)}/role`, {
+      method: "POST",
+      json: { role },
+      dashboard: true,
+    });
+  },
+
+  removeTeamMember(uid: string): Promise<{ uid: string; removed: boolean }> {
+    return req(`/d/team/${encodeURIComponent(uid)}/remove`, { method: "POST", dashboard: true });
   },
 };
 

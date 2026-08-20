@@ -1,0 +1,42 @@
+.lede {
+  color: var(--body);
+  max-width: 56ch;
+  margin: 0 0 var(--space-xl);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--negative-deep);
+  margin: 0 0 var(--space-lg);
+}
+
+.email {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pending {
+  font-size: 0.75rem;
+  color: var(--mute);
+}
+
+.roleSelect {
+  width: auto;
+  min-width: 8.5rem;
+  padding: 6px 10px;
+}
+
+.inviteForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+.confirmActions {
+  display: flex;
+  gap: var(--space-sm);
+  justify-content: flex-end;
+}

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Set the custom claims the dashboard auth verifies (customerId, role) on an
+"""DEPRECATED (G10.5): use the dashboard's Team page (POST /d/team/invite,
+POST /d/team/{uid}/role) instead — it's self-serve, admin-gated, and writes an
+audit event. This script is kept working as a break-glass fallback only.
+
+Set the custom claims the dashboard auth verifies (customerId, role) on an
 Identity Platform user. One-time per dashboard user; runs with ADC.
 
   python scripts/set-dashboard-claims.py <email> <customer_id> <admin|reviewer|viewer>
