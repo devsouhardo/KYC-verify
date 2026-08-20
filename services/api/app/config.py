@@ -22,6 +22,11 @@ class Settings(BaseModel):
     assets_bucket: str = os.getenv("ASSETS_BUCKET", "veritas-assets")
 
     api_key_pepper: str = os.getenv("API_KEY_PEPPER", "dev-pepper")
+    # Ed25519 seed (base64url, 32 raw bytes) the signed verification reports are
+    # signed with, and the credential issuer will reuse (G4.3/G6.2). Empty
+    # outside local/compose means reports refuse to sign rather than sign with
+    # a development key.
+    report_signing_key: str = os.getenv("REPORT_SIGNING_KEY", "")
     verify_base_url: str = os.getenv("VERIFY_BASE_URL", "http://localhost:5173")
 
     face_service_url: str = os.getenv("FACE_SERVICE_URL", "")

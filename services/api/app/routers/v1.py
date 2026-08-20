@@ -268,6 +268,51 @@ def get_result(session_id: str, key=Depends(scoped("sessions"))):
     }
 
 
+@router.get("/sessions/{session_id}/report")
+def get_report(session_id: str, key=Depends(scoped("sessions"))):
+    """The signed PDF record of a verification (G4.3): decision, checks,
+    evidence thumbnails, timeline, and an Ed25519 signature over the file. Also
+    filed as evidence, so the same bytes are retrievable later by file id."""
+    from fastapi.responses import Response
+
+    from app import report
+
+    doc = _own_session(session_id, key)
+    if doc["status"] not in state.TERMINAL | {state.REVIEW}:
+        raise HTTPException(409, {"error": {"code": "result_not_ready", "message": f"Session is {doc['status']}."}})
+    pdf = report.render(doc, store().events(session_id))
+    path = f"{session_id}/report.pdf"
+    objects().write(settings().evidence_bucket, path, pdf)
+    # One file id per session, reused on regeneration: a fresh fl_ per download
+    # would grow the file table for nothing and give auditors two names for the
+    # same record.
+    existing = (doc.get("evidence_paths") or {}).get("report")
+    file_id = existing["file_id"] if existing else new_id("fl")
+    store().put("files", file_id, {"customer_id": doc["customer_id"], "session_id": session_id, "bucket": settings().evidence_bucket, "path": path})
+    if not existing:
+        rec = {"bucket": settings().evidence_bucket, "path": path, "file_id": file_id}
+        store().update_session(session_id, lambda d: {**d, "evidence_paths": {**(d.get("evidence_paths") or {}), "report": rec}})
+    store().append_event(session_id, {"type": "report_issued", "file": file_id})
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="veritas-report-{session_id}.pdf"',
+            "X-Veritas-File-Id": file_id,
+        },
+    )
+
+
+@router.get("/report-key")
+def report_key():
+    """The public half of the report signing key — unauthenticated on purpose:
+    a signature nobody can check is not a signature. Pin the key_id, not the
+    URL, if you archive reports."""
+    from app import report
+
+    return {"alg": "Ed25519", "key_id": report.key_id(), "public_key": report.public_key_b64()}
+
+
 @router.get("/sessions")
 def list_sessions(status: str | None = None, created_after: str | None = None, limit: int = 50, cursor: str | None = None, key=Depends(scoped("sessions"))):
     limit = min(limit, 100)

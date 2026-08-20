@@ -355,6 +355,17 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+      env {
+        # Signs the audit-ready verification reports (G4.3). Absent, the API
+        # refuses to sign rather than falling back to the development key.
+        name = "REPORT_SIGNING_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.report_signing_key.secret_id
+            version = "latest"
+          }
+        }
+      }
       # G0.8 store flip: present only when var.sql_store=true. Rollback is the
       # same lever back (Firestore data stays untouched — see the cutover
       # runbook, scripts/RUNBOOK-g0-cutover.md).
@@ -545,4 +556,19 @@ resource "google_secret_manager_secret" "twilio_auth_token" {
     auto {}
   }
   # Optional while var.twilio_enabled=false. Add a version before enabling.
+}
+
+# The platform signing identity: Ed25519 seed (base64url, 32 raw bytes) behind
+# the signed verification reports, and the same key the credential issuer will
+# use (G6.2) rather than minting a second identity for the same signer.
+# Rotating it invalidates nothing already issued — old reports name their key id
+# and the public half stays published.
+resource "google_secret_manager_secret" "report_signing_key" {
+  secret_id = "report-signing-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band:
+  #   python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip('='))" \
+  #     | gcloud secrets versions add report-signing-key --data-file=-
 }
