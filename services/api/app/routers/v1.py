@@ -12,8 +12,8 @@ from app.auth import scoped
 from app.config import settings
 from app.db import store
 from app.ids import new_id, new_session_token
-from app.pipeline import expire_if_due, is_jpeg, run_extraction, thin
-from app.storage import DOC_BACK, DOC_FRONT, objects
+from app.pipeline import MAX_SELFIE_FRAMES, expire_if_due, is_jpeg, run_extraction, run_face, thin
+from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
 from app.webhooks import emit
 
 router = APIRouter(prefix="/v1")
@@ -193,6 +193,44 @@ async def upload_documents(
     # are left before the session goes to a human.
     body.update({k: out[k] for k in ("reason", "quality_reason", "attempts_left") if k in out})
     return body
+
+
+FRAME_MAX_BYTES = 1024 * 1024  # a selfie frame is ~60 KB; 1 MB is already generous
+
+
+@router.post("/sessions/{session_id}/liveness")
+async def submit_liveness(
+    session_id: str,
+    frames: list[UploadFile] = File(...),
+    key=Depends(scoped("sessions")),
+):
+    """Server-side liveness + match for API-only integrations (G4.2). Passive
+    only: a turn challenge needs a screen to show the prompt on and a burst
+    captured under it, which a server-to-server caller has neither of. Scores
+    the journey would have re-challenged go to the decision table instead, so
+    borderline liveness lands in review rather than approving quietly."""
+    doc = expire_if_due(_own_session(session_id, key))
+    # Same gate as the journey's selfie uploads: frames only while a face step
+    # is open, so evidence can never be overwritten after a decision.
+    if doc["status"] != state.FACE_PENDING:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot run face from {doc['status']}."}})
+    if not 1 <= len(frames) <= MAX_SELFIE_FRAMES:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"Send between 1 and {MAX_SELFIE_FRAMES} frames."}})
+
+    burst = [await f.read() for f in frames]
+    for i, data in enumerate(burst):
+        if len(data) > FRAME_MAX_BYTES:
+            raise HTTPException(413, {"error": {"code": "invalid_request", "message": f"Frame {i} exceeds {FRAME_MAX_BYTES // 1024} KB."}})
+        if not is_jpeg(data):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"Frame {i} must be a JPEG."}})
+    for i, data in enumerate(burst):
+        objects().write(settings().uploads_bucket, f"{session_id}/{selfie_frame(i)}", data)
+
+    run_face(doc, len(burst), active=False)
+    # Read the decision back rather than returning what run_face hands the
+    # journey: that payload is applicant-facing and must never carry reasons.
+    fresh = store().get("sessions", session_id) or doc
+    return {"id": session_id, "status": fresh["status"], "decision": fresh.get("decision", {})}
 
 
 @router.get("/sessions/{session_id}")

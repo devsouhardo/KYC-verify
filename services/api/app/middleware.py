@@ -71,9 +71,9 @@ class ApiGuards(BaseHTTPMiddleware):
 
         # Body cap: browser uploads never pass through here (they PUT straight
         # to GCS), so 1 MB is generous for JSON. The one exception is the
-        # API-only document upload (G4.1), which carries two image sides —
-        # each capped at upload_max_bytes by the endpoint itself.
-        limit = 2 * settings().upload_max_bytes if request.url.path.endswith("/documents") else BODY_LIMIT
+        # API-only upload routes (G4.1/G4.2), which carry image bytes — the
+        # endpoints cap each side and each frame themselves.
+        limit = 2 * settings().upload_max_bytes if request.url.path.endswith(("/documents", "/liveness")) else BODY_LIMIT
         length = request.headers.get("content-length")
         if length and int(length) > limit:
             return _err(413, "invalid_request", f"Request body exceeds {limit // (1024 * 1024)} MB.")

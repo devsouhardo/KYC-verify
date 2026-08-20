@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# API-only integration path (G4.1): no hosted journey, no browser — the
-# customer POSTs the document sides and the session walks the same milestones.
+# API-only integration path (G4.1, G4.2): no hosted journey, no browser — the
+# customer POSTs the document sides and the selfie burst, and the session
+# walks the same milestones the browser journey does.
 # Usage: API_URL=http://localhost:8000 TEST_KEY=vk_test_... ./e2e/api-only.sh
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -23,19 +24,30 @@ new_session() { api -X POST "$API_URL/v1/sessions" -H 'Content-Type: application
 
 # 1. Upload front+back -> the document leg runs and the session reaches face_pending.
 ref="api-only-$RANDOM"
-out=$(new_session "$ref"); sid=$(jq -r .id <<<"$out"); token=$(jq -r .url <<<"$out" | sed 's|.*/s/||')
+out=$(new_session "$ref"); sid=$(jq -r .id <<<"$out")
 up=$(api -X POST "$API_URL/v1/sessions/$sid/documents" -F "front=@$FRONT" -F "back=@$FRONT")
 echo "upload -> $(jq -c '{status, fields: (.document.fields | keys)}' <<<"$up")"
 [ "$(jq -r .status <<<"$up")" = face_pending ] || fail "upload did not reach face_pending: $up"
 [ "$(jq -r .document.fields.id_number.value <<<"$up")" != null ] || fail "no extracted fields in the upload response"
 
-# 2. Same milestones as the journey: finish the face step and read the result.
-curl -s -X POST "$API_URL/j/confirm" -H 'Content-Type: application/json' -d "{\"token\":\"$token\"}" >/dev/null
-curl -s -X POST "$API_URL/j/face" -H 'Content-Type: application/json' -d "{\"token\":\"$token\"}" >/dev/null
+# 2. Face step through the API door too — no browser anywhere in this journey.
+live=$(api -X POST "$API_URL/v1/sessions/$sid/liveness" \
+  -F "frames=@$FRONT" -F "frames=@$FRONT" -F "frames=@$FRONT")
+echo "liveness -> $(jq -c '{status, outcome: .decision.outcome}' <<<"$live")"
+[ "$(jq -r .decision.outcome <<<"$live")" = approved ] || fail "API-only liveness did not approve: $live"
 status=$(api "$API_URL/v1/sessions/$sid/result" | jq -r .status)
 [ "$status" = approved ] || fail "API-only session ended $status, wanted approved"
 
-# 3. Not-a-JPEG is rejected before any pipeline spend.
+# 3. Passive only: the fixture the hosted journey answers with a turn prompt
+# must reach a human through this door instead.
+out=$(new_session "api-challenge-$RANDOM"); ch_sid=$(jq -r .id <<<"$out")
+api -X POST "$API_URL/v1/sessions/$ch_sid/documents" -F "front=@$FRONT" >/dev/null
+ch=$(api -X POST "$API_URL/v1/sessions/$ch_sid/liveness" -F "frames=@$FRONT")
+echo "passive-only -> $(jq -c '{status, reasons: .decision.reasons}' <<<"$ch")"
+[ "$(jq -r .status <<<"$ch")" = review ] || fail "borderline liveness did not route to review: $ch"
+[ "$(jq -r '.prompt // "none"' <<<"$ch")" = none ] || fail "API door issued an active challenge"
+
+# 4. Not-a-JPEG is rejected before any pipeline spend.
 out=$(new_session "api-badbytes-$RANDOM"); bad_sid=$(jq -r .id <<<"$out")
 BAD=$(mktemp /tmp/veritas-bad-XXXX.gif); printf 'GIF89a not a jpeg' > "$BAD"
 code=$(api -o /tmp/veritas-bad-resp.json -w '%{http_code}' -X POST "$API_URL/v1/sessions/$bad_sid/documents" -F "front=@$BAD")
@@ -44,7 +56,7 @@ rm -f "$BAD"
 echo "non-JPEG -> $code $(jq -c .error.code /tmp/veritas-bad-resp.json)"
 [ "$(api "$API_URL/v1/sessions/$bad_sid" | jq -r .status)" = created ] || fail "rejected upload still moved the session"
 
-# 4. Oversized body is refused by the guard, not by the pipeline. Pushing 17 MB
+# 5. Oversized body is refused by the guard, not by the pipeline. Pushing 17 MB
 # is only worth it locally — against a deployed API it would cost a slow
 # upload on every deploy, and the unit suite already pins the per-side cap.
 if [[ "$API_URL" == *localhost* || "$API_URL" == *127.0.0.1* ]]; then
@@ -55,4 +67,4 @@ if [[ "$API_URL" == *localhost* || "$API_URL" == *127.0.0.1* ]]; then
   echo "oversized -> $code $(jq -c .error.code /tmp/veritas-big-resp.json)"
 fi
 
-echo "api-only OK: upload -> extraction -> decision, plus the two rejection paths, against $API_URL"
+echo "api-only OK: upload -> extraction -> liveness -> decision, passive-only routing, and the rejection paths, against $API_URL"

@@ -132,7 +132,22 @@
 200 →
 { "id": "vs_9f2k3j1m8q0x", "status": "doc_captured", "reason": "quality_rejected",
   "quality_reason": "blur", "attempts_left": 2 }</code></pre>
-    <p class="sub">Accepted while the session is <code>created</code> or <code>doc_captured</code> — a retake after a failed extraction lands back there; any other status is <code>409 bad_state</code>. Non-JPEG bytes return <code>400</code> and an oversized side <code>413</code>, neither of which spends an extraction attempt. Consent is yours to collect and record before this call: this door has no applicant-facing consent step, and the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a> assumes the record exists on your side. The face step still runs in the hosted journey — hand the applicant the session <code>url</code> once the document is accepted.</p>
+    <p class="sub">Accepted while the session is <code>created</code> or <code>doc_captured</code> — a retake after a failed extraction lands back there; any other status is <code>409 bad_state</code>. Non-JPEG bytes return <code>400</code> and an oversized side <code>413</code>, neither of which spends an extraction attempt. Consent is yours to collect and record before this call: this door has no applicant-facing consent step, and the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a> assumes the record exists on your side. The face step follows below.</p>
+
+    <h3><span class="verb post">POST</span>/v1/sessions/{id}/liveness</h3>
+    <p class="sub">The face step, server-side: post the selfie burst as multipart <code>frames</code> (1 to 64 JPEGs, 1 MB each) and the session is scored and decided in the same call. Send the frames in capture order — the first one becomes the stored selfie evidence. Accepted only while the session is <code>face_pending</code>, i.e. after a document has extracted; anything else is <code>409 bad_state</code>, which also seals the evidence once a decision exists.</p>
+<pre><code>curl https://api.veritas.example/v1/sessions/vs_9f2k3j1m8q0x/liveness \
+  -H "Authorization: Bearer vk_live_…" \
+  -F frames=@selfie-000.jpg -F frames=@selfie-001.jpg -F frames=@selfie-002.jpg
+
+200 →
+{
+  "id": "vs_9f2k3j1m8q0x",
+  "status": "review",
+  "decision": { "outcome": "review", "reasons": ["liveness_borderline"],
+                "decided_by": "auto", "decided_at": "2026-08-15T14:03:41Z" }
+}</code></pre>
+    <p class="callout"><b>Passive liveness only.</b> The hosted journey answers a borderline liveness score with a randomized active challenge — a turn prompt shown on screen and a fresh burst captured under it. Server-to-server there is no screen to show a prompt on and no way to prove the burst was captured after it, so this endpoint scores one passive burst and stops. The consequence is a policy one, and deliberate: a score the journey would have re-challenged is routed to a human here instead of approving. Expect a higher review rate than the hosted flow, and use the hosted journey (or the mobile SDKs) where active liveness assurance matters.</p>
 
     <h3><span class="verb get">GET</span>/v1/sessions/{id}</h3>
     <p class="sub">Current status only — cheap to poll, though <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a> are the intended signal.</p>
