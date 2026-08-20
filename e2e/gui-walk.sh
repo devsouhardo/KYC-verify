@@ -35,8 +35,13 @@ playwright screenshot --viewport-size=390,760 --wait-for-timeout="${SHOT_WAIT_MS
 for f in 1-consent 2-capture 3-selfie 4-result 5-embed; do
   [ -s "artifacts/gui-$f.png" ] || { echo "FAIL: screenshot gui-$f missing"; exit 1; }
 done
-# Non-empty is not enough: a boot spinner or error screen is a valid PNG. Four
-# identical shots mean the GUI never advanced, so demand they actually differ.
-[ "$(md5sum artifacts/gui-*.png | cut -d' ' -f1 | sort -u | wc -l)" -gt 1 ] \
-  || { echo "FAIL: all 4 screenshots identical — GUI never rendered past boot"; exit 1; }
+# Non-empty is not enough: a boot spinner or error screen is a valid PNG. The
+# four journey shots must be pairwise distinct — each one is a different screen.
+# Globbing all five and asking for >1 unique was too weak: the embed shot always
+# differs, so the check passed even when every journey screen was the identical
+# "link isn't valid" error (what a missing CORS header on the API looks like).
+u=$(md5sum artifacts/gui-1-consent.png artifacts/gui-2-capture.png \
+      artifacts/gui-3-selfie.png artifacts/gui-4-result.png | cut -d' ' -f1 | sort -u | wc -l)
+[ "$u" -eq 4 ] \
+  || { echo "FAIL: only $u distinct journey screens of 4 — GUI never advanced (CORS? boot error?)"; exit 1; }
 echo "gui-walk OK: 5 screens captured in e2e/artifacts/"
