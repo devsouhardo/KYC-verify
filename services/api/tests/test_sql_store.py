@@ -357,3 +357,58 @@ def test_watchlist_load_replaces_by_version_and_stays_idempotent(sql_store):
     assert row["names"] == ["ramon abbas", "hushpuppi"]      # TEXT[] round-trips
     assert row["meta"]["primary_name"] == "Ramón ABBAS"      # JSONB round-trips
     assert row["loaded_at"].endswith("Z")                    # same ISO shape as memory
+
+
+def _synthetic_entries(n: int) -> list[dict]:
+    """A pool big enough that no single token is rare — the case a GIN index has
+    to survive, not a table of unique strings where anything looks fast."""
+    from app.compliance.names import normalize
+
+    first = ["mohammed", "vladimir", "yusuf", "ali", "nikolai", "saddam", "ayman",
+             "viktor", "abdul", "semion", "ramon", "hassan", "ibrahim", "omar"]
+    last = ["abbas", "petrov", "tikriti", "majid", "zawahiri", "bout", "yasin",
+            "mogilevich", "rahman", "tsvetkov", "milosevic", "omar", "khan"]
+    out = []
+    for i in range(n):
+        name = f"{first[i % len(first)]} {last[(i // len(first)) % len(last)]} {i}"
+        out.append({
+            "entry_id": str(i), "names": [normalize(name)], "dob": f"19{50 + i % 50}",
+            "meta": {"primary_name": name, "type": "individual", "dobs": [f"19{50 + i % 50}"]},
+        })
+    return out
+
+
+def test_screening_1000_checks_against_50k_rows_stays_in_budget(sql_store):
+    """G5.2 timing gate: 1,000 checks against a 50k-row table under 100s.
+
+    This measures the index, not the scorer. Without the GIN index on tokens
+    every one of those checks is a sequential scan of 50k rows, so the assertion
+    below is really "the index is being used" — and EXPLAIN says so directly."""
+    import time
+
+    import sqlalchemy as sa
+
+    from app.compliance import match
+
+    CHECKS = 1000
+    s = sql_store
+    s.load_watchlist("perf", "n2-perf", _synthetic_entries(50_000))
+    assert {r["list"]: r["rows"] for r in s.watchlist_status()}["perf"] == 50_000
+
+    with s._engine.connect() as conn:
+        plan = "\n".join(row[0] for row in conn.execute(sa.text(
+            "EXPLAIN SELECT id FROM watchlist_entries "
+            "WHERE tokens && CAST(ARRAY['mhmd','rhmn'] AS text[])"
+        )))
+    assert "watchlist_entries_tokens" in plan, plan   # the GIN index...
+    assert "Seq Scan" not in plan, plan               # ...and nothing falling back
+
+    started = time.time()
+    for i in range(CHECKS):
+        rows = s.search_watchlist(match.query_tokens(f"Mohammed Rahman {i}"))
+        match.rank("Mohammed Rahman", "1975", rows)
+    elapsed = time.time() - started
+
+    assert elapsed < 100, f"{CHECKS} checks took {elapsed:.1f}s"
+    print(f"\n{CHECKS} checks against 50k rows: {elapsed:.2f}s total, "
+          f"{elapsed / CHECKS * 1000:.1f}ms per check")

@@ -264,7 +264,11 @@ CREATE TABLE watchlist_entries (
   names        TEXT[] NOT NULL DEFAULT '{}',      -- normalized, primary first
   dob          TEXT NOT NULL DEFAULT '',          -- 'YYYY-MM-DD' or 'YYYY' or ''
   meta         JSONB NOT NULL DEFAULT '{}',       -- raw names, aliases, programs, all dobs
+  tokens       TEXT[] NOT NULL DEFAULT '{}',      -- literal name tokens + phonetic keys
   load_version TEXT NOT NULL,                     -- content hash + normalizer revision
   loaded_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX watchlist_entries_by_list ON watchlist_entries (list, loaded_at DESC);
+-- Candidate retrieval is an array-overlap on tokens; GIN is what keeps a check
+-- against the full lists inside its latency budget (db.py search_watchlist).
+CREATE INDEX watchlist_entries_tokens ON watchlist_entries USING GIN (tokens);

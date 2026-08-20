@@ -41,6 +41,7 @@ class Store(Protocol):
     def analytics(self, customer_id: str, since: date, metric: str) -> list[dict]: ...
     def load_watchlist(self, list_name: str, version: str, entries: list[dict]) -> dict: ...
     def watchlist_status(self) -> list[dict]: ...
+    def search_watchlist(self, tokens: list[str], limit: int = 200) -> list[dict]: ...
 
 
 class MemoryStore:
@@ -185,6 +186,16 @@ class MemoryStore:
             })
             row["rows"] += 1
         return sorted(out.values(), key=lambda r: r["list"])
+
+    def search_watchlist(self, tokens: list[str], limit: int = 200) -> list[dict]:
+        wanted = set(tokens)
+        hits = []
+        for r in self._data.get("watchlistEntries", {}).values():
+            overlap = len(wanted & set(r["tokens"]))
+            if overlap:
+                hits.append((overlap, r))
+        hits.sort(key=lambda h: (-h[0], h[1]["id"]))
+        return [dict(r) for _, r in hits[:limit]]
 
 
 # ---------- SQLStore doc <-> row mapping ----------
@@ -357,11 +368,18 @@ def _risk_label_doc(r: dict) -> dict:
 def _watchlist_row(list_name: str, version: str, at, entry: dict) -> dict:
     """One watchlist_entries row. Shared by both stores so a parser change can
     never mean two shapes; `at` is a datetime on SQL and an ISO string in
-    memory, and both get() and watchlist_status() hand back ISO either way."""
+    memory, and both get() and watchlist_status() hand back ISO either way.
+
+    The retrieval keys are derived here rather than in the parser: they are an
+    index, not list data, and deriving them in one place is what keeps them in
+    step with the query side."""
+    from app.compliance.match import index_tokens
+
+    names = list(entry["names"])
     return {
         "id": f"{list_name}:{entry['entry_id']}",
         "list": list_name, "entry_id": entry["entry_id"],
-        "names": list(entry["names"]), "dob": entry.get("dob", ""),
+        "names": names, "dob": entry.get("dob", ""), "tokens": index_tokens(names),
         "meta": entry.get("meta", {}), "load_version": version, "loaded_at": at,
     }
 
@@ -374,7 +392,7 @@ def _watchlist_entry_doc(r: dict) -> dict:
     return {
         "id": r["id"], "list": r["list"], "entry_id": r["entry_id"],
         "names": list(r["names"]), "dob": r["dob"], "meta": r["meta"],
-        "load_version": r["load_version"], "loaded_at": _iso(r["loaded_at"]),
+        "tokens": list(r["tokens"]), "load_version": r["load_version"], "loaded_at": _iso(r["loaded_at"]),
     }
 
 
@@ -753,6 +771,32 @@ class SQLStore:
             return [
                 {"list": r["list"], "version": r["version"], "loaded_at": _iso(r["loaded_at"]), "rows": int(r["rows"])}
                 for r in conn.execute(q).mappings()
+            ]
+
+    def search_watchlist(self, tokens: list[str], limit: int = 200) -> list[dict]:
+        """Candidate rows sharing at least one retrieval key, most shared first.
+
+        The GIN index answers the `&&`; the ordering then costs one array
+        intersection per surviving row, which is what keeps a common token like
+        a popular given name from truncating the real hit out of the limit."""
+        if not tokens:
+            return []
+        sql = self._sa.text("""
+            SELECT id, list, entry_id, names, dob, meta, tokens,
+                   cardinality(ARRAY(SELECT unnest(tokens) INTERSECT SELECT unnest(CAST(:q AS text[])))) AS overlap
+            FROM watchlist_entries
+            WHERE tokens && CAST(:q AS text[])
+            ORDER BY overlap DESC, id
+            LIMIT :lim
+        """)
+        with self._engine.begin() as conn:
+            return [
+                {
+                    "id": r["id"], "list": r["list"], "entry_id": r["entry_id"],
+                    "names": list(r["names"]), "dob": r["dob"], "meta": r["meta"],
+                    "tokens": list(r["tokens"]),
+                }
+                for r in conn.execute(sql, {"q": list(tokens), "lim": limit}).mappings()
             ]
 
 

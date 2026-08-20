@@ -88,3 +88,13 @@ def test_journey_attached_fields_have_columns():
 def test_extracted_field_values_are_envelope_ready():
     body = _table_body("extracted_fields")
     assert "value" in body and "BYTEA" in body and "key_version" in body
+
+
+def test_watchlist_table_carries_its_retrieval_index():
+    """A column or index added in a versions/ migration but forgotten in
+    0001_init.sql leaves a freshly bootstrapped database quietly different from
+    a migrated one — and here the difference is a sequential scan per check."""
+    body = _table_body("watchlist_entries")
+    for column in ("list", "entry_id", "names", "dob", "meta", "tokens", "load_version", "loaded_at"):
+        assert re.search(rf"^\s+{column}\s", body, re.MULTILINE), f"watchlist_entries.{column} missing"
+    assert "USING GIN (tokens)" in SQL, "the tokens overlap index is not in the DDL"

@@ -150,12 +150,12 @@ def test_un_reads_both_individuals_and_entities():
     assert "hum" in entity["names"]
 
 
-def test_un_keeps_non_latin_names_intact():
-    """Cyrillic breves and Indic vowel signs are letters, not decoration —
-    folding them away would leave the entry matching nothing."""
+def test_un_transliterates_non_latin_names():
+    """A Cyrillic entry has to land in the same alphabet as the passport name
+    it will be screened against, or the two can never meet (G5.2)."""
     row = _by_id(lists.parse_un(UN_XML), "7000001")
     assert row["names"] == [normalize("Владимир Петров")]
-    assert row["names"][0] == "владимир петров"
+    assert row["names"][0] == "vladimir petrov"
     assert row["dob"] == "1971-03-09"
 
 
