@@ -77,6 +77,30 @@ class JourneyClient(baseUrl: String, private val token: String) {
 
     fun extract(): JSONObject = request("POST", url("j/extract"), JSONObject().put("token", token))
 
+    /** `POST /j/confirm`. Edits are marked `edited`, never treated as OCR truth. */
+    fun confirm(edits: Map<String, String> = emptyMap()): String {
+        val json = JSONObject().also { e -> edits.forEach { (k, v) -> e.put(k, v) } }
+        return request("POST", url("j/confirm"), JSONObject().put("token", token).put("edits", json)).getString("status")
+    }
+
+    /**
+     * `POST /j/face`. Scores the selfie frames uploaded so far. The server may
+     * answer with a turn prompt instead of a verdict — capture.LivenessCapture
+     * owns that loop.
+     */
+    fun face(frameCount: Int): FaceResult {
+        val json = request("POST", url("j/face"), JSONObject().put("token", token).put("frame_count", frameCount))
+        if (json.getString("status") != "challenge") {
+            return FaceResult.Done(json.getString("status"), json.optString("redirect_url", "").ifEmpty { null })
+        }
+        return FaceResult.Challenge(
+            prompt = json.getString("prompt"),
+            reason = json.optString("reason", "").ifEmpty { null },
+            observed = json.optString("observed", "").ifEmpty { null },
+            expected = json.optString("expected", "").ifEmpty { null },
+        )
+    }
+
     fun abandon(): String = request("POST", url("j/abandon"), JSONObject().put("token", token)).getString("status")
 
     private fun url(path: String) = URL(base, path)
@@ -131,5 +155,22 @@ data class Bootstrap(
 )
 
 data class UploadSlot(val url: URL, val path: String, val headers: Map<String, String>)
+
+/** What `POST /j/face` answers: a verdict, or one more turn to record. */
+sealed class FaceResult {
+    data class Done(val status: String, val redirectUrl: String?) : FaceResult()
+
+    /**
+     * `reason`/`observed`/`expected` are absent on the first prompt and present
+     * on a re-issue — they say why the last burst didn't count, which is what
+     * the corrective line shown to the applicant is built from.
+     */
+    data class Challenge(
+        val prompt: String,
+        val reason: String? = null,
+        val observed: String? = null,
+        val expected: String? = null,
+    ) : FaceResult()
+}
 
 class JourneyException(val code: String, message: String, val status: Int) : IOException(message)

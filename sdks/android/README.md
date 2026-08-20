@@ -1,8 +1,8 @@
 # Veritas Android SDK
 
-Native document capture for the `/j/…` journey: CameraX preview with a
-document edge guide, an on-device quality gate, and a direct-to-GCS upload of
-the still. The shared behavior contract is
+Native capture for the `/j/…` journey: CameraX preview with a document edge
+guide, an on-device quality gate, a direct-to-GCS upload of the still, and the
+selfie burst + active-liveness loop. The shared behavior contract is
 [../README-contract.md](../README-contract.md).
 
 ```kotlin
@@ -32,6 +32,41 @@ level and every installed app follows on its next session.
 Preview frames are scored continuously (that is what drives the edge guide);
 the still is scored again before it is uploaded, because a shutter press can
 land on a blurrier frame than the one the guide approved.
+
+## Selfie + liveness
+
+```kotlin
+val liveness = LivenessCapture(client)
+liveness.bind(context, lifecycleOwner, previewView) { upright ->
+    tiltHint.isVisible = !upright          // a tilted phone crops the face out
+}
+
+liveness.start(
+    context,
+    onPhase = { phase, challenge ->
+        overlay.show(phase, challenge)     // oval guide, turn wash + chevron
+        title.text = challenge?.let { promptMessage(it.prompt) } ?: "Hold still…"
+        hint.text = challenge?.let { challengeGuidance(it) }
+    },
+    onResult = { it.onSuccess { done -> showResult(done.status) } },
+)
+```
+
+Same shape as the web journey (`frontend/src/routes/journey/Selfie.tsx`): a
+6-frame hold-still burst feeds passive liveness and the face match, then the
+server answers `POST /j/face` with a randomized turn prompt that has to be
+recorded as a 10-frame guided burst. A wrong or missing turn comes back as a
+**fresh prompt with the reason attached** — `challengeGuidance()` turns that
+into the corrective line — and the loop repeats until the server decides. Frame
+indices are one continuous sequence across bursts (straight → turn), and each
+frame's PUT starts as soon as it is encoded.
+
+Cues the applicant gets while their eyes are off the screen: one buzz when
+recording starts, a triple when the turn is captured. `FaceGuideOverlay`
+pulses the oval while recording and holds still instead when the system
+animator scale is 0 (Android's reduced-motion setting). Black warm-up frames
+are re-grabbed rather than spent — that is all the frame selection there is;
+the server grades everything else.
 
 ## Storage
 

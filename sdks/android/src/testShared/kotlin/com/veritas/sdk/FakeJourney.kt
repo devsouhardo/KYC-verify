@@ -25,6 +25,13 @@ class FakeJourney(
     /** Every PUT that arrived: the signed headers and the bytes. */
     val uploads = CopyOnWriteArrayList<Upload>()
 
+    /** `frame_count` of every `/j/face` call, in order. */
+    val faceCalls = CopyOnWriteArrayList<Int>()
+
+    /** What the next `/j/face` answers — script it to drive the challenge loop. */
+    @Volatile
+    var face: (Int) -> JSONObject = { approved() }
+
     data class Upload(val path: String, val headers: Map<String, String>, val body: ByteArray)
 
     private val thread = Thread {
@@ -97,6 +104,14 @@ class FakeJourney(
 
             method == "POST" && path == "/j/warmup" -> JSONObject().put("ok", true)
 
+            method == "POST" && path == "/j/confirm" -> JSONObject().put("status", "face_pending")
+
+            method == "POST" && path == "/j/face" -> {
+                val count = JSONObject(body.decodeToString()).getInt("frame_count")
+                faceCalls += count
+                face(count)
+            }
+
             else -> return error(409, "bad_state", "Cannot do that from this state.")
         }
         return http(200, json.toString())
@@ -111,6 +126,16 @@ class FakeJourney(
         val bytes = body.toByteArray()
         return ("HTTP/1.1 $status OK\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n" +
             "Connection: close\r\n\r\n").toByteArray() + bytes
+    }
+
+    companion object {
+        /** The shapes `/j/face` really returns (app/pipeline.py `_issue_challenge`). */
+        fun approved(status: String = "approved") = JSONObject().put("status", status).put("redirect_url", "")
+
+        fun challenge(prompt: String, reason: String? = null, observed: String? = null, expected: String? = null) =
+            JSONObject().put("status", "challenge").put("prompt", prompt).also {
+                if (reason != null) it.put("reason", reason).put("observed", observed).put("expected", expected)
+            }
     }
 
     override fun close() {

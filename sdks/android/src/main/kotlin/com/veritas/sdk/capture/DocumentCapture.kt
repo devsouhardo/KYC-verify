@@ -1,7 +1,6 @@
 package com.veritas.sdk.capture
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
@@ -131,7 +130,7 @@ class DocumentCapture(
 
     /** Gate the encoded still, PUT it, then zero the buffer. */
     internal fun upload(kind: String, jpeg: ByteArray, docType: String?, corners: List<Pair<Float, Float>>?): Quality {
-        val quality = policy?.let { measureJpeg(jpeg, it) } ?: Quality(0.0, 0.0, emptyList())
+        val quality = policy?.let { CaptureQuality.measureJpeg(jpeg, it) } ?: Quality(0.0, 0.0, emptyList())
         if (!quality.ok) return quality
         try {
             client.put(client.uploadSlot(kind, docType = docType, corners = corners), jpeg)
@@ -139,26 +138,6 @@ class DocumentCapture(
             jpeg.fill(0)
         }
         return quality
-    }
-
-    /** Decode just far enough to score: the analysis size, never a full bitmap. */
-    private fun measureJpeg(jpeg: ByteArray, gate: QualityPolicy): Quality {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
-        val sample = generateSequence(1) { it * 2 }
-            .first { maxOf(bounds.outWidth, bounds.outHeight) / it <= CaptureQuality.ANALYSIS_MAX_SIDE }
-        val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: return Quality(0.0, 0.0, listOf(QualityWarning.BLUR))
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val luma = ByteArray(pixels.size) { i ->
-            val p = pixels[i]
-            val v = 0.299 * ((p shr 16) and 0xFF) + 0.587 * ((p shr 8) and 0xFF) + 0.114 * (p and 0xFF)
-            v.toInt().coerceIn(0, 255).toByte()
-        }
-        val (w, h) = bitmap.width to bitmap.height
-        bitmap.recycle()
-        return CaptureQuality.measureLuma(luma, w, h, w, gate)
     }
 
     fun release() {

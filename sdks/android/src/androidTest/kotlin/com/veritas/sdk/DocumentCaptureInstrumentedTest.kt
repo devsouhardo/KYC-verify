@@ -98,7 +98,11 @@ class DocumentCaptureInstrumentedTest {
 
         val dirs = listOfNotNull(context.filesDir, context.cacheDir, context.noBackupFilesDir, context.externalCacheDir)
         val images = dirs.flatMap { it.walkTopDown().filter(File::isFile).toList() }
-            .filter { it.length() > 0 && (it.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp") || it.readMagic()) }
+            // JPEG only: that is the only thing the capture path can produce, and
+            // a library module's test app IS the target app — the guide-state
+            // PNGs the overlay tests leave for `adb pull` live in these same
+            // dirs and would otherwise fail this on every second run.
+            .filter { it.length() > 0 && (it.extension.lowercase() in setOf("jpg", "jpeg") || it.readMagic()) }
         assertEquals("no captured image may survive on device: $images", emptyList<File>(), images)
     }
 
@@ -137,14 +141,14 @@ class DocumentCaptureInstrumentedTest {
 /** Mints a real session against a running dev stack, the way a customer backend would. */
 class LiveSession private constructor(val id: String, val token: String) {
     companion object {
-        fun create(apiUrl: String, apiKey: String): LiveSession {
+        fun create(apiUrl: String, apiKey: String, reference: String = "android-e2e"): LiveSession {
             val conn = (java.net.URL("$apiUrl/v1/sessions").openConnection() as java.net.HttpURLConnection).apply {
                 requestMethod = "POST"
                 setRequestProperty("Authorization", "Bearer $apiKey")
                 setRequestProperty("Content-Type", "application/json")
                 doOutput = true
             }
-            conn.outputStream.use { it.write("""{"level":"lv_local","reference":"android-e2e"}""".toByteArray()) }
+            conn.outputStream.use { it.write("""{"level":"lv_local","reference":"$reference"}""".toByteArray()) }
             val body = conn.inputStream.use { it.readBytes().decodeToString() }
             val json = org.json.JSONObject(body)
             return LiveSession(json.getString("id"), json.getString("url").substringAfterLast("/s/"))
