@@ -9,6 +9,7 @@ returning a tamper score in ``[0, 1]``.
 import argparse
 import importlib.util
 import json
+import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -40,6 +41,7 @@ def _cross_service_module(name, path):
     if name not in _FUSED_MODULES:
         spec = importlib.util.spec_from_file_location(name, path)
         mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod  # tamper.py's @dataclass needs self in sys.modules to resolve
         spec.loader.exec_module(mod)
         _FUSED_MODULES[name] = mod
     return _FUSED_MODULES[name]

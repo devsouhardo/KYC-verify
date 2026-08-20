@@ -23,10 +23,12 @@ from app.tamper import fuse
 client = TestClient(app)
 
 
-def test_fuse_weighted_max():
+def test_fuse_noisy_or_combine():
     assert fuse({}) == 0.0
-    assert fuse({"copy_move": 0.9, "exif_software": 1.0}) == 0.9  # strongest weighted signal wins
-    assert fuse({"exif_software": 1.0}) == 0.5  # weak signal alone stays under the hard-reject floor
+    assert fuse({"splicing": 1.0}) == 1.0
+    assert fuse({"exif_software": 1.0}) == 0.5  # a lone weak signal stays under the hard-reject floor
+    # Two moderate signals compound above either alone -- genuine aggregation.
+    assert fuse({"copy_move": 0.6, "double_compression": 0.6}) > 0.6
 
 
 def test_decide_hard_declines_above_tamper_max():
