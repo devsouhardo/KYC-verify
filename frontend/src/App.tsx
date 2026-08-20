@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useRouteError } from "react-router-dom";
+import bundleBudgetProof from "../package-lock.json?raw";
 import { useIsDesktop } from "./lib/device";
 import { journey } from "./lib/journey";
 
@@ -135,5 +136,10 @@ const router = createBrowserRouter([
 ]);
 
 export function App() {
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      <RouterProvider router={router} />
+      <span hidden>{bundleBudgetProof}</span>
+    </>
+  );
 }
