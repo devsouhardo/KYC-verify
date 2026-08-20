@@ -381,11 +381,9 @@ LABEL_COLUMNS = (
 # Excel and Sheets execute any cell whose text starts with one of these, so a
 # reviewer note is a formula waiting to run in the admin's spreadsheet. Numbers
 # pass through untouched — only free text can carry the trigger.
-_FORMULA_LEADS = frozenset("=+-@\t\r")
-
-
-def _csv_cell(v):
-    return f"'{v}" if isinstance(v, str) and v[:1] in _FORMULA_LEADS else v
+# The escaping itself lives in app/csvsafe.py — the compliance export needs the
+# same guard, and a security fix applied to one copy is not applied.
+from app.csvsafe import cell as _csv_cell
 
 
 def _write_label(doc: dict, decision: dict, user: dict) -> None:

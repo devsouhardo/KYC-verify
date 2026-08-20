@@ -4,7 +4,7 @@ import base64
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
 from app import state
@@ -545,3 +545,54 @@ def compliance_rules(key=Depends(scoped("compliance"))):
     customer = store().get("customers", key["customer_id"]) or {}
     selected = customer.get("compliance_jurisdictions", [])
     return {"selected": selected, "data": rules_for(selected)}
+
+
+# One export per tenant at a time. Implemented with the shared window counter
+# rather than a lock row, because that counter is already the cross-instance
+# primitive here and a lock needs a table, a TTL and a release path that
+# survives a crash. ponytail: the ceiling is that this is really
+# one-export-per-minute — a retry straight after a *finished* export is refused
+# too. That errs toward refusing a heavy query, which is the safe direction;
+# swap in a real lock the day a tenant legitimately needs two a minute.
+EXPORT_WINDOW_S = 60
+
+
+@router.get("/compliance/report")
+def compliance_report(
+    format: str = "csv",
+    from_: str = Query("", alias="from"),
+    to: str = "",
+    key=Depends(scoped("compliance")),
+):
+    """The regulator audit export (G5.5): sessions, decisions, screening
+    outcomes and reviewer actions over a date range, streamed.
+
+    Environment follows the key, as everywhere else — a sandbox key exports
+    sandbox sessions, so test traffic can never contaminate a filing. Erased
+    sessions appear as redacted rows rather than gaps; a range with holes in it
+    is a question a regulator will ask."""
+    from fastapi.responses import StreamingResponse
+
+    from app.compliance.export import bounds, csv_stream, json_stream, rows
+
+    if format not in ("csv", "json"):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "format must be csv or json."}})
+    if not from_ or not to:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "from and to are required (YYYY-MM-DD)."}})
+    start, end = bounds(from_, to)
+    if start > end:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "from must not be after to."}})
+    if store().rate_count(f"export:{key['customer_id']}", EXPORT_WINDOW_S) > 1:
+        raise HTTPException(429, {"error": {
+            "code": "export_in_progress",
+            "message": "An export is already running for this account. Wait for it to finish and retry.",
+        }})
+
+    stream = rows(key["customer_id"], live=key["live"], start=start, end=end)
+    if format == "json":
+        return StreamingResponse(json_stream(stream), media_type="application/json")
+    return StreamingResponse(
+        csv_stream(stream),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="veritas-compliance-{from_}-{to}.csv"'},
+    )

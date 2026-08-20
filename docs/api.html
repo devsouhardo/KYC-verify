@@ -317,6 +317,21 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 }</code></pre>
     <p class="sub"><code>required_steps</code> must <b>all</b> appear in a level's <code>steps</code>. <code>required_doc_classes</code> is "at least one of these" &mdash; a regulator wants an acceptable government-issued document, not every one on the list. <code>retention_min_days</code> is a floor on the tenant's evidence retention setting.</p>
     <p class="callout">Rules are enforced when a level is <b>written</b>, not when a verification runs: <code>POST /v1/levels</code> and <code>PATCH /v1/levels/{id}</code> return <code>400 jurisdiction_rule</code> with a <code>violations[]</code> array naming each broken rule. A level that cannot satisfy a regulator should never come into existence &mdash; finding out at the first live verification is the expensive way to learn it. The rows themselves are a reviewed starting baseline, not legal advice; they live in a table precisely so a compliance officer can correct one without waiting for a release.</p>
+
+    <h3><span class="verb get">GET</span>/v1/compliance/report</h3>
+    <p class="sub">The audit export a regulator asks for: every session in a date range with its decision, reasons, screening outcome, reviewer action and risk score. <code>from</code> and <code>to</code> are <code>YYYY-MM-DD</code> and both ends are inclusive &mdash; "January to March" covers the whole of March. <code>format</code> is <code>csv</code> (default) or <code>json</code>. Environment follows the key, so a sandbox key exports sandbox sessions and test traffic can never contaminate a filing.</p>
+<pre><code>curl -G https://api.veritas.example/v1/compliance/report \
+  -H "Authorization: Bearer vk_live_&hellip;" \
+  --data-urlencode "from=2026-01-01" \
+  --data-urlencode "to=2026-03-31" \
+  -o q1-2026.csv
+
+session_id,reference,environment,level,created_at,status,erased,outcome,reasons,decided_by,
+decided_at,reviewer_note,screening_checked,screening_provider,screening_lists,screening_hits,
+doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags</code></pre>
+    <p class="sub">The response is <b>streamed</b>: rows are pulled a page at a time and written straight to the wire, so a range covering a year costs the same memory as a range covering a day. Rows come back newest first, and <code>session_id</code> is the key for pulling that session's full event timeline from the dashboard when an auditor wants the working behind a row.</p>
+    <p class="callout"><b>Erased sessions appear as redacted rows, not gaps.</b> A session whose personal data was erased on request still exports with its identifiers, timestamps, status and decision; the personal fields read <code>REDACTED</code> and <code>erased</code> is <code>true</code>. A range with holes in it is a question a regulator will ask, and "we deleted it because we were asked to" is a better answer than a missing row. Free text is escaped so a reviewer's note cannot execute as a formula when the file is opened in a spreadsheet.</p>
+    <p class="sub">One export runs per account at a time; a second returns <code>429 export_in_progress</code>. It is a heavy query, and the guard is deliberately a little conservative &mdash; a retry immediately after a finished export may also be refused for up to a minute.</p>
   </section>
 
   <section>
@@ -353,6 +368,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
       <tr><td>bad_state</td><td>409</td><td>Step attempted from a status that does not allow it (e.g. uploading documents to a session already past capture)</td></tr>
       <tr><td>idempotency_conflict</td><td>409</td><td>Idempotency-Key reused with a different body</td></tr>
       <tr><td>insufficient_scope</td><td>403</td><td>Valid key, but minted without the scope this endpoint needs</td></tr>
+      <tr><td>export_in_progress</td><td>429</td><td>A compliance export is already running for this account; wait for it to finish</td></tr>
       <tr><td>jurisdiction_rule</td><td>400</td><td>A level (or a retention setting) breaks a rule of a jurisdiction the tenant operates in; the message names the rule and the fix</td></tr>
       <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
       <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached; raise it in dashboard settings</td></tr>
