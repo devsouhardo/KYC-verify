@@ -91,6 +91,11 @@ STYLE = {
     "sa_nid": {**colours(271), "title": "KINGDOM OF SAUDI ARABIA", "tag": "NID"},
     "ae_eid": {**colours(306), "title": "UNITED ARAB EMIRATES", "tag": "EID"},
     "my_mykad": {**colours(337), "title": "MALAYSIA ▪ KAD PENGENALAN", "tag": "MYKAD"},
+    # G11.2 wave 1, batch 4.
+    "th_nid": {**colours(352), "title": "THAI NATIONAL ID CARD", "tag": "NID"},
+    "gh_card": {**colours(7), "title": "REPUBLIC OF GHANA", "tag": "GHA"},
+    "tz_nid": {**colours(22), "title": "UNITED REPUBLIC OF TANZANIA", "tag": "NIDA"},
+    "et_fayda": {**colours(37), "title": "FEDERAL DEMOCRATIC REP. ETHIOPIA", "tag": "FAYDA"},
 }
 
 FONT_CANDIDATES = [
