@@ -43,7 +43,9 @@ variable "twilio_from_number" {
 
 # Set only while a credential signing key is being rotated: the public halves
 # (base64url raw Ed25519, comma-separated) that did.json must list beside the
-# active key. See docs/credentials.html for the runbook.
+# active key. Also the lever that keeps pre-G6.T6 credentials resolvable, by
+# publishing the report key's public half until the last of them expires.
+# See docs/credentials.html for the runbook.
 variable "vc_published_keys" {
   type    = string
   default = ""

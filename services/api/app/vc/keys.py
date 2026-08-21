@@ -1,20 +1,27 @@
 """Issuer identity (G6.2): the did:web the credential layer signs as, the keys
 published under it, and the compact JWS the issuer produces.
 
-**One signer, not two.** The Ed25519 seed behind the signed verification
-reports — REPORT_SIGNING_KEY, Secret Manager, wired to env by Terraform — is
-the platform's signing identity, and the credential issuer reuses it rather
-than minting a second identity for the same signer. app/report.py and the
-Terraform secret both already say so. A relying party that has checked one of
-our reports has met this key.
+**Its own key, because the blast radii differ.** G6.2 reused
+REPORT_SIGNING_KEY here, which was the right call while nothing was in
+circulation: one key, one key id, and a relying party who had checked one of
+our signed reports had already met it. The cost was that a single compromise
+invalidated both surfaces at once, and their recoveries are not the same
+shape — reports are archived documents checked against the key that signed
+them, credentials are live and have to stop working immediately. You cannot
+handle one well and the other badly with one key. So CREDENTIAL_SIGNING_KEY is
+its own Ed25519 seed in its own Secret Manager secret (G6.T6), and the report
+key is not published in did.json once the transition window closes.
 
-**Not Cloud KMS.** KMS offers no Ed25519 asymmetric-sign key; its P-256
-alternative would mean a second key of a second algorithm for the same signer
-while the reports stay on Ed25519. Secret Manager is where this repo's key
-material lives by decision (DEVIATIONS.md: Vault -> Secret Manager), the seed
-is already provisioned there, and Ed25519 is what the VC-JWT ecosystem
-expects. So Ed25519 in Secret Manager, no KMS — and no algorithm deviation to
-record, because none was made.
+The two key ids are computed by the same formula over different keys, which is
+deliberate: `vk1_<16 hex>` means "a Veritas signing key" on both surfaces, and
+which key a token was signed by is answered by the id, not by the format.
+
+**Not Cloud KMS.** KMS offers no Ed25519 asymmetric-sign key, and its P-256
+alternative would put the credential signer on a different algorithm from the
+report signer for no gain. Secret Manager is where this repo's key material
+lives by decision (DEVIATIONS.md: Vault -> Secret Manager) and Ed25519 is what
+the VC-JWT ecosystem expects. So Ed25519 in Secret Manager, no KMS — and no
+algorithm deviation to record, because none was made.
 
 **did:web** resolves `https://<domain>/.well-known/did.json`. The domain is the
 origin the hosted journey is served from, which is the origin Hosting rewrites
@@ -27,12 +34,19 @@ configuration, so did.json can never advertise a key the signer isn't holding.
 import base64
 import hashlib
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from app import report
 from app.config import settings
+from app.storage import emulated
 
 ALG = "EdDSA"
+
+# 32 bytes, no security value: local and compose sign credentials with this so
+# the whole layer is exercisable without a cloud secret. Never reachable in the
+# cloud. Deliberately not report.DEV_SEED — if the two development keys were
+# equal, every test asserting the surfaces are separate would pass vacuously.
+DEV_SEED = b"veritas-dev-credential-seed!!!!!"[:32]
 
 
 def _b64(raw: bytes) -> str:
@@ -54,10 +68,29 @@ def issuer_did() -> str:
     return "did:web:" + issuer_domain().replace(":", "%3A")
 
 
+def signing_key() -> Ed25519PrivateKey:
+    """The credential signer. Refuses to fall back to the development key in
+    the cloud, exactly as report.signing_key() does — a credential signed by a
+    seed that is in the source tree is worse than no credential."""
+    configured = settings().credential_signing_key
+    if configured:
+        return Ed25519PrivateKey.from_private_bytes(_unb64(configured))
+    if settings().local or emulated():
+        return Ed25519PrivateKey.from_private_bytes(DEV_SEED)
+    raise RuntimeError("CREDENTIAL_SIGNING_KEY is not configured; refusing to sign with a development key")
+
+
+def public_key_b64() -> str:
+    return _b64(signing_key().public_key().public_bytes(
+        encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+    ))
+
+
 def key_id(public_key_b64: str) -> str:
     """Short, stable name for a published key. Same formula as
-    report.key_id() — deliberately, so one key has one name across reports and
-    credentials; test_vc_keys locks the two together."""
+    report.key_id() over a different key: `vk1_` means "a Veritas signing key"
+    on both surfaces, and which key signed a token is answered by the id, not
+    by the shape of it."""
     return "vk1_" + hashlib.sha256(_unb64(public_key_b64)).hexdigest()[:16]
 
 
@@ -68,14 +101,19 @@ def published_keys() -> list[str]:
     halves of a rotation look like: the incoming key is published before it
     starts signing, and the outgoing key stays published until the last
     credential it signed has expired. See the runbook in docs/credentials.html.
+
+    It is also how the report key stops being the credential signer without
+    breaking the credentials it already signed: publish its public half here
+    for the lifetime of those credentials, then drop it. Nothing else in the
+    codebase needs to know a transition is happening.
     """
-    active = report.public_key_b64()
+    active = public_key_b64()
     extra = [k.strip() for k in settings().vc_published_keys.split(",") if k.strip()]
     return [active] + [k for k in extra if k != active]
 
 
 def active_key_id() -> str:
-    return key_id(report.public_key_b64())
+    return key_id(public_key_b64())
 
 
 def verification_method_id(public_key_b64: str) -> str:
@@ -116,8 +154,8 @@ def sign(payload: dict, *, typ: str) -> str:
     import jwt
 
     return jwt.encode(
-        payload, report.signing_key(), algorithm=ALG,
-        headers={"typ": typ, "kid": verification_method_id(report.public_key_b64())},
+        payload, signing_key(), algorithm=ALG,
+        headers={"typ": typ, "kid": verification_method_id(public_key_b64())},
     )
 
 

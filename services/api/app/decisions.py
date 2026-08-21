@@ -43,6 +43,13 @@ DEFAULT_THRESHOLDS = {
     # been calibrated against real fraud, and an uncalibrated score must not be
     # allowed to reject a real applicant on its own.
     "risk_decline": 1.0,
+    # A fast pass runs one passive liveness check, because the credential
+    # behind it is a stronger claim than a prompt. At or above this aggregate
+    # risk it earns one turn prompt anyway (G6.T7): someone who stole a
+    # credential *and* has a photo of its holder is exactly the attacker a
+    # single passive check favours. Below risk_review on purpose — a prompt is
+    # cheaper than a human, and clearing it does not clear the risk.
+    "fast_pass_challenge_risk": 0.30,
     # Client capture gate (G8): the on-device pre-check every SDK applies
     # before it spends an upload. Same two cheap signals as the server grader —
     # Laplacian variance for blur, saturated-pixel ratio for glare — measured

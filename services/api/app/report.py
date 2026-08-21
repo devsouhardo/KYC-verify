@@ -11,11 +11,14 @@ in thirty lines and anyone can reimplement. This is *not* PAdES: no reader will
 show a green tick, and the report says so on its last page rather than implying
 otherwise. PAdES is a fair upgrade the day an archive demands it.
 
-The key is one key for the platform: REPORT_SIGNING_KEY (Secret Manager, wired
-to env by Terraform), a base64url raw 32-byte Ed25519 seed. G6.2's credential
-issuer reuses it rather than minting a second identity for the same signer.
-Local and compose fall back to a well-known dev seed — the same shape as
-API_KEY_PEPPER's dev default — and the cloud refuses to sign without a real one.
+The key is REPORT_SIGNING_KEY (Secret Manager, wired to env by Terraform), a
+base64url raw 32-byte Ed25519 seed, and it signs reports and nothing else. The
+credential layer had reused it and now holds its own (app/vc/keys.py, G6.T6):
+an archived report has to stay checkable against the key that signed it, while
+a compromised credential key has to stop working immediately, and one key
+cannot be recovered both ways. Local and compose fall back to a well-known dev
+seed — the same shape as API_KEY_PEPPER's dev default — and the cloud refuses
+to sign without a real one.
 """
 
 import base64

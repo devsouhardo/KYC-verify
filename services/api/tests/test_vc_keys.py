@@ -32,11 +32,34 @@ def test_did_is_the_origin_that_publishes_the_document(monkeypatch):
     assert keys.issuer_did() == "did:web:localhost%3A8088"
 
 
-def test_key_id_matches_the_report_signer():
-    """One key, one name. A relying party that checked a signed report and one
-    of our credentials must see the same key id for the same key — the two
-    formulas living in two modules is exactly how that drifts apart."""
-    assert keys.active_key_id() == report.key_id()
+def test_the_credential_signer_is_not_the_report_signer():
+    """T-KC-1. One compromise must not take both surfaces at once: reports are
+    archived documents checked against the key that signed them, credentials
+    are live and have to stop working immediately, and one key cannot be
+    recovered both ways."""
+    assert keys.public_key_b64() != report.public_key_b64()
+    assert keys.active_key_id() != report.key_id()
+    # Same formula over different keys, on purpose: `vk1_` means "a Veritas
+    # signing key" on both surfaces, and which one signed a token is answered
+    # by the id rather than by its shape.
+    assert keys.active_key_id().startswith("vk1_") and report.key_id().startswith("vk1_")
+
+
+def test_did_json_publishes_the_credential_key_and_not_the_report_key():
+    """The report key has its own publication channel (/v1/report-key) and no
+    business in an assertionMethod: it never asserts anything about a person."""
+    published = [m["publicKeyJwk"]["x"] for m in client.get("/.well-known/did.json").json()["verificationMethod"]]
+    assert report.public_key_b64() not in published
+
+
+def test_the_cloud_refuses_to_sign_a_credential_with_the_development_key(monkeypatch):
+    """A credential signed by a seed that is in the source tree is worse than
+    no credential — it is a forgeable statement about a person."""
+    monkeypatch.setattr(settings(), "credential_signing_key", "")
+    monkeypatch.setattr(settings(), "local", False)
+    monkeypatch.setattr(keys, "emulated", lambda: False)
+    with pytest.raises(RuntimeError, match="CREDENTIAL_SIGNING_KEY"):
+        keys.signing_key()
 
 
 def test_did_document_publishes_the_active_key():
@@ -45,8 +68,8 @@ def test_did_document_publishes_the_active_key():
     body = doc.json()
     assert body["id"] == keys.issuer_did()
     method = body["verificationMethod"][0]
-    assert method["id"] == f"{keys.issuer_did()}#{report.key_id()}"
-    assert method["publicKeyJwk"] == {"kty": "OKP", "crv": "Ed25519", "x": report.public_key_b64()}
+    assert method["id"] == f"{keys.issuer_did()}#{keys.active_key_id()}"
+    assert method["publicKeyJwk"] == {"kty": "OKP", "crv": "Ed25519", "x": keys.public_key_b64()}
     assert body["assertionMethod"] == [method["id"]]
 
 
@@ -62,14 +85,14 @@ def test_did_document_is_publicly_fetchable():
 def test_rotation_publishes_both_keys_active_first(rotating):
     body = client.get("/.well-known/did.json").json()
     published = [m["publicKeyJwk"]["x"] for m in body["verificationMethod"]]
-    assert published == [report.public_key_b64(), rotating]
+    assert published == [keys.public_key_b64(), rotating]
     assert len(body["assertionMethod"]) == 2
 
 
 def test_sign_verify_roundtrip():
     token = keys.sign({"hello": "world"}, typ="test+jwt")
     assert keys.verify(token, typ="test+jwt") == {"hello": "world"}
-    assert jwt.get_unverified_header(token)["kid"] == f"{keys.issuer_did()}#{report.key_id()}"
+    assert jwt.get_unverified_header(token)["kid"] == f"{keys.issuer_did()}#{keys.active_key_id()}"
 
 
 def test_a_tampered_payload_does_not_verify():
@@ -95,6 +118,21 @@ def test_a_retired_key_still_verifies_while_it_is_published(rotating):
     """The whole point of leaving the outgoing key in did.json: credentials it
     already signed keep verifying until they expire."""
     assert keys.public_key_for(f"{keys.issuer_did()}#{keys.key_id(rotating)}") is not None
+
+
+def test_publishing_the_report_key_is_how_the_split_is_cut_over(monkeypatch):
+    """Credentials already in circulation were signed by the report key. The
+    transition is the ordinary rotation, run once: publish that key's public
+    half until the last credential it signed expires, then drop it. Without
+    this step every live credential stops resolving on the day of the split."""
+    monkeypatch.setattr(settings(), "vc_published_keys", report.public_key_b64())
+    old = jwt.encode({"sub": "x"}, report.signing_key(), algorithm="EdDSA",
+                     headers={"typ": "vc+jwt", "kid": f"{keys.issuer_did()}#{report.key_id()}"})
+    assert keys.verify(old, typ="vc+jwt") == {"sub": "x"}
+
+    monkeypatch.setattr(settings(), "vc_published_keys", "")
+    with pytest.raises(jwt.InvalidTokenError, match="does not publish"):
+        keys.verify(old, typ="vc+jwt")
 
 
 def test_the_algorithm_is_pinned_not_read_from_the_token():

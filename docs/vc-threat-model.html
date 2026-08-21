@@ -238,8 +238,8 @@
       <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
       <tr>
         <td class="id">T-KC-1</td>
-        <td><b>A stolen key mints credentials indistinguishable from ours,</b> and the same key signs the verification reports &mdash; so one compromise invalidates both surfaces, whose recoveries are not the same shape.</td>
-        <td><span class="sev held">held</span> for the storage: the seed lives in Secret Manager, is Terraform-wired to env, never appears in code, images or fixtures, and the cloud refuses to sign rather than fall back to a development key (<code>app/report.py</code> &middot; <code>signing_key</code>). The recovery path exists and is written down: pulling the key from <code>did.json</code> invalidates everything it ever signed, immediately, which is what the rotation runbook&rsquo;s compromise note says to do.<br><br><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a> for the coupling itself &mdash; a second key when either surface becomes expensive to re-issue.</td>
+        <td><b>A stolen key mints credentials indistinguishable from ours.</b> The same key once signed the verification reports too, so one compromise invalidated both surfaces, whose recoveries are not the same shape.</td>
+        <td><span class="sev held">held</span> for the storage: the seed lives in Secret Manager, is Terraform-wired to env, never appears in code, images or fixtures, and the cloud refuses to sign rather than fall back to a development key (<code>app/vc/keys.py</code> &middot; <code>signing_key</code>, and the same refusal for reports at <code>app/report.py</code> &middot; <code>signing_key</code>). The recovery path exists and is written down: pulling the key from <code>did.json</code> invalidates everything it ever signed, immediately, which is what the rotation runbook&rsquo;s compromise note says to do.<br><br><span class="sev held">held</span> for the coupling, by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a>: credentials now sign under their own key in their own secret, the report key is not published in <code>did.json</code>, and the compromise runbook says which key to pull for which blast radius. Split before volume made it expensive rather than after, since the cutover cost is a mass re-issue that grows with every credential in circulation. Tested: the two key ids differ, the report key is absent from <code>did.json</code>, and publishing it is what keeps pre-split credentials resolving through the cutover.</td>
       </tr>
       <tr>
         <td class="id">T-KC-2</td>
@@ -268,8 +268,8 @@
       </tr>
       <tr>
         <td class="id">T-FP-2</td>
-        <td><b>A fast pass faces a lower anti-spoof bar</b> &mdash; passive liveness only, no turn challenge. Someone who steals a credential and has a photo of its holder is exactly the attacker this favours.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/195">#195</a>. Escalating on a risk signal keeps the one-step flow for everyone else; the machinery for both already exists.</td>
+        <td><b>A fast pass faces a lower anti-spoof bar</b> &mdash; one passive check where a full journey gets a passive check plus a randomized prompt. Someone who steals a credential and has a photo of its holder is exactly the attacker that favours.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/195">#195</a> by escalating rather than always challenging, so the one-step flow survives for everyone else. A borderline passive score or a risk score above the level&rsquo;s <code>fast_pass_challenge_risk</code> earns one turn prompt, and the burst captured under it is scored against it (<code>app/pipeline.py</code> &middot; <code>_score_under_prompt</code>). The risk arm reads the circumstances and excludes the face&rsquo;s own flags (<code>app/risk/aggregate.py</code> &middot; <code>FACE_EVIDENCE_FLAGS</code>): a prompt gathers that evidence again, so escalating on a mismatch would be circular and would turn a decline into a retry. Threshold in level config, not code. Tested in all four directions, including that a clean fast pass is still one selfie.</td>
       </tr>
       <tr>
         <td class="id">T-FP-3</td>
@@ -320,8 +320,6 @@
     <div class="scroll">
     <table>
       <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
-      <tr><td class="id">P3</td><td>T-KC-1 &mdash; credential and report signing keys are the same key</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a></td></tr>
-      <tr><td class="id">P3</td><td>T-FP-2 &mdash; fast pass runs passive liveness only</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/195">#195</a></td></tr>
       <tr><td class="id">P3</td><td>T-SL-1 &mdash; subject linkage across credentials undecided</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a></td></tr>
     </table>
     </div>

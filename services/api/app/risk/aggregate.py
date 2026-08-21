@@ -86,6 +86,30 @@ RULES: tuple[tuple[str, str, object], ...] = (
     ("vpn_network", "automation", lambda f, t: f["is_vpn"]),
 )
 
+# The flags whose evidence is the face itself. A turn prompt gathers exactly
+# that evidence again, so escalating to one *because* of them is circular: a
+# clear mismatch is a decision rather than a doubt, and a weak liveness score
+# already has its own escalation with a decline floor under it (G6.T7).
+FACE_EVIDENCE_FLAGS = frozenset({"face_mismatch", "liveness_weak", "face_reused"})
+
+
+def score_excluding(flags: list[str], excluded: frozenset[str], weights: dict | None = None) -> float:
+    """The score of a subset of the flags that fired.
+
+    `risk_flags` is not a summary of the score, it is the score's derivation —
+    so a subset of it has a score of its own, computed by the same noisy-OR
+    over the same weights. Used to ask "how much of this risk is about
+    something other than the face", which is the only part a prompt can answer.
+    """
+    w = {**DEFAULT_WEIGHTS, **(weights or {})}
+    p_clean = 1.0
+    for flag in flags:
+        if flag in excluded:
+            continue
+        p_clean *= 1.0 - min(1.0, max(0.0, w.get(flag, 0.0)))
+    return round(1.0 - p_clean, 4)
+
+
 # Absent evidence must never look like bad evidence: a missing score defaults to
 # the innocent end, so a face service outage or a geoip table that hasn't been
 # published cannot manufacture risk.
