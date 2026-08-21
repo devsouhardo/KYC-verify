@@ -33,7 +33,7 @@ def sql_store():
         conn.execute(sa.text(
             "TRUNCATE tenants, api_keys, levels, sessions, extracted_fields, session_events, "
             "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox, "
-            "risk_labels, watchlist_entries, jurisdiction_rules CASCADE"
+            "risk_labels, watchlist_entries, jurisdiction_rules, verifiable_credentials, subjects CASCADE"
         ))
     store.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
     store.put("levels", "lv_t", {"id": "lv_t", "customer_id": "cus_t", "name": "default",
@@ -502,3 +502,30 @@ def test_a_repeated_entry_id_does_not_abort_the_load_on_postgres(sql_store):
 
     assert s.load_watchlist("dupes", "v1", rows) == {"rows": 1, "reloaded": True}
     assert s.get("watchlistEntries", "dupes:9")["names"] == ["first"]
+
+
+def test_credential_registry_round_trips(sql_store):
+    """G6.1: the doc<->row mapping against real column types. The in-memory
+    store accepts anything; JSONB claims, a SMALLINT trust level and the unique
+    status-list index are only enforced here."""
+    s = sql_store
+    s.put("subjects", "sub_1", {"id": "sub_1", "created_at": _iso(datetime.now(timezone.utc))})
+    doc = {
+        "vc_id": "vc_1", "subject_id": "sub_1", "customer_id": "cus_t", "session_id": "vs_1",
+        "live": False, "issuer_did": "did:web:example.com", "payload_jwt": "ey.ey.sig",
+        "claims": {"full_name": "A B", "date_of_birth": "1990-01-01"}, "trust_level": 3,
+        "issued_at": "2026-08-21T10:00:00.000001Z", "expires_at": "2028-08-21T10:00:00.000001Z",
+        "revoked": False, "status_list_index": 7,
+    }
+    s.put("credentials", "vc_1", doc)
+    assert s.get("credentials", "vc_1") == doc
+    assert [r["vc_id"] for r in s.list_by_customer("credentials", "cus_t")] == ["vc_1"]
+
+    # Revoking updates the row a verifier already holds the id of.
+    s.put("credentials", "vc_1", {**doc, "revoked": True, "revoked_at": "2026-09-01T00:00:00.000000Z"})
+    back = s.get("credentials", "vc_1")
+    assert back["revoked"] is True and back["revoked_at"] == "2026-09-01T00:00:00.000000Z"
+
+    # Two credentials cannot share a bit in the published status list.
+    with pytest.raises(Exception):
+        s.put("credentials", "vc_2", {**doc, "vc_id": "vc_2"})

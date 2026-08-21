@@ -30,6 +30,8 @@ COLLECTION_TABLES = {
     "watchlistEntries": "watchlist_entries",
     "jurisdictionRules": "jurisdiction_rules",
     "levelRevisions": "level_revisions",
+    "subjects": "subjects",
+    "credentials": "verifiable_credentials",
 }
 
 # session doc field -> column (expires_at_epoch becomes TIMESTAMPTZ expires_at;

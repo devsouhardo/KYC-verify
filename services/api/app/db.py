@@ -499,6 +499,40 @@ def _level_revision_doc(r: dict) -> dict:
     }
 
 
+def _subject_row(doc_id: str, doc: dict) -> dict:
+    return {"id": doc_id, "created_at": _ts(doc["created_at"])}
+
+
+def _subject_doc(r: dict) -> dict:
+    return {"id": r["id"], "created_at": _iso(r["created_at"])}
+
+
+def _credential_row(doc_id: str, doc: dict) -> dict:
+    return {
+        "vc_id": doc_id, "subject_id": doc["subject_id"], "customer_id": doc["customer_id"],
+        "session_id": doc.get("session_id"), "live": doc.get("live", True),
+        "issuer_did": doc["issuer_did"], "payload_jwt": doc.get("payload_jwt", ""),
+        "claims": doc.get("claims", {}), "trust_level": doc["trust_level"],
+        "issued_at": _ts(doc["issued_at"]), "expires_at": _ts(doc["expires_at"]),
+        # NULL until someone revokes — and back to NULL is not a thing, so the
+        # column is written on every upsert rather than left to drift.
+        "revoked": doc.get("revoked", False),
+        "revoked_at": _ts(doc["revoked_at"]) if doc.get("revoked_at") else None,
+        "status_list_index": doc["status_list_index"],
+    }
+
+
+def _credential_doc(r: dict) -> dict:
+    return {
+        "vc_id": r["vc_id"], "subject_id": r["subject_id"], "customer_id": r["customer_id"],
+        "session_id": r["session_id"], "live": r["live"], "issuer_did": r["issuer_did"],
+        "payload_jwt": r["payload_jwt"], "claims": r["claims"], "trust_level": r["trust_level"],
+        "issued_at": _iso(r["issued_at"]), "expires_at": _iso(r["expires_at"]),
+        "revoked": r["revoked"], "status_list_index": r["status_list_index"],
+        **({"revoked_at": _iso(r["revoked_at"])} if r["revoked_at"] else {}),
+    }
+
+
 _JURISDICTION_FIELDS = ("name", "required_steps", "required_doc_classes", "retention_min_days", "notes")
 
 
@@ -536,6 +570,11 @@ _SIMPLE = {
     # Append-only, like riskLabels: a level edit inserts a fresh lr_ row, never
     # updates or deletes one (G10.6).
     "levelRevisions": ("level_revisions", _level_revision_row, _level_revision_doc),
+    # The credential registry (G6.1). Updated in place, unlike the append-only
+    # pair above: revoking sets a flag on the row a verifier already holds the
+    # id of, so a revocation has to land on that row and not beside it.
+    "subjects": ("subjects", _subject_row, _subject_doc),
+    "credentials": ("verifiable_credentials", _credential_row, _credential_doc),
 }
 
 _SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths", "level_snapshot")
