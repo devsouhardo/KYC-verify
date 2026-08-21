@@ -101,6 +101,104 @@ def test_a_revoked_credential_does_not_verify_through_the_status_list(credential
     assert r.json() == {"valid": False, "reason": "revoked"}
 
 
+# ---- presentations: one verifier, once (G6.T1) ----
+
+def _wallet(key: str) -> tuple[str, object]:
+    """A credential with a passkey bound to it -> (vc_id, the authenticator)."""
+    from tests.test_vc_wallet import Authenticator
+
+    r = client.post("/v1/sessions", json={"level": LEVEL, "reference": "vp"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    client.post("/j/consent", json={"token": token})
+    for kind in ("doc-front", "doc-back"):
+        client.post("/j/upload-url", json={"token": token, "kind": kind, "doc_type": "bd_nid_smart"})
+    client.post("/j/extract", json={"token": token})
+    client.post("/j/confirm", json={"token": token, "edits": {}})
+    client.post("/j/face", json={"token": token})
+
+    start = client.post("/j/credential/challenge", json={"token": token}).json()
+    device = Authenticator()
+    bound = client.post("/j/credential/passkey", json={
+        "token": token, "challenge": start["challenge"],
+        "client_data_json": device.client_data(start["challenge"], kind="webauthn.create"),
+        "public_key": device.public_key(), "credential_id": "cred-vp",
+    })
+    assert bound.status_code == 200, bound.text
+    return start["vc_id"], device
+
+
+def _ask(k: str) -> str:
+    """The verifier's half: who is asking, and their nonce."""
+    r = client.post("/v1/credentials/presentation-request", headers=auth(k))
+    assert r.status_code == 201, r.text
+    return r.json()["request"]
+
+
+def _show(vc_id: str, device, claims: list[str], request: str) -> str:
+    challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
+    r = client.post("/w/present", json={
+        "vc_id": vc_id, **device.assertion(challenge), "claims": claims, "request": request,
+    })
+    assert r.status_code == 200, r.text
+    return r.json()["presentation"]
+
+
+def test_a_presentation_verifies_for_the_verifier_it_was_addressed_to(key):
+    vc_id, device = _wallet(key)
+    presentation = _show(vc_id, device, ["full_name"], _ask(key))
+    body = client.post("/v1/credentials/verify", json={"credential": presentation}, headers=auth(key)).json()
+    assert body["valid"] is True
+    assert body["claims"]["full_name"]
+    assert body["credential_id"] == vc_id
+    assert body["presented_to"] == CUS
+    assert body["trust_level"] == 3
+
+
+def test_a_presentation_relayed_to_a_second_verifier_is_refused(key):
+    """T-PR-1, first half. A verifier who receives a presentation must not be
+    able to turn around and present it as if they were the holder."""
+    store().put("customers", "cus_relay", {"name": "Relay"})
+    relay = mint_key("cus_relay", live=False, scopes=["credentials"])
+
+    vc_id, device = _wallet(key)
+    presentation = _show(vc_id, device, ["full_name"], _ask(key))
+    body = client.post("/v1/credentials/verify", json={"credential": presentation}, headers=auth(relay)).json()
+    assert body == {"valid": False, "reason": "wrong_audience"}
+
+
+def test_a_presentation_cannot_be_shown_to_the_right_verifier_twice(key):
+    """T-PR-1, second half. An audience alone still lets the verifier it names
+    replay it into a second session; spending the nonce is what closes that."""
+    vc_id, device = _wallet(key)
+    presentation = _show(vc_id, device, ["full_name"], _ask(key))
+
+    first = client.post("/v1/credentials/verify", json={"credential": presentation}, headers=auth(key)).json()
+    assert first["valid"] is True
+    second = client.post("/v1/credentials/verify", json={"credential": presentation}, headers=auth(key)).json()
+    assert second == {"valid": False, "reason": "replayed"}
+
+
+def test_a_fresh_request_lets_the_same_holder_present_again(key):
+    """Spending a nonce must not brick the credential — a second sitting with a
+    second request is the ordinary case."""
+    vc_id, device = _wallet(key)
+    _show(vc_id, device, ["full_name"], _ask(key))
+    again = _show(vc_id, device, ["full_name"], _ask(key))
+    body = client.post("/v1/credentials/verify", json={"credential": again}, headers=auth(key)).json()
+    assert body["valid"] is True
+
+
+def test_a_presentation_of_a_revoked_credential_is_refused(key):
+    """The presentation is unexpired and correctly addressed; what is gone is
+    the credential behind it, which the token cannot say for itself."""
+    vc_id, device = _wallet(key)
+    presentation = _show(vc_id, device, ["full_name"], _ask(key))
+    assert client.patch(f"/v1/credentials/{vc_id}/revoke", headers=auth(key)).status_code == 200
+
+    body = client.post("/v1/credentials/verify", json={"credential": presentation}, headers=auth(key)).json()
+    assert body == {"valid": False, "reason": "revoked"}
+
+
 # ---- the published list ----
 
 def test_the_status_list_is_publicly_fetchable():

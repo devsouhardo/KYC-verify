@@ -23,6 +23,12 @@ the issuer key, so there is no per-attempt row to write, expire, or leak. The
 replay window it leaves is closed by the signature counter, which is what the
 counter is for.
 
+**A presentation is addressed, never bearer.** The holder answers a verifier's
+signed request, and what comes back carries that verifier's audience and nonce.
+Without both, a presentation handed to one verifier is a five-minute bearer
+token they can relay to the next one — which is the failure the whole layer
+exists to prevent.
+
 **The emailed link is the fallback, and it is a bearer token.** Anyone holding
 it can open the wallet, which is the honest property of every magic link. It is
 stored hashed, the way API keys are, and it is offered because a holder who
@@ -48,6 +54,10 @@ PRESENTATION_TYP = "vp+jwt"
 # A presentation is shown to a verifier in the moment. Long enough to scan and
 # check, short enough that a screenshot of one is not a lasting credential.
 PRESENTATION_TTL_S = 300
+REQUEST_TYP = "vp-request+jwt"
+# The verifier's ask is scanned and answered in one sitting, so it gets the
+# same budget as the passkey ceremony above.
+REQUEST_TTL_S = 120
 
 
 def b64(raw: bytes) -> str:
@@ -97,6 +107,34 @@ def _spend_challenge(token: str, vc_id: str) -> None:
         raise HTTPException(400, {"error": {"code": "challenge_invalid", "message": "That took too long. Try again."}})
     if claims.get("vc") != vc_id:
         raise HTTPException(400, {"error": {"code": "challenge_invalid", "message": "That took too long. Try again."}})
+
+
+def presentation_request(customer_id: str, *, live: bool) -> str:
+    """The verifier's half of a presentation: who is asking, and a nonce that
+    makes the answer usable exactly once.
+
+    Signed, not stored — the same rule the WebAuthn challenge above follows,
+    for the same reason. Signed rather than taken on the holder client's word,
+    too: an audience a caller can type is an audience an attacker can type, and
+    then naming the verifier proves nothing.
+    """
+    return sign({
+        "aud": customer_id,
+        "live": live,
+        "n": secrets.token_urlsafe(12),
+        "exp": int(time.time()) + REQUEST_TTL_S,
+    }, typ=REQUEST_TYP)
+
+
+def read_request(token: str) -> dict:
+    """-> the verifier's claims, or refuse. `verify_aud` is off because we are
+    reading the audience, not being it."""
+    import jwt
+
+    try:
+        return verify_jwt(token, typ=REQUEST_TYP, options={"verify_aud": False})
+    except jwt.InvalidTokenError:
+        raise HTTPException(400, {"error": {"code": "request_invalid", "message": "That request has expired. Ask the business for a new one."}})
 
 
 def _holder(vc_id: str) -> dict:
@@ -265,15 +303,19 @@ def wallet_url(vc_id: str) -> str:
     return f"{origin()}/w?vc={vc_id}"
 
 
-def present(record: dict, claims: list[str]) -> str:
-    """A presentation over the chosen claims.
+def present(record: dict, claims: list[str], *, audience: str, nonce: str) -> str:
+    """A presentation over the chosen claims, addressed to one verifier.
 
     A signed credential cannot have claims removed from it — the signature
     covers all of them — so withholding means signing something narrower. This
     is that: short-lived, its own media type, naming the credential it came
-    from, and never registered as a credential itself. It expires rather than
-    being revocable, which is the right lifetime for something handed over in
-    a moment.
+    from, and never registered as a credential itself.
+
+    It is also **bound to the verifier it is shown to**, which is what stops it
+    being a bearer token for its five minutes. `aud` names who asked, so a
+    verifier who receives one cannot relay it onward as if they were the
+    holder; `nonce` is the verifier's own, so even the right verifier cannot
+    replay it into a second session. Either half alone leaves a relay open.
     """
     from app.vc.issue import subject_uri
     from app.vc.keys import issuer_did
@@ -292,6 +334,8 @@ def present(record: dict, claims: list[str]) -> str:
         "credentialId": record["vc_id"],
         "iss": issuer_did(),
         "sub": subject_uri(record["subject_id"]),
+        "aud": audience,
+        "nonce": nonce,
         "nbf": now,
         "exp": now + PRESENTATION_TTL_S,
     }, typ=PRESENTATION_TYP)

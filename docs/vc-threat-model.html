@@ -149,7 +149,7 @@
       <tr>
         <td class="id">T-HR-3</td>
         <td><b>The emailed link never expires.</b> A link in an old inbox is a permanent bearer credential for that wallet, and an inbox is not a vault.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>. Partly reduced today: the token is stored only as a sha256 so a database copy does not open a wallet (<code>app/vc/wallet.py:205</code>, <code>issue_link</code>), it rides in the URL path rather than the query so it stays out of referrer headers and access logs, and issuing a new link replaces the old hash so only the newest works.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>. Partly reduced today: the token is stored only as a sha256 so a database copy does not open a wallet (<code>app/vc/wallet.py</code> &middot; <code>issue_link</code>), it rides in the URL path rather than the query so it stays out of referrer headers and access logs, and issuing a new link replaces the old hash so only the newest works.</td>
       </tr>
       <tr>
         <td class="id">T-HR-4</td>
@@ -168,16 +168,13 @@
   <section>
     <h2>Presentation and verification</h2>
     <p class="sub">Handing a credential to somebody and their checking it. <span class="stride">STRIDE: spoofing, repudiation, information disclosure.</span></p>
-    <div class="callout warn">
-      <b>T-PR-1 is the highest-severity open finding in this layer.</b> It is the one to fix before a customer relies on presentations.
-    </div>
     <div class="scroll">
     <table>
       <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
       <tr>
         <td class="id">T-PR-1</td>
-        <td><b>A presentation is replayed to a second verifier.</b> It names no audience and echoes no verifier nonce, so for five minutes it is a bearer token anybody can relay to anybody &mdash; a verifier who receives one can turn around and present it as if they were the holder (<code>app/vc/wallet.py:228</code>, <code>present</code>).</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/189">#189</a>. The five-minute lifetime bounds the damage and does not remove it; five minutes is plenty for a relay. Needs both halves: an audience naming the verifier, and a verifier-supplied nonce.</td>
+        <td><b>A presentation is replayed to a second verifier.</b> An unaddressed presentation is a bearer token for its five minutes &mdash; a verifier who receives one can turn around and present it as if they were the holder.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/189">#189</a> with both halves, because either alone leaves a relay open. The verifier mints a signed request naming their tenant and a nonce (<code>app/vc/wallet.py</code> &middot; <code>presentation_request</code>); the holder answers it and the presentation carries both (<code>app/vc/wallet.py</code> &middot; <code>present</code>); verification refuses an audience that is not the calling key's tenant and a nonce it has already seen (<code>app/routers/credentials.py</code> &middot; <code>_verify_presentation</code>). Tested by relaying one presentation to a second tenant and by showing the same one to the right tenant twice.</td>
       </tr>
       <tr>
         <td class="id">T-PR-2</td>
@@ -323,7 +320,6 @@
     <div class="scroll">
     <table>
       <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
-      <tr><td class="id">P1</td><td>T-PR-1 &mdash; a presentation can be replayed to a second verifier</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/189">#189</a></td></tr>
       <tr><td class="id">P1</td><td>T-HR-2, T-HR-3 &mdash; wallet doors unthrottled, retrieval links never expire</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a></td></tr>
       <tr><td class="id">P2</td><td>T-RV-2 &mdash; no stated policy for an unreachable status list</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a></td></tr>
       <tr><td class="id">P2</td><td>T-KC-2 &mdash; a key compromise would not be noticed</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a></td></tr>
@@ -333,7 +329,7 @@
       <tr><td class="id">P3</td><td>T-SL-1 &mdash; subject linkage across credentials undecided</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a></td></tr>
     </table>
     </div>
-    <p class="sub">Nothing here blocks G6 shipping to sandbox. <b>T-PR-1 should be closed before a customer relies on presentations in production</b>, because a replayable presentation is a credential that authenticates the wrong person, and that is the failure this whole layer exists to prevent.</p>
+    <p class="sub">Nothing here blocks G6 shipping to sandbox. <b>T-PR-1, the one finding that had to close before a customer relied on presentations in production, is closed</b> &mdash; a replayable presentation is a credential that authenticates the wrong person, and that is the failure this whole layer exists to prevent.</p>
     <div class="callout">
       <b>Three of the entries above were found by review, not by writing this page.</b> T-HR-6, T-HR-7 and T-HR-8 were live holes in the wallet&rsquo;s passkey ceremony when G6.6 was first pushed, and are recorded as threats that were open rather than quietly absorbed into the code. Two of them &mdash; the counterless authenticator and the client-supplied user-verification hint &mdash; had passing tests over them, which is the useful lesson: a test written by the same person who wrote the assumption tests the assumption.
     </div>

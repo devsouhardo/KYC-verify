@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
+import { Field } from "../../components/Field";
 import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { Logo } from "../../components/Logo";
@@ -33,6 +34,10 @@ export function Wallet() {
   const [auth, setAuth] = useState<Record<string, unknown> | null>(null);
   const [view, setView] = useState<CredentialView | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
+  // The code the business asking for the check reads out or shows as a QR. It
+  // names them and carries their nonce, which is what stops whatever we hand
+  // back from being usable by anybody else (G6.T1).
+  const [request, setRequest] = useState("");
   const [presentation, setPresentation] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -79,11 +84,12 @@ export function Wallet() {
     if (!auth) return;
     setBusy(true);
     setError("");
+    setPresentation(null);
     try {
-      const { presentation: token } = await wallet.present(auth, chosen);
+      const { presentation: token } = await wallet.present(auth, chosen, request.trim());
       setPresentation(token);
     } catch {
-      setError("We couldn't prepare that. Try again.");
+      setError("That code didn't work. Ask the business for a new one.");
     }
     setBusy(false);
   }
@@ -149,7 +155,7 @@ export function Wallet() {
     <JourneyShell
       footer={
         <div className="stack-sm">
-          <Button block loading={busy} disabled={view.revoked} onClick={share}>
+          <Button block loading={busy} disabled={view.revoked || !request.trim()} onClick={share}>
             {chosen.length > 0 ? `Share ${chosen.length === claims.length ? "these" : `${chosen.length}`}` : "Share nothing"}
           </Button>
           <Button block variant="tertiary" disabled={busy} onClick={() => setConfirming(true)}>
@@ -192,12 +198,23 @@ export function Wallet() {
           </ul>
         </Card>
 
+        <Card>
+          <Field
+            label="Code from the business"
+            hint="They show it or read it out. What you share back works only for them, once."
+            value={request}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setRequest(e.target.value)}
+          />
+        </Card>
+
         {presentation ? (
           <Card>
             <p className={`t-caption ${s.heading}`}>Show this</p>
             <p className={`t-small ${s.token}`}>{presentation}</p>
             <p className={`t-small ${s.only}`}>
-              Good for five minutes, and carries only what you ticked.
+              Good for five minutes, for that one business, and carries only what you ticked.
             </p>
           </Card>
         ) : null}

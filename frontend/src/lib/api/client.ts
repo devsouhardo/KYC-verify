@@ -112,8 +112,11 @@ export const wallet = {
   open(auth: Record<string, unknown>): Promise<CredentialView> {
     return walletPost("/w/open", auth);
   },
-  present(auth: Record<string, unknown>, claims: string[]): Promise<{ presentation: string; shared: string[]; expires_in: number }> {
-    return walletPost("/w/present", { ...auth, claims });
+  /** `request` is the verifier's signed ask (audience + nonce). Without it the
+      presentation would be a five-minute bearer token anyone who receives it
+      could relay onward, so the API refuses. */
+  present(auth: Record<string, unknown>, claims: string[], request: string): Promise<{ presentation: string; shared: string[]; expires_in: number }> {
+    return walletPost("/w/present", { ...auth, claims, request });
   },
   remove(auth: Record<string, unknown>): Promise<{ deleted: boolean }> {
     return walletPost("/w/delete", auth);
