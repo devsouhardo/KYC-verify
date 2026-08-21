@@ -37,6 +37,7 @@ class Store(Protocol):
         live: bool | None = None, unerased: bool = False, limit: int = 500,
     ) -> list[dict]: ...
     def rate_count(self, key: str, window: int, n: int = 1) -> int: ...
+    def next_status_index(self) -> int: ...
     def velocity_counts(
         self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
         device_hash: str, ip_hash: str, id_number_key: str,
@@ -80,6 +81,9 @@ class MemoryStore:
         self._data: dict[str, dict[str, dict]] = {}
         self._events: dict[str, list[dict]] = {}
         self._analytics: dict[str, list[dict]] = {}
+        # Stands in for the vc_status_list_index sequence (G6.3). A process
+        # counter is enough: the in-memory store is one process by definition.
+        self._status_index = 0
         self._lock = threading.Lock()
 
     def get(self, collection: str, doc_id: str) -> dict | None:
@@ -161,6 +165,11 @@ class MemoryStore:
             doc = self._data.setdefault("rateLimits", {}).setdefault(f"{key}_{window}", {"n": 0})
             doc["n"] += n
             return doc["n"]
+
+    def next_status_index(self) -> int:
+        with self._lock:
+            self._status_index += 1
+            return self._status_index - 1
 
     def velocity_counts(
         self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
@@ -317,6 +326,8 @@ def _level_row(doc_id: str, doc: dict) -> dict:
         "id": doc_id, "customer_id": doc.get("customer_id"), "name": doc.get("name", ""),
         "documents": doc.get("documents", []), "steps": doc.get("steps", ["document", "face"]),
         "thresholds": doc.get("thresholds", {}), "auto_approve": doc.get("auto_approve", True),
+        "issue_credential": doc.get("issue_credential", False),
+        "credential_claims": doc.get("credential_claims", []),
         "thresholds_updated": doc.get("thresholds_updated"),
     }
 
@@ -326,6 +337,8 @@ def _level_doc(r: dict) -> dict:
         "id": r["id"], "customer_id": r["customer_id"], "name": r["name"],
         "documents": list(r["documents"]), "steps": list(r["steps"]),
         "thresholds": r["thresholds"], "auto_approve": r["auto_approve"],
+        "issue_credential": r["issue_credential"],
+        "credential_claims": list(r["credential_claims"]),
     }
     if r["thresholds_updated"] is not None:
         doc["thresholds_updated"] = r["thresholds_updated"]
@@ -577,7 +590,7 @@ _SIMPLE = {
     "credentials": ("verifiable_credentials", _credential_row, _credential_doc),
 }
 
-_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths", "level_snapshot")
+_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths", "level_snapshot", "credential_issued")
 
 
 def _session_row(doc: dict) -> tuple[dict, dict]:
@@ -854,6 +867,13 @@ class SQLStore:
                     index_elements=["rate_key", "window_id"], set_={"n": t.c.n + stmt.excluded.n}
                 ).returning(t.c.n)
             ).scalar_one()
+
+    def next_status_index(self) -> int:
+        """The next free bit in the published status list. nextval is atomic
+        and never hands the same number to two transactions, which max()+1
+        cannot promise the moment two approvals land together."""
+        with self._engine.begin() as conn:
+            return int(conn.execute(self._sa.text("SELECT nextval('vc_status_list_index')")).scalar_one())
 
     def velocity_counts(
         self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,

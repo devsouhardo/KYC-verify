@@ -67,6 +67,10 @@ CREATE TABLE levels (
   steps              TEXT[] NOT NULL DEFAULT '{document,face}',
   thresholds         JSONB NOT NULL DEFAULT '{}',
   auto_approve       BOOLEAN NOT NULL DEFAULT TRUE,
+  -- G6.3: no level issues a credential until someone turns it on. A credential
+  -- is a durable statement about a person; minting them is a decision.
+  issue_credential   BOOLEAN NOT NULL DEFAULT FALSE,
+  credential_claims  TEXT[] NOT NULL DEFAULT '{}',  -- empty = the module default subset
   thresholds_updated JSONB,  -- {at, by} audit stamp from /d threshold tweaks
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -105,6 +109,7 @@ CREATE TABLE sessions (
   evidence_paths JSONB,                            -- {name: {bucket, path, file_id}}
   face_embed     BYTEA,                            -- biometric template, opaque (envelope-ready)
   face_embed_key_version SMALLINT,                 -- NULL = plaintext
+  credential_issued TEXT,                          -- the vc_id issued on approval (G6.3); NULL = none. The id, not a flag: "which credential came out of this session" is the question actually asked
   metadata       JSONB NOT NULL DEFAULT '{}'       -- customer-supplied metadata (PDF port)
 );
 -- List/pagination path: list_sessions(customer_id, status?, live, before_created).
@@ -339,3 +344,8 @@ CREATE TABLE verifiable_credentials (
 CREATE INDEX credentials_by_customer ON verifiable_credentials (customer_id, live, issued_at DESC);
 CREATE INDEX credentials_by_subject ON verifiable_credentials (subject_id, issued_at DESC);
 CREATE INDEX credentials_by_session ON verifiable_credentials (session_id) WHERE session_id IS NOT NULL;
+
+-- The bit each credential owns in the published Bitstring Status List (G6.3).
+-- A sequence rather than max()+1: two approvals landing together would race for
+-- the same bit and one would lose to the unique constraint. Gaps are free.
+CREATE SEQUENCE vc_status_list_index AS INTEGER MINVALUE 0 START 0;

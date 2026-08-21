@@ -427,7 +427,7 @@ def d_update_thresholds(level_id: str, body: dict, authorization: str = Header(d
 # stored row is untouched by it; only a future decision on that session reads
 # the new config (same as the existing thresholds endpoint above).
 
-_LEVEL_EDIT_FIELDS = ("name", "documents", "steps", "thresholds", "auto_approve")
+_LEVEL_EDIT_FIELDS = ("name", "documents", "steps", "thresholds", "auto_approve", "issue_credential", "credential_claims")
 
 
 def _record_level_revision(level_id: str, user: dict, prior: dict) -> None:
@@ -514,6 +514,13 @@ def reviewer_decision(session_id: str, body: dict, authorization: str = Header(d
     from app.notify import notify_session
 
     notify_session(doc)
+    if outcome == "approved":
+        # The other door to an approval (G6.3). A credential says a person was
+        # verified, not that a machine decided it, so a reviewer's approval
+        # earns one on exactly the same terms.
+        from app.vc.issue import on_approved
+
+        on_approved(doc)
     emit(doc["customer_id"], "verification.review.resolved", {
         "session_id": session_id, "reference": doc["reference"], "status": doc["status"],
         "outcome": outcome, "decided_by": "reviewer",

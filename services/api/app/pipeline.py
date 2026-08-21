@@ -556,6 +556,13 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
     from app.notify import notify_session
 
     notify_session(doc)
+    if outcome == "approved":
+        # Before the completion event below, so that a customer acting on
+        # verification.completed already finds credential_issued on the
+        # session. Never raises — see vc.issue.on_approved.
+        from app.vc.issue import on_approved
+
+        on_approved(doc)
 
     store().bump_usage(doc["customer_id"], f"decisions_{outcome}")
     # Score histograms per outcome (0.1-wide buckets): the calibration loop for
