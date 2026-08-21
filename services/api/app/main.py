@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.middleware import ApiGuards
-from app.routers import dashboard, internal, journey, v1
+from app.routers import credentials, dashboard, internal, journey, v1
 from app.vc import well_known
 
 
@@ -66,6 +66,7 @@ if settings().local or os.getenv("VERITAS_CORS") == "1":
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 app.include_router(v1.router)
+app.include_router(credentials.router)
 app.include_router(journey.router)
 app.include_router(dashboard.router)
 app.include_router(internal.router)

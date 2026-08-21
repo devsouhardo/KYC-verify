@@ -38,6 +38,7 @@ class Store(Protocol):
     ) -> list[dict]: ...
     def rate_count(self, key: str, window: int, n: int = 1) -> int: ...
     def next_status_index(self) -> int: ...
+    def revoked_status_indexes(self, start: int, count: int) -> list[int]: ...
     def velocity_counts(
         self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
         device_hash: str, ip_hash: str, id_number_key: str,
@@ -170,6 +171,13 @@ class MemoryStore:
         with self._lock:
             self._status_index += 1
             return self._status_index - 1
+
+    def revoked_status_indexes(self, start: int, count: int) -> list[int]:
+        return sorted(
+            r["status_list_index"]
+            for r in self._data.get("credentials", {}).values()
+            if r["revoked"] and start <= r["status_list_index"] < start + count
+        )
 
     def velocity_counts(
         self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,
@@ -874,6 +882,18 @@ class SQLStore:
         cannot promise the moment two approvals land together."""
         with self._engine.begin() as conn:
             return int(conn.execute(self._sa.text("SELECT nextval('vc_status_list_index')")).scalar_one())
+
+    def revoked_status_indexes(self, start: int, count: int) -> list[int]:
+        """Only the revoked rows, which is a rounding error beside the list
+        they are published in — the other 131k bits are zero and need no row."""
+        t = self._t["verifiable_credentials"]
+        q = self._sa.select(t.c.status_list_index).where(
+            t.c.revoked.is_(True)
+            & (t.c.status_list_index >= start)
+            & (t.c.status_list_index < start + count)
+        ).order_by(t.c.status_list_index)
+        with self._engine.begin() as conn:
+            return [int(r) for r in conn.execute(q).scalars()]
 
     def velocity_counts(
         self, customer_id: str, *, live: bool, exclude_session: str, since_h: int,

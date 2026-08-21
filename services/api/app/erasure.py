@@ -37,6 +37,31 @@ def screening_record(screening: dict) -> dict:
     }
 
 
+def erase_credential(vc_id: str | None) -> bool:
+    """Drop our copy of a credential's personal data, keeping the shell.
+
+    `claims` and `payload_jwt` are the only columns that hold the holder's own
+    data; everything else on the row is ids, a trust level, dates and a bit
+    index. Clearing the two means we no longer store the person while the row
+    can still answer the one question a verifier asks it — is this revoked.
+
+    It deliberately does **not** revoke. The holder is still carrying a token
+    we signed, and erasing our records is not a statement that their credential
+    is invalid; revoking it would destroy something of theirs because they
+    asked us to forget them, which is the opposite of what they asked for.
+    Revocation stays an explicit act (PATCH /v1/credentials/{id}/revoke).
+    Verification is unaffected either way: a signature is checked against the
+    token, never against our copy of the claims.
+    """
+    if not vc_id:
+        return False
+    record = store().get("credentials", vc_id)
+    if not record or (not record["claims"] and not record["payload_jwt"]):
+        return False
+    store().put("credentials", vc_id, {**record, "claims": {}, "payload_jwt": ""})
+    return True
+
+
 def erase_session(session_id: str, actor: str, notify: bool = True) -> bool:
     """True when this call performed the erasure; False for missing or
     already-erased sessions."""
@@ -77,6 +102,7 @@ def erase_session(session_id: str, actor: str, notify: bool = True) -> bool:
         }
 
     store().update_session(session_id, tombstone)
+    erase_credential(doc.get("credential_issued"))
     store().append_event(session_id, {"type": "erasure", "objects_deleted": deleted, "actor": actor})
     if notify:
         emit(doc["customer_id"], "verification.data_deleted", {"session_id": session_id, "reference": doc["reference"]}, live=doc.get("live", True))
