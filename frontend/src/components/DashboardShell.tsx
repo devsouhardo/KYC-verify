@@ -13,6 +13,7 @@ const NAV = [
   { to: "/dashboard/levels", label: "Levels", end: false },
   { to: "/dashboard/webhooks", label: "Webhooks", end: false },
   { to: "/dashboard/team", label: "Team", end: false },
+  { to: "/dashboard/billing", label: "Billing", end: false },
 ];
 
 /** Ops dashboard frame: sidebar + top bar + content. Sidebar collapses to a

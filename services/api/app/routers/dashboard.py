@@ -919,6 +919,23 @@ def remove_team_member(uid: str, authorization: str = Header(default=""), x_dev_
     return {"uid": uid, "removed": True}
 
 
+@router.post("/billing/portal")
+def billing_portal(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+    """A link into Stripe's customer portal for this tenant (G7.4).
+
+    502 rather than 500 when Stripe is the one that failed: the dashboard tells
+    the tenant to try again, which is true, instead of implying we lost their
+    billing data."""
+    from app.billing import StripeError
+    from app.billing.portal import session_url
+
+    user = _dashboard_auth(authorization, x_dev_customer)
+    try:
+        return {"url": session_url(user["customer_id"])}
+    except StripeError as e:
+        raise HTTPException(502, {"error": {"code": "billing_unavailable", "message": str(e)}})
+
+
 @router.get("/insights")
 def insights(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
     user = _dashboard_auth(authorization, x_dev_customer)

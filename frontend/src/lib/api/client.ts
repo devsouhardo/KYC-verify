@@ -30,6 +30,7 @@ import type {
   LevelPatch,
   LevelRevision,
   MintedKey,
+  PlanSettings,
   SessionBootstrap,
   SessionDetail,
   SessionRow,
@@ -305,6 +306,19 @@ export const api = {
 
   insights(): Promise<Insights> {
     return req<Insights>("/d/insights", { dashboard: true });
+  },
+
+  /** Plan, effective cap and feature flags (G7.3). Settings carries more than
+      this; the billing page reads only the plan half. */
+  planSettings(): Promise<PlanSettings> {
+    return req<PlanSettings>("/d/settings", { dashboard: true });
+  },
+
+  /** A one-time Stripe customer portal URL (G7.4). Short-lived: fetch it on the
+      click, never on page load, or a tenant who leaves the tab open follows a
+      dead link. */
+  billingPortal(): Promise<{ url: string }> {
+    return req<{ url: string }>("/d/billing/portal", { method: "POST", dashboard: true });
   },
 
   async levels(): Promise<Level[]> {

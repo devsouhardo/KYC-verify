@@ -1,0 +1,62 @@
+.blocks {
+  display: grid;
+  gap: var(--space-xl);
+}
+
+.period {
+  color: var(--mute);
+  margin: 0 0 var(--space-lg);
+}
+
+/* The headline number and the ceiling it is measured against, on one line:
+   "400 of 500" reads as a fraction, which is what it is. */
+.headline {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin: 0 0 var(--space-lg);
+}
+.headlineValue {
+  font: 700 32px/1.05 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.headlineOf {
+  color: var(--mute);
+  font-weight: 600;
+}
+
+.note {
+  color: var(--mute);
+  margin: var(--space-md) 0 0;
+}
+
+.warn {
+  color: var(--warning-deep);
+  font-weight: 600;
+  margin: var(--space-md) 0 0;
+}
+
+.counts {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--space-lg);
+}
+.counts th {
+  text-align: left;
+  color: var(--mute);
+  font-weight: 600;
+  padding: 0 0 var(--space-sm);
+}
+.counts td {
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--canvas-soft);
+}
+.counts td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan {
+  display: grid;
+  gap: var(--space-md);
+}
