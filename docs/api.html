@@ -252,7 +252,8 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
     "match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85,
     "quality_min": 0.55,   // pre-OCR capture-readability floor; below it the applicant is sent back for a retake instead of spending an OCR call
     "classify_min": 0.60,  // doc-type classification confidence floor; at/above it a multi-doc level auto-corrects doc_type instead of round-tripping the picker, below it extraction still runs but the session is routed to manual review
-    "tamper_max": 0.8      // fused tamper_probability at/above this hard-declines with reasons: ["document_integrity"] (G2.4)
+    "tamper_max": 0.8,     // fused tamper_probability at/above this hard-declines with reasons: ["document_integrity"] (G2.4)
+    "fast_pass_challenge_risk": 0.30  // a fast pass earns one turn prompt when the risk in its circumstances (device, network, velocity) reaches this; the face's own scores are excluded, since a prompt would only gather them again
   },
   "auto_approve": true                      // false = everything lands in review
 }

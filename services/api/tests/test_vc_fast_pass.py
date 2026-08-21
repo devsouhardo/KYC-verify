@@ -106,6 +106,112 @@ def test_a_matching_selfie_approves_after_one_step(keys, credential):
     assert set(doc["extraction"]["fields"]) == {"full_name"}
 
 
+# ---- escalation to an active challenge (G6.T7 / T-FP-2) ----
+
+class _Face:
+    """The face service's half, recording whether a burst was scored under a
+    prompt — a cosmetic prompt whose burst is thrown away is exactly the bug
+    these tests exist to prevent."""
+
+    def __init__(self, embed, liveness=0.97):
+        self.embed, self.liveness, self.prompts = embed, liveness, []
+
+    def liveness_match(self, _sid, _frames, challenge=None):
+        self.prompts.append(challenge)
+        scores = {"liveness": self.liveness, "match": 0.0, "liveness_mode": "passive", "embed": self.embed}
+        if challenge:
+            scores |= {"liveness_mode": "active", "challenge": {"ok": True, "observed": challenge, "issue": None}}
+        return scores
+
+
+def _live_fast_pass(keys, credential, reference, **session):
+    """A fast pass through disclosure, flipped live and parked in DECIDING so
+    _face_run can be driven directly."""
+    r = _fast_pass(keys["presenter"], credential["credential"], reference)
+    sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    client.post("/j/consent", json={"token": token})
+    client.post("/j/disclose", json={"token": token, "claims": []})
+    store().update_session(sid, lambda d: {**d, "status": state.DECIDING, **session})
+    return sid
+
+
+def test_a_borderline_passive_score_escalates_and_the_turn_is_scored(keys, credential, monkeypatch):
+    """A fast pass faced one passive check. Someone who steals a credential and
+    has a photo of its holder is exactly the attacker that favours."""
+    sid = _live_fast_pass(keys, credential, "fastpass-borderline")
+    face = _Face([1.0, 0.0, 0.0, 0.0], liveness=0.60)
+    monkeypatch.setattr("app.pipeline.face_client", lambda: face)
+
+    out = _face_run({**store().get("sessions", sid), "live": True}, 8, True)
+    assert out["status"] == "challenge" and out["prompt"] in ("turn_left", "turn_right")
+    assert store().get("sessions", sid)["status"] == state.FACE_PENDING
+
+    # The second burst must be scored against the prompt it was captured
+    # under, or the prompt was theatre.
+    store().update_session(sid, lambda d: {**d, "status": state.DECIDING})
+    _face_run({**store().get("sessions", sid), "live": True}, 8, True)
+    assert face.prompts == [None, out["prompt"]]
+    assert store().get("sessions", sid)["face"]["liveness_mode"] == "active"
+    assert store().get("sessions", sid)["status"] == state.APPROVED
+
+
+def test_an_elevated_risk_score_escalates_a_clean_fast_pass(keys, credential, monkeypatch):
+    """The passive score is fine and the face matches; what is off is the
+    circumstances. One prompt is cheaper than a human and cheaper than letting
+    it through."""
+    sid = _live_fast_pass(keys, credential, "fastpass-risky", signals={"webdriver": True})
+    monkeypatch.setattr("app.pipeline.face_client", lambda: _Face([1.0, 0.0, 0.0, 0.0]))
+
+    out = _face_run({**store().get("sessions", sid), "live": True}, 8, True)
+    assert out["status"] == "challenge"
+    assert out["reason"] == "fast_pass_risk"
+    assert any(e.get("type") == "liveness_challenge" for e in store().events(sid))
+
+
+def test_a_clean_fast_pass_still_completes_in_one_selfie(keys, credential, monkeypatch):
+    """The whole point of the flow is being short. Escalation has to be the
+    exception, not a second hurdle everyone clears."""
+    sid = _live_fast_pass(keys, credential, "fastpass-clean")
+    face = _Face([1.0, 0.0, 0.0, 0.0])
+    monkeypatch.setattr("app.pipeline.face_client", lambda: face)
+
+    assert _face_run({**store().get("sessions", sid), "live": True}, 8, True)["status"] == state.APPROVED
+    assert face.prompts == [None]
+    assert store().get("sessions", sid).get("face_challenge") is None
+    assert not any(e.get("type") == "liveness_challenge" for e in store().events(sid))
+
+
+def test_a_mismatched_selfie_declines_rather_than_earning_a_retry(keys, credential, monkeypatch):
+    """A mismatch is a reading of the very evidence a prompt would gather
+    again, so escalating on it would be circular. A clear mismatch is a
+    decision, not a doubt."""
+    sid = _live_fast_pass(keys, credential, "fastpass-wrongface")
+    monkeypatch.setattr("app.pipeline.face_client", lambda: _Face([0.0, 1.0, 0.0, 0.0]))
+
+    _face_run({**store().get("sessions", sid), "live": True}, 8, True)
+    assert store().get("sessions", sid)["status"] == state.DECLINED
+
+
+def test_the_escalation_threshold_comes_from_level_config(keys, credential, monkeypatch):
+    """Not from code. A customer whose traffic is all datacentre IPs has to be
+    able to raise it without a deploy, and a stricter one to lower it."""
+    strict = {"id": "lv_pass_strict", "customer_id": PRESENTER, "documents": ["bd_nid_smart"],
+              "steps": ["document", "face"], "thresholds": {"fast_pass_challenge_risk": 0.05},
+              "auto_approve": True}
+    store().put("levels", "lv_pass_strict", strict)
+    monkeypatch.setattr("app.pipeline.face_client", lambda: _Face([1.0, 0.0, 0.0, 0.0]))
+
+    # A VPN alone weighs 0.15 — under the default 0.30, over a strict 0.05.
+    relaxed = _live_fast_pass(keys, credential, "fastpass-vpn", signals={"network": {"is_vpn": True}})
+    assert _face_run({**store().get("sessions", relaxed), "live": True}, 8, True)["status"] == state.APPROVED
+
+    tight = _live_fast_pass(keys, credential, "fastpass-vpn-strict", signals={"network": {"is_vpn": True}})
+    # The snapshot is frozen at session creation, so swap it the way a session
+    # created under the strict level would have been.
+    store().update_session(tight, lambda d: {**d, "level_snapshot": strict})
+    assert _face_run({**store().get("sessions", tight), "live": True}, 8, True)["status"] == "challenge"
+
+
 def test_a_mismatched_selfie_does_not_approve(keys, credential):
     """The sandbox fixture vocabulary: a reference carrying "decline" scores a
     mismatch, which is the whole question a fast pass turns on."""
