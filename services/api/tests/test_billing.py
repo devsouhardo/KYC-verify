@@ -194,3 +194,76 @@ def test_an_unconfigured_endpoint_is_closed_not_open(monkeypatch):
     r = client.post("/billing/stripe/webhook", content=body, headers={"Stripe-Signature": _signed(body)})
     assert r.status_code == 503
     assert store().get("audit", "evt_unconfigured") is None
+
+
+# ---------- the customer portal (G7.4) ----------
+
+def _portal_stripe(monkeypatch, *, url: str | None = "https://billing.stripe.com/p/session_123", status: int = 200):
+    monkeypatch.setattr(settings(), "stripe_api_key", "test-api-key-not-a-real-one")
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if request.url.path == "/v1/customers":
+            return httpx.Response(200, json={"id": "cus_stripe_portal", "object": "customer"})
+        if status >= 400:
+            return httpx.Response(status, json={"error": {"message": "no"}})
+        return httpx.Response(200, json={"id": "bps_1", "url": url} if url else {"id": "bps_1"})
+
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(stripe_api, "_client",
+                        lambda: httpx.Client(transport=transport, base_url=settings().stripe_api_base, timeout=5))
+    return calls
+
+
+def test_the_portal_endpoint_returns_a_url_and_creates_the_customer_on_the_way(monkeypatch):
+    """Opening the billing page is, for most tenants, the first billing action
+    there has ever been — which is the moment G7.1 said the Stripe customer
+    should appear."""
+    calls = _portal_stripe(monkeypatch)
+    store().put("customers", "cus_portal", {"name": "Portal"})
+
+    r = client.post("/d/billing/portal", headers={"X-Dev-Customer": "cus_portal"})
+    assert r.status_code == 200
+    assert r.json() == {"url": "https://billing.stripe.com/p/session_123"}
+
+    paths = [c.url.path for c in calls]
+    assert paths == ["/v1/customers", "/v1/billing_portal/sessions"]
+    assert store().get("customers", "cus_portal")["stripe_customer_id"] == "cus_stripe_portal"
+
+    form = dict(httpx.QueryParams(calls[1].content.decode()))
+    assert form["customer"] == "cus_stripe_portal"
+    # Fixed, not echoed from the request: a caller-set return_url is an open
+    # redirect wearing Stripe's domain on the way out.
+    assert form["return_url"].endswith("/dashboard/billing")
+    # A portal session is a short-lived URL, so there is no second thing a
+    # repeat could create, and no key that could hand back an expired one.
+    assert "idempotency-key" not in calls[1].headers
+
+
+def test_a_second_visit_reuses_the_stripe_customer(monkeypatch):
+    calls = _portal_stripe(monkeypatch)
+    store().put("customers", "cus_portal_2", {"name": "Portal2", "stripe_customer_id": "cus_known"})
+    assert client.post("/d/billing/portal", headers={"X-Dev-Customer": "cus_portal_2"}).status_code == 200
+    assert [c.url.path for c in calls] == ["/v1/billing_portal/sessions"]
+
+
+def test_stripe_being_down_is_a_502_not_a_500(monkeypatch):
+    """The tenant is told to try again, which is true, rather than being told we
+    lost their billing data, which is not."""
+    _portal_stripe(monkeypatch, status=503)
+    store().put("customers", "cus_portal_3", {"name": "Portal3", "stripe_customer_id": "cus_known3"})
+    r = client.post("/d/billing/portal", headers={"X-Dev-Customer": "cus_portal_3"})
+    assert r.status_code == 502 and r.json()["error"]["code"] == "billing_unavailable"
+
+
+def test_a_portal_session_without_a_url_is_an_error_not_an_empty_link(monkeypatch):
+    _portal_stripe(monkeypatch, url=None)
+    store().put("customers", "cus_portal_4", {"name": "Portal4", "stripe_customer_id": "cus_known4"})
+    assert client.post("/d/billing/portal", headers={"X-Dev-Customer": "cus_portal_4"}).status_code == 502
+
+
+def test_the_portal_needs_billing_configured(monkeypatch):
+    monkeypatch.setattr(settings(), "stripe_api_key", "")
+    store().put("customers", "cus_portal_5", {"name": "Portal5"})
+    assert client.post("/d/billing/portal", headers={"X-Dev-Customer": "cus_portal_5"}).status_code == 502

@@ -256,6 +256,16 @@ export interface Insights {
   usage: Record<string, number>;
 }
 
+/** What /d/settings says about this tenant's plan (G7.3).
+    `monthly_cap` is the tenant's own override and is usually null;
+    `effective_monthly_cap` is what actually binds, null meaning uncapped. */
+export interface PlanSettings {
+  plan: "starter" | "growth" | "enterprise";
+  monthly_cap: number | null;
+  effective_monthly_cap: number | null;
+  features: Record<string, boolean>;
+}
+
 // ---- Analytics (G10.2) — daily rollups, tenant-scoped, no PII ----
 // Shapes mirror services/api/app/analytics.py's public_rows() exactly.
 

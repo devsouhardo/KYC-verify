@@ -27,20 +27,25 @@ def _client() -> httpx.Client:
     return httpx.Client(base_url=settings().stripe_api_base, timeout=15.0)
 
 
-def post(path: str, form: dict[str, str], *, idempotency_key: str) -> dict:
+def post(path: str, form: dict[str, str], *, idempotency_key: str | None = None) -> dict:
+    """POST a form-encoded call to Stripe.
+
+    `idempotency_key` is optional because not every POST needs one: it exists so
+    a repeat cannot create a second *thing*, and a call whose result is a
+    short-lived URL has no second thing to create. Anything that mints or meters
+    passes one, derived from what makes the call unique rather than random.
+    """
     cfg = settings()
     if not cfg.stripe_api_key:
         raise StripeError("STRIPE_API_KEY is not set; billing is not configured for this environment.")
+    headers = {
+        "Authorization": f"Bearer {cfg.stripe_api_key}",
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+    if idempotency_key is not None:
+        headers["Idempotency-Key"] = idempotency_key
     with _client() as client:
-        r = client.post(
-            path,
-            data=form,
-            headers={
-                "Authorization": f"Bearer {cfg.stripe_api_key}",
-                "Idempotency-Key": idempotency_key,
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-        )
+        r = client.post(path, data=form, headers=headers)
     if r.status_code >= 400:
         # The message, never the body: a Stripe error body echoes the request,
         # and the request carried the tenant's name.
