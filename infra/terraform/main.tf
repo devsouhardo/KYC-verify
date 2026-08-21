@@ -553,6 +553,21 @@ resource "google_cloud_scheduler_job" "geoip_refresh" {
   }
 }
 
+# Nightly, after the retention and sandbox sweeps have settled the day's rows.
+# Daily rather than hourly because the job sends the month-to-date total each
+# time: a missed night is corrected by the next one, not lost (G7.2).
+resource "google_cloud_scheduler_job" "usage_report" {
+  name     = "veritas-usage-report"
+  schedule = "0 5 * * *"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/report-usage"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
 resource "google_cloud_scheduler_job" "purge_sandbox" {
   name     = "veritas-purge-sandbox"
   schedule = "30 3 * * *"

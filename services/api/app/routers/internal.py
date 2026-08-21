@@ -46,6 +46,18 @@ def expire_stale(authorization: str = Header(default="")):
     return {"expired": expired}
 
 
+@router.post("/report-usage")
+def report_usage(authorization: str = Header(default="")):
+    """Nightly: month-to-date usage per tenant, pushed at Stripe (G7.2).
+
+    Idempotent by construction — see app/billing/metering.py — so a Scheduler
+    retry, or a manual re-run after a bad night, costs nothing."""
+    from app.billing.metering import report_usage as run
+
+    _require_scheduler(authorization)
+    return run()
+
+
 @router.post("/purge-sandbox")
 def purge_sandbox(authorization: str = Header(default="")):
     """Nightly: sandbox (test-key) sessions are purged after expiry (API doc)."""

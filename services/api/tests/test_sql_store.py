@@ -528,3 +528,17 @@ def test_credential_registry_round_trips(sql_store):
     # Two credentials cannot share a bit in the published status list.
     with pytest.raises(Exception):
         s.put("credentials", "vc_2", {**doc, "vc_id": "vc_2"})
+
+
+def test_billing_tenants_lists_only_the_ones_with_a_stripe_customer(sql_store):
+    """The metering job runs over every tenant on the platform, so the filter
+    has to be in SQL — and it has to return the same three fields the
+    in-memory store returns, or the job passes locally and reads nothing here."""
+    sql_store.put("customers", "cus_billed", {"name": "Billed", "plan": "growth", "stripe_customer_id": "cus_SA"})
+    sql_store.put("customers", "cus_unbilled", {"name": "Unbilled"})
+
+    assert sql_store.billing_tenants() == [
+        {"id": "cus_billed", "stripe_customer_id": "cus_SA", "plan": "growth"}
+    ]
+    # And the default plan is what a tenant created before G7.1 reads as.
+    assert sql_store.get("customers", "cus_unbilled")["plan"] == "starter"

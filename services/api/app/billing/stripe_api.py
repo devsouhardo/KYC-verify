@@ -27,7 +27,7 @@ def _client() -> httpx.Client:
     return httpx.Client(base_url=settings().stripe_api_base, timeout=15.0)
 
 
-def _post(path: str, form: dict[str, str], *, idempotency_key: str) -> dict:
+def post(path: str, form: dict[str, str], *, idempotency_key: str) -> dict:
     cfg = settings()
     if not cfg.stripe_api_key:
         raise StripeError("STRIPE_API_KEY is not set; billing is not configured for this environment.")
@@ -44,6 +44,17 @@ def _post(path: str, form: dict[str, str], *, idempotency_key: str) -> dict:
     if r.status_code >= 400:
         # The message, never the body: a Stripe error body echoes the request,
         # and the request carried the tenant's name.
+        raise StripeError(f"Stripe {path} returned {r.status_code}")
+    return r.json()
+
+
+def get(path: str, params: dict[str, str] | None = None) -> dict:
+    cfg = settings()
+    if not cfg.stripe_api_key:
+        raise StripeError("STRIPE_API_KEY is not set; billing is not configured for this environment.")
+    with _client() as client:
+        r = client.get(path, params=params or {}, headers={"Authorization": f"Bearer {cfg.stripe_api_key}"})
+    if r.status_code >= 400:
         raise StripeError(f"Stripe {path} returned {r.status_code}")
     return r.json()
 
@@ -68,7 +79,7 @@ def customer_id_for(customer_id: str) -> str:
     if doc.get("stripe_customer_id"):
         return doc["stripe_customer_id"]
 
-    created = _post(
+    created = post(
         "/v1/customers",
         {
             "name": doc.get("name", ""),
