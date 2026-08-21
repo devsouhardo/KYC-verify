@@ -31,9 +31,10 @@ exists to prevent.
 
 **The emailed link is the fallback, and it is a bearer token.** Anyone holding
 it can open the wallet, which is the honest property of every magic link. It is
-stored hashed, the way API keys are, and it is offered because a holder who
-changes phones has no passkey any more and their credential should not die with
-the handset.
+stored hashed, the way API keys are, and it expires — an email nobody deleted
+should not be a key to somebody's wallet a year later. It is offered because a
+holder who changes phones has no passkey any more and their credential should
+not die with the handset.
 """
 
 import base64
@@ -54,6 +55,12 @@ PRESENTATION_TYP = "vp+jwt"
 # A presentation is shown to a verifier in the moment. Long enough to scan and
 # check, short enough that a screenshot of one is not a lasting credential.
 PRESENTATION_TTL_S = 300
+# A retrieval link sits in an inbox, and an inbox is not a vault. Thirty days
+# is long enough to cover the reason it exists — a holder changing phones —
+# and short enough that a forgotten email stops being a key to somebody's
+# wallet. Issuing a fresh one always replaces it, so this is a ceiling on the
+# newest link rather than a queue of them.
+LINK_TTL_S = 30 * 24 * 3600
 REQUEST_TYP = "vp-request+jwt"
 # The verifier's ask is scanned and answered in one sitting, so it gets the
 # same budget as the passkey ceremony above.
@@ -286,16 +293,28 @@ def issue_link(vc_id: str) -> str:
     if (record.get("holder") or {}).get("public_key"):
         raise HTTPException(409, {"error": {"code": "already_bound", "message": "This credential is kept with a passkey."}})
     token = "wl_" + secrets.token_urlsafe(24)
-    holder = {**(record.get("holder") or {}), "link_hash": _link_hash(token)}
+    holder = {
+        **(record.get("holder") or {}),
+        "link_hash": _link_hash(token),
+        "link_expires_at": time.time() + LINK_TTL_S,
+    }
     store().put("credentials", vc_id, {**record, "holder": holder})
     return f"{origin()}/w/{token}?vc={vc_id}"
 
 
 def open_with_link(vc_id: str, token: str) -> dict:
     record = _holder(vc_id)
-    held = (record.get("holder") or {}).get("link_hash")
+    holder = record.get("holder") or {}
+    held = holder.get("link_hash")
     if not held or not hmac.compare_digest(held, _link_hash(token)):
         raise HTTPException(401, {"error": {"code": "link_invalid", "message": "This link is no longer valid. Ask for a new one."}})
+    # After the hash compare, deliberately: answering "expired" to a wrong
+    # token would confirm a link exists for this wallet, which is a fact the
+    # generic refusal above exists to withhold. A link minted before this TTL
+    # landed has no expiry recorded and is treated as expired, which is the
+    # point of the change rather than an edge case to grandfather.
+    if time.time() > holder.get("link_expires_at", 0):
+        raise HTTPException(401, {"error": {"code": "link_expired", "message": "This link has expired. Ask for a new one."}})
     return record
 
 

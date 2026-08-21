@@ -65,10 +65,12 @@ def review_alert(*, customer_name: str, session_id: str, reference: str) -> Mess
 
 
 def credential_link(*, url: str) -> Message:
-    """The holder's retrieval link (G6.6). It names what the link can do,
-    because a magic link is a bearer token and the person holding it should be
-    told so in the same breath they are handed it."""
-    values = {"url": url}
+    """The holder's retrieval link (G6.6). It names what the link can do, and
+    for how long, because a magic link is a bearer token and the person holding
+    it should be told so in the same breath they are handed it."""
+    from app.vc.wallet import LINK_TTL_S
+
+    values = {"url": url, "days": str(LINK_TTL_S // 86400)}
     return Message(
         subject="Your identity check is saved",
         text=_render("credential_link.txt", values, escape=False),
