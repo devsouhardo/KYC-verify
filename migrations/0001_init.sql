@@ -340,7 +340,12 @@ CREATE TABLE verifiable_credentials (
   -- The bit this credential owns in the published Bitstring Status List
   -- (G6.4). Unique per issuer: two credentials sharing a bit means revoking
   -- one revokes both.
-  status_list_index INTEGER NOT NULL UNIQUE
+  status_list_index INTEGER NOT NULL UNIQUE,
+  -- G6.6 holder wallet: the passkey bound to this credential (WebAuthn
+  -- credential id, DER public key, signature counter) and the sha256 of the
+  -- emailed fallback link. Hashed like an API key: a database copy must not be
+  -- enough to open somebody's wallet. Cleared by erasure with the claims.
+  holder            JSONB NOT NULL DEFAULT '{}'
 );
 CREATE INDEX credentials_by_customer ON verifiable_credentials (customer_id, live, issued_at DESC);
 CREATE INDEX credentials_by_subject ON verifiable_credentials (subject_id, issued_at DESC);

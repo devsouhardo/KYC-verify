@@ -62,3 +62,15 @@ def review_alert(*, customer_name: str, session_id: str, reference: str) -> Mess
         text=_render("review_alert.txt", values, escape=False),
         html=_render("review_alert.html", values, escape=True),
     )
+
+
+def credential_link(*, url: str) -> Message:
+    """The holder's retrieval link (G6.6). It names what the link can do,
+    because a magic link is a bearer token and the person holding it should be
+    told so in the same breath they are handed it."""
+    values = {"url": url}
+    return Message(
+        subject="Your identity check is saved",
+        text=_render("credential_link.txt", values, escape=False),
+        html=_render("credential_link.html", values, escape=True),
+    )

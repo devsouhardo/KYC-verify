@@ -17,6 +17,7 @@ import { Extracting } from "./routes/journey/Extracting";
 import { ConfirmFields } from "./routes/journey/ConfirmFields";
 import { Disclose } from "./routes/journey/Disclose";
 import { Selfie } from "./routes/journey/Selfie";
+import { KeepCredential } from "./routes/journey/KeepCredential";
 import { Result } from "./routes/journey/Result";
 import { DesktopHandoff } from "./routes/journey/DesktopHandoff";
 import { SessionUnavailable } from "./routes/journey/SessionUnavailable";
@@ -28,6 +29,11 @@ import { Gate } from "./routes/dashboard/Gate";
 // The ops dashboard is lazy: applicants (the overwhelming majority of visits,
 // on phones) never download its tables, QR codes or the diagnosis panel —
 // it was ~40% of the bundle.
+// The holder wallet is lazy for the same reason the dashboard is: an applicant
+// walking the journey never opens it. A holder arriving at /w weeks later is a
+// separate visit and can afford its own chunk.
+const Wallet = lazy(() => import("./routes/journey/Wallet").then((m) => ({ default: m.Wallet })));
+
 const Overview = lazy(() => import("./routes/dashboard/Overview").then((m) => ({ default: m.Overview })));
 const SessionsList = lazy(() => import("./routes/dashboard/SessionsList").then((m) => ({ default: m.SessionsList })));
 const ReviewQueue = lazy(() => import("./routes/dashboard/SessionsList").then((m) => ({ default: m.ReviewQueue })));
@@ -47,6 +53,15 @@ function Dash({ children }: { children: ReactNode }) {
         {children}
       </Suspense>
     </Gate>
+  );
+}
+
+/** Suspense boundary for the lazy wallet chunk. */
+function Held() {
+  return (
+    <Suspense fallback={<main className="page page--center"><p className="t-body">Loading…</p></main>}>
+      <Wallet />
+    </Suspense>
   );
 }
 
@@ -112,6 +127,11 @@ const router = createBrowserRouter([
       { path: "disclose", element: <Disclose /> },
       { path: "selfie", element: <PhoneOnly><Selfie /></PhoneOnly> },
       { path: "result", element: <Result /> },
+      { path: "keep", element: <KeepCredential /> },
+      // The holder's own wallet (G6.6). No session token: it is reached by
+      // passkey or by the emailed link, long after the journey is over.
+      { path: "w", element: <Held /> },
+      { path: "w/:link", element: <Held /> },
       { path: "continue", element: <DesktopHandoff /> },
       { path: "unavailable", element: <SessionUnavailable /> },
       { path: "unsupported", element: <UnsupportedBrowser /> },

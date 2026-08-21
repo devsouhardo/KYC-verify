@@ -58,7 +58,10 @@ def erase_credential(vc_id: str | None) -> bool:
     record = store().get("credentials", vc_id)
     if not record or (not record["claims"] and not record["payload_jwt"]):
         return False
-    store().put("credentials", vc_id, {**record, "claims": {}, "payload_jwt": ""})
+    # The holder binding goes too (G6.6): a passkey and a link hash that tie a
+    # device to a person outlive their purpose once the person's data is gone,
+    # and the wallet they would open is now empty anyway.
+    store().put("credentials", vc_id, {**record, "claims": {}, "payload_jwt": "", "holder": {}})
     return True
 
 
