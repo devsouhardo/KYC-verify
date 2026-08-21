@@ -34,3 +34,10 @@ merge in order → close), with the G6 retro filed as its first two docs: the st
 rule and the three manual gates still open before `dev → main`. First run opened on G7 (#102).
 Refs: .claude/domains/epic-cycle/README.md (new), .claude/docs/stacked-pr-merge-protocol.md (new),
 .claude/docs/dev-to-main-manual-gates.md (new), .claude/ARCHITECTURE.md (new), CLAUDE.md (updated).
+
+## 2026-08-21 · G7 billing: plans, metering and gates land on dev · #ops #revenue
+What: Three of G7's four children merged into `dev` in order — tenants now carry a plan and a Stripe
+customer, a nightly cron reports metered usage, and plan defaults drive the volume cap and feature
+flags. G7.4's billing page is mocked and waiting on a pick.
+Refs: PRs #208, #209, #210; issues #61, #62, #63 closed; mocks pp.tuiber.com/9eq915st8bln;
+.claude/docs/dev-to-main-manual-gates.md (updated, gate 4).
