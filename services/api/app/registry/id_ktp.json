@@ -1,0 +1,19 @@
+{
+  "id": "id_ktp",
+  "name": "Indonesia Kartu Tanda Penduduk (e-KTP)",
+  "country": "ID",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]}
+  ],
+  "extraction_hints": {
+    "markers": ["nomor induk kependudukan", "provinsi"]
+  },
+  "classify_hints": {
+    "accent": [104, 126, 71]
+  }
+}

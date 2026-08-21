@@ -1,9 +1,17 @@
 """Data-driven document registry (spec: G11.1).
 
 Each `*.json` file in this directory is one document type: fields, MRZ
-format, per-country metadata, extraction hints. Loaded and schema-validated
-once at import — a malformed entry fails loud at startup instead of
-surfacing as a confusing KeyError deep in the pipeline later.
+format, per-country metadata, extraction and classification hints. Loaded
+and schema-validated once at import — a malformed entry fails loud at
+startup instead of surfacing as a confusing KeyError deep in the pipeline
+later.
+
+Coverage ships country by country behind `enabled` (spec: G11.2). An entry
+lands disabled with its fixtures, prompt and parser, gets evaluated against
+the eval bar, and only then flips to `enabled: true` — at which point
+customers may name it in a level. Disabled entries stay visible to the
+classifier and the eval harness, which is what makes the pre-flip eval run
+possible in the first place.
 
 Wired into the classifier (`app.classify.DOC_TYPES`/`DOC_COUNTRY`), the
 extraction ladder (`app.extraction.DOC_MARKERS`), and level create/patch
@@ -42,6 +50,25 @@ def _validate(path: Path, entry: dict) -> None:
             raise RegistryError(f"{path.name}: each entry in 'fields' needs 'name' and 'type'")
         if field["type"] not in _VALID_TYPES:
             raise RegistryError(f"{path.name}: field {field.get('name')!r} has unknown type {field['type']!r}")
+    if "enabled" in entry and not isinstance(entry["enabled"], bool):
+        raise RegistryError(f"{path.name}: 'enabled' must be a bool, got {entry['enabled']!r}")
+    countries = entry.get("countries")
+    if countries is not None:
+        if not isinstance(countries, list) or not countries:
+            raise RegistryError(f"{path.name}: 'countries' must be a non-empty list when present")
+        bad = [c for c in countries if not isinstance(c, str) or len(c) != 2 or not c.isupper()]
+        if bad:
+            raise RegistryError(f"{path.name}: 'countries' must be ISO-3166 alpha-2 upper-case codes, got {bad}")
+    accent = (entry.get("classify_hints") or {}).get("accent")
+    if accent is not None:
+        if (not isinstance(accent, list) or len(accent) != 3
+                or any(not isinstance(c, int) or not 0 <= c <= 255 for c in accent)):
+            raise RegistryError(f"{path.name}: 'classify_hints.accent' must be three ints 0-255, got {accent!r}")
+        if max(accent) - min(accent) < 25:
+            raise RegistryError(
+                f"{path.name}: 'classify_hints.accent' {accent!r} is too grey to identify a document "
+                "— the classifier keys on its hue"
+            )
     mrz_format = entry.get("mrz_format")
     if mrz_format is not None and mrz_format not in _VALID_MRZ_FORMATS:
         raise RegistryError(
@@ -78,10 +105,32 @@ def get(doc_id: str) -> dict | None:
 
 
 def all_ids() -> list[str]:
+    """Every entry, enabled or not — the classifier and the eval harness need
+    to see a document before its coverage flag is flipped."""
     return sorted(REGISTRY)
 
 
+def enabled_ids() -> list[str]:
+    """The customer-facing catalogue: what a level may name today."""
+    return sorted(d for d, e in REGISTRY.items() if e.get("enabled", True))
+
+
+def countries(doc_id: str) -> list[str]:
+    """Countries this entry covers. A per-country document answers with its own
+    country; a generic one (passport — one ICAO TD3 parser for every issuer)
+    answers with its `countries` allowlist, which is where wave-by-wave country
+    coverage is switched on."""
+    entry = REGISTRY.get(doc_id)
+    if entry is None:
+        return []
+    listed = entry.get("countries")
+    return sorted(listed) if listed else [entry["country"]]
+
+
 def unknown_ids(doc_ids: list[str]) -> list[str]:
-    """Doc ids not present in the registry — for a future caller that needs
-    to 400 on an unrecognized document type at level create/patch time."""
-    return [d for d in doc_ids if d not in REGISTRY]
+    """Doc ids a level may not name — absent from the registry, or present but
+    not yet enabled. A document whose coverage flag is off does not exist as far
+    as a customer is concerned, so both cases get the same 400 at level
+    create/patch rather than leaking the roadmap through a distinct error."""
+    live = set(enabled_ids())
+    return [d for d in doc_ids if d not in live]

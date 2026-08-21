@@ -6,8 +6,22 @@ import json
 import sys
 from pathlib import Path
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
-SUPPORTED_DOC_TYPES = ("bd_nid_smart", "bd_nid_old", "passport", "bd_dl")
+
+def _supported_doc_types():
+    """The document registry is the catalogue — including entries whose coverage
+    flag is still off, since a document needs its fixtures before it can be
+    evaluated and enabled (spec: G11.2)."""
+    api_dir = str(REPO_ROOT / "services" / "api")
+    if api_dir not in sys.path:
+        sys.path.insert(0, api_dir)
+    from app import registry
+
+    return tuple(registry.all_ids())
+
+
+SUPPORTED_DOC_TYPES = _supported_doc_types()
 QUALITY_TIERS = ("clean", "blur", "glare", "crop")
 REQUIRED_FIELDS = ("file", "doc_type", "side", "quality_tier", "provenance")
 

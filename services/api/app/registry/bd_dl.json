@@ -3,6 +3,7 @@
   "name": "Bangladesh Driving Licence (BRTA)",
   "country": "BD",
   "class": "drivers_license",
+  "enabled": true,
   "sides": ["front", "back"],
   "fields": [
     {"name": "full_name", "type": "string", "validators": ["required"]},
@@ -12,5 +13,8 @@
   ],
   "extraction_hints": {
     "markers": ["driving licence", "brta"]
+  },
+  "classify_hints": {
+    "accent": [36, 108, 156]
   }
 }

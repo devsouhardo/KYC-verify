@@ -3,6 +3,7 @@
   "name": "Bangladesh Smart National ID Card",
   "country": "BD",
   "class": "national_id",
+  "enabled": true,
   "sides": ["front", "back"],
   "fields": [
     {"name": "full_name", "type": "string", "validators": ["required"]},
@@ -14,5 +15,8 @@
   "extraction_hints": {
     "markers": ["national id", "গণপ্রজাতন্ত্রী"],
     "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [42, 135, 123]
   }
 }

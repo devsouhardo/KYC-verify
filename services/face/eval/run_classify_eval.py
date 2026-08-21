@@ -25,10 +25,23 @@ def dummy_classify(image_path):
     proving the evaluation harness end to end before a model is available.
     """
 
-    classes = ("bd_nid_smart", "bd_nid_old", "passport", "bd_dl")
+    classes = tuple(_registry().all_ids())
     checksum = sum((index + 1) * ord(character)
                    for index, character in enumerate(Path(image_path).name))
     return classes[checksum % len(classes)]
+
+
+def _registry():
+    """The document registry, imported by path off the API service."""
+
+    import sys
+
+    api_dir = str(REPO_ROOT / "services" / "api")
+    if api_dir not in sys.path:
+        sys.path.insert(0, api_dir)
+    from app import registry
+
+    return registry
 
 
 def real_classify(image_path):
@@ -122,8 +135,12 @@ def run_evaluation(entries, fixtures_dir, classify):
     return results, correct_count
 
 
-def _print_report(results, correct_count):
-    """Print accuracy and a deterministic text confusion matrix."""
+def _print_report(results, correct_count, min_accuracy=None):
+    """Print accuracy and a deterministic text confusion matrix.
+
+    Returns the process exit code: non-zero when ``min_accuracy`` is given and
+    either accuracy falls under it. That is the G11 eval gate — a document type
+    does not get its registry `enabled` flag flipped until the run passes."""
 
     total = len(results)
     accuracy = (correct_count / total * 100) if total else 0.0
@@ -148,7 +165,7 @@ def _print_report(results, correct_count):
     print("Confusion matrix (rows=true doc_type, cols=predicted doc_type):")
     if not labels:
         print("(no entries)")
-        return
+        return _gate(accuracy, side_correct, sided, min_accuracy)
 
     row_label = "true\\predicted"
     widths = [len(row_label)] + [len(label) for label in labels]
@@ -162,6 +179,35 @@ def _print_report(results, correct_count):
         row.extend(str(matrix[true_label][predicted_label]).rjust(widths[index + 1])
                    for index, predicted_label in enumerate(labels))
         print("  ".join(row))
+
+    per_doc = defaultdict(lambda: [0, 0])
+    for result in results:
+        bucket = per_doc[result["true"]]
+        bucket[0] += int(result["correct"])
+        bucket[1] += 1
+    print()
+    print("Per-document accuracy:")
+    for label in sorted(per_doc):
+        hit, seen = per_doc[label]
+        print("  %-16s %6.2f%% (%d/%d)" % (label, hit / seen * 100, hit, seen))
+
+    return _gate(accuracy, side_correct, sided, min_accuracy)
+
+
+def _gate(accuracy, side_correct, sided, min_accuracy):
+    """Compare the run against the bar and print the verdict."""
+
+    if min_accuracy is None:
+        return 0
+    bar = min_accuracy * 100
+    side_accuracy = (side_correct / len(sided) * 100) if sided else 100.0
+    print()
+    if accuracy < bar or side_accuracy < bar:
+        print("Eval gate: FAIL (bar %.0f%%) — doc-type %.2f%%, side %.2f%%"
+              % (bar, accuracy, side_accuracy))
+        return 1
+    print("Eval gate: PASS (bar %.0f%%)" % bar)
+    return 0
 
 
 def main(argv=None):
@@ -182,6 +228,11 @@ def main(argv=None):
         help="use the built-in deterministic dummy classifier",
     )
     parser.add_argument(
+        "--min-accuracy",
+        type=float,
+        help="fail (exit 1) below this doc-type and side accuracy, e.g. 0.95",
+    )
+    parser.add_argument(
         "--classifier",
         choices=("dummy", "real"),
         help="dummy = built-in stub; real = services/api app.classify (G1.2)",
@@ -200,9 +251,11 @@ def main(argv=None):
     with manifest_path.open(encoding="utf-8") as manifest_file:
         entries = _manifest_entries(json.load(manifest_file))
 
+    if args.min_accuracy is not None and not 0.0 < args.min_accuracy <= 1.0:
+        parser.error("--min-accuracy must be a fraction in (0, 1]")
+
     results, correct_count = run_evaluation(entries, fixtures_dir, classify)
-    _print_report(results, correct_count)
-    return 0
+    return _print_report(results, correct_count, args.min_accuracy)
 
 
 if __name__ == "__main__":
