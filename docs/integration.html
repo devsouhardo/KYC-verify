@@ -194,6 +194,21 @@ app.post("/hooks/veritas", express.raw({ type: "*/*" }), async (req, res) => {
   </section>
 
   <section>
+    <h2>Custom domain (enterprise)</h2>
+    <p class="sub">By default every session <code>url</code> is hosted on the shared verify domain. An enterprise tenant can instead have their own hosted-journey hostname, e.g. <code>verify.acme.com</code> — same API, same session shape, just a different host in the <code>url</code> field. Provisioning is an ops step, not self-service: talk to your Veritas contact to have the hostname added.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>Step</th></tr>
+      <tr><td>1</td><td>You tell Veritas the hostname you want (e.g. <code>verify.acme.com</code>) — it must be one you control DNS for.</td></tr>
+      <tr><td>2</td><td>Veritas provisions the managed cert and gives you back two DNS records: a one-time CNAME that proves domain ownership, and the hostname's CNAME/A record pointing at the load balancer.</td></tr>
+      <tr><td>3</td><td>You add both records at your DNS provider. The cert issues automatically once the ownership record resolves — typically minutes, occasionally longer depending on your DNS TTL.</td></tr>
+      <tr><td>4</td><td>Once <code>curl -v https://verify.acme.com/</code> shows a valid cert, Veritas flips your tenant over — every session created after that returns a <code>url</code> on your domain.</td></tr>
+    </table>
+    </div>
+    <p class="callout">Existing integrations keep working unchanged: nothing about the API, webhooks, or the embedded SDK depends on which host serves the session — only the <code>url</code> your backend receives from <code>POST /v1/sessions</code> changes.</p>
+  </section>
+
+  <section>
     <h2>Environments and go-live checklist</h2>
     <p class="sub">Integrate entirely against <code>vk_test_…</code>: same API, deterministic sandbox behavior (fixture documents approve/decline predictably, no real OCR spend, webhooks fire for every path including review and expiry). Then:</p>
     <div class="scroll">

@@ -73,3 +73,16 @@ it right all along (`docs/credentials.html`: metered "rather than folded into th
 the code had drifted from it.
 Refs: issue #215; stacked on PR #216; .claude/docs/dev-to-main-manual-gates.md (gate 4 query now
 sums both counters).
+
+## 2026-08-22 · Custom domains for the hosted journey · #g10 #infra
+What: G10.4. Approach decided on the issue first (GCLB + Certificate Manager over Firebase
+Hosting multi-site — the latter caps a project's site count and isn't Terraform-automatable per
+domain). `tenants.custom_domain` is a real migrated column this time, not a bare doc key like
+G10.3's `theme.*` fields turned out to be (found in passing, not fixed — `SQLStore.put` silently
+drops unmapped keys). `create_session_for` resolves the session URL from it, falling back to the
+shared default. The Terraform stack (`infra/terraform/hosting.tf`) is entirely gated on
+`var.tenant_domains`, empty by default: nothing provisioned or billed until the first tenant needs
+one. No `terraform` binary in this environment, so the Terraform is hand-reviewed against provider
+docs, not `validate`d; the live staging cert/curl check needs an actual apply with a real tenant
+domain, left for whoever runs it.
+Refs: issue #81; PR #221.

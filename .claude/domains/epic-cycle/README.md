@@ -23,6 +23,11 @@ is closed and the milestone has no open issues. Next epic is Siam's call. What i
 - **#80 G10.3 White-label theming** — unblocked *by* this run: #63 was its blocker, and it is the
   first consumer of the `white_label` flag `billing.require_feature` now enforces. The natural
   follow-on.
+- **#81 G10.4 Custom domains** — done outside this loop's own turn (like #85/#75 below): PR
+  [#221](https://github.com/ledgercross-team/veritas-serverless/pull/221) open into `dev`, decision
+  comment approved on the issue first. Not merged yet, and its live staging cert check needs an
+  actual `terraform apply` this session couldn't make (no `terraform` binary, no GCP creds) —
+  flagged on the PR for whoever runs it.
 - **#89–#93 (G12)** — five `continuous`, `parallel-safe` security and observability items, none blocked.
 - **#88 G11.4, #153 G9.5, #154 G8.10** — unblocked, various lanes.
 - Closed while this entry was being written: **#85 G11.1** and **#75 G9.2**, both by Sou-hardo

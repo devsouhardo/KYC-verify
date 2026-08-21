@@ -200,6 +200,20 @@ def test_redirect_allowlist(key):
     assert bad.json()["error"]["code"] == "redirect_domain_not_allowed"
 
 
+def test_custom_domain_session_url(key):
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90, "custom_domain": "verify.acme.example"})
+    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
+    assert r.status_code == 201
+    assert r.json()["url"].startswith("https://verify.acme.example/s/")
+
+
+def test_no_custom_domain_uses_the_shared_default(key):
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})
+    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
+    assert r.status_code == 201
+    assert "verify.acme.example" not in r.json()["url"]
+
+
 def test_monthly_cap_blocks(key):
     store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90, "monthly_cap": 1})
     import time as _t
