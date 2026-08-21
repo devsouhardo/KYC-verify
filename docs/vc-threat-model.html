@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas VC Threat Model</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 660px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  .sev { display: inline-block; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+  .sev.open { color: var(--warn); border-color: #3d3320; }
+  .sev.held { color: var(--accent); border-color: #2c3a24; }
+  .sev.acc { color: var(--muted); }
+  td.id { font-family: var(--mono); font-size: 12px; white-space: nowrap; color: var(--muted); }
+  .stride { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS &middot; doc 12 of 12</p>
+  <h1>Verifiable credentials: threat model</h1>
+  <p class="sub">A STRIDE pass over the G6 credential layer &mdash; issuance, holder retrieval, presentation and verification, revocation, issuer key compromise, and the fast pass. Every risk below resolves to one of three things: a mitigation that exists, with the file and line it lives at; an issue that is filed and linked; or an accepted consequence, named as accepted rather than left implied.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <span class="here">vc threat model</span>
+  </nav>
+
+  <section>
+    <h2>What is different about a credential</h2>
+    <p class="sub">A verification session is ours: it lives here, we decide it, and when it is over the record stays under our control. A credential is not. It is handed to a person, travels to parties we have no relationship with, and keeps asserting something about someone for two years. Three consequences shape everything below.</p>
+    <p class="sub"><b>We cannot recall it.</b> Revocation is a bit we publish and hope is read; a verifier who never fetches the list will keep accepting a credential we killed months ago. <b>We cannot see it being used.</b> That is deliberate &mdash; the whole point of a bitstring status list is that checking a credential does not tell us which one &mdash; but it means abuse is invisible from here. <b>The signature outlives the key.</b> Anything the issuer key ever signed is only as trustworthy as that key has been for its whole life, not just today.</p>
+    <div class="callout">
+      <b>The scope.</b> This covers the credential layer only. Platform-wide threat modelling &mdash; the API surface, the store, the pipeline, the dashboard &mdash; is G12.4 and is not repeated here. Where the two touch, this page says so and points there.
+    </div>
+  </section>
+
+  <section>
+    <h2>Issuance</h2>
+    <p class="sub">From an approved session to a signed token. <span class="stride">STRIDE: spoofing, tampering, information disclosure, elevation of privilege.</span></p>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr>
+        <td class="id">T-IS-1</td>
+        <td><b>Somebody signs a credential claiming to be us.</b> A forged issuer is the whole game: a relying party that accepts one has been told a lie by an authority they trust.</td>
+        <td><span class="sev held">held</span> A verifier resolves the key from our published <code>did.json</code> and nowhere else &mdash; the token names a key, it does not supply one (<code>app/vc/keys.py</code> &middot; <code>public_key_for</code>). The algorithm is pinned to EdDSA rather than read from the header, so <code>alg: none</code> and HMAC confusion are refused before a key is looked at (<code>keys.py</code> &middot; <code>verify</code>). Tested.</td>
+      </tr>
+      <tr>
+        <td class="id">T-IS-2</td>
+        <td><b>Claims altered in a token in flight.</b> The holder carries it; anyone who touches it could edit it.</td>
+        <td><span class="sev held">held</span> The signature covers the whole payload. A test tampers with a claim and asserts the verify endpoint answers <code>bad_signature</code>.</td>
+      </tr>
+      <tr>
+        <td class="id">T-IS-3</td>
+        <td><b>More personal data reaches the token than the level asked for.</b> The token travels, so what is in it is the whole privacy question, and a session holds more than a credential should.</td>
+        <td><span class="sev held">held</span> Claims come from the level&rsquo;s configured subset, and a field the level did not name never reaches the token even though the session holds it (<code>app/vc/issue.py</code> &middot; <code>claims_for</code>). Tested by asserting the exact key set and that unnamed values do not appear anywhere in the token bytes.</td>
+      </tr>
+      <tr>
+        <td class="id">T-IS-4</td>
+        <td><b>A tenant mints credentials for sessions they do not own,</b> or for a session that was never approved.</td>
+        <td><span class="sev held">held</span> Every credential read and write is tenant-scoped and environment-scoped, and another tenant&rsquo;s credential is <code>404</code> rather than <code>403</code> so an id cannot be probed across accounts (<code>app/routers/credentials.py</code> &middot; <code>_own</code>). Manual issuance refuses a session that is not approved.</td>
+      </tr>
+      <tr>
+        <td class="id">T-IS-5</td>
+        <td><b>Issuance turned on without anyone deciding to.</b> A credential is durable and travels; starting to mint them by default would be a decision nobody made.</td>
+        <td><span class="sev held">held</span> Off unless a level sets <code>issue_credential</code>, and the gate is read from the session&rsquo;s frozen level snapshot (<code>app/vc/issue.py</code> &middot; <code>issue_for_session</code>, through <code>app/pipeline.py</code> &middot; <code>session_level</code>), so turning it on never retroactively mints credentials for verifications already in flight. Tested by flipping the flag on a snapshot and asserting nothing is issued.</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Holder retrieval</h2>
+    <p class="sub">Getting a credential back, weeks later, with no account. <span class="stride">STRIDE: spoofing, repudiation, denial of service.</span></p>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr>
+        <td class="id">T-HR-1</td>
+        <td><b>Somebody else&rsquo;s wallet opens for an attacker.</b> A forged or replayed WebAuthn assertion is the only lock on the wallet, so it is the only thing between an attacker and a person&rsquo;s identity data.</td>
+        <td><span class="sev held">held</span> The full ceremony is checked, not sampled: challenge, origin, RP id hash, user-present <i>and</i> user-verified flags, signature, a single-use challenge, and a counter that must move forward (<code>app/vc/wallet.py</code>, <code>open_with_passkey</code> and <code>_check_client_data</code>). Each check is covered by a test that breaks exactly that one while leaving the others intact, signed with a real P-256 key &mdash; a test that stubbed signature checking would pass against a wallet that opens for anybody.</td>
+      </tr>
+      <tr>
+        <td class="id">T-HR-6</td>
+        <td><b>An assertion replayed inside the challenge window.</b> The signature counter was the only defence, and Apple&rsquo;s platform authenticators report 0 forever &mdash; so the commonest way this feature is used had none.</td>
+        <td><span class="sev held">held</span> A challenge is spent once per credential, so a replayed assertion has to reuse a burned challenge. Challenges carry a nonce because Ed25519 is deterministic and two minted in the same second would otherwise be identical, which would have made &ldquo;spent&rdquo; mean &ldquo;this second is spent&rdquo;. Found by review after the wallet shipped; a test now replays a counterless authenticator&rsquo;s assertion and asserts it fails.</td>
+      </tr>
+      <tr>
+        <td class="id">T-HR-7</td>
+        <td><b>A bare tap accepted as a biometric.</b> The registration options ask for user verification, but client options are not a security control &mdash; an attacker writes their own client.</td>
+        <td><span class="sev held">held</span> The user-verified flag in the authenticator data is checked alongside user-present. That flag is the only place the server learns a biometric or PIN actually happened. Found by review; tested.</td>
+      </tr>
+      <tr>
+        <td class="id">T-HR-8</td>
+        <td><b>A secured wallet re-bound to somebody else&rsquo;s passkey.</b> The binding door is authed by the journey session token, which this platform&rsquo;s request log already sees (<a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a>) &mdash; so reading that log was enough to take over a wallet its owner had already secured.</td>
+        <td><span class="sev held">held</span> First binding wins; a second is refused. The same door will not mint a bearer retrieval link for a wallet already behind a passkey, which was the same downgrade by another route. Found by review; both tested.<br><br>Replacing a genuinely lost passkey needs proof of the current one and is a flow that does not exist yet &mdash; today that holder verifies again.</td>
+      </tr>
+      <tr>
+        <td class="id">T-HR-2</td>
+        <td><b>Unlimited attempts against the wallet doors.</b> The rate limiter returns early for anything outside <code>/v1</code> (<code>app/middleware.py</code> &middot; <code>ApiGuards</code>), and every wallet door is outside it.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>. Not a credential-compromise path &mdash; a link is 192 bits and an assertion is signature-hard &mdash; but an unauthenticated endpoint set with no ceiling is resource exhaustion and an unbounded oracle.</td>
+      </tr>
+      <tr>
+        <td class="id">T-HR-3</td>
+        <td><b>The emailed link never expires.</b> A link in an old inbox is a permanent bearer credential for that wallet, and an inbox is not a vault.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>. Partly reduced today: the token is stored only as a sha256 so a database copy does not open a wallet (<code>app/vc/wallet.py:205</code>, <code>issue_link</code>), it rides in the URL path rather than the query so it stays out of referrer headers and access logs, and issuing a new link replaces the old hash so only the newest works.</td>
+      </tr>
+      <tr>
+        <td class="id">T-HR-4</td>
+        <td><b>The link is a bearer token at all.</b> Anyone holding it gets in, which is the honest property of every magic link.</td>
+        <td><span class="sev acc">accepted</span> A holder who changes phones has no passkey any more, and their credential should not die with the handset. The email says what the link can do in the same breath it hands one over, rather than implying a security it does not have. The passkey is the primary path and the link is the fallback, never the other way round.</td>
+      </tr>
+      <tr>
+        <td class="id">T-HR-5</td>
+        <td><b>The challenge endpoint confirms which credential ids exist.</b> A known id answers, an unknown one does not.</td>
+        <td><span class="sev acc">accepted</span> Ids are 64 bits of entropy and not enumerable in any useful time; the oracle confirms existence and reveals nothing about the holder or the claims. Worth revisiting if ids ever become guessable or appear anywhere public.</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Presentation and verification</h2>
+    <p class="sub">Handing a credential to somebody and their checking it. <span class="stride">STRIDE: spoofing, repudiation, information disclosure.</span></p>
+    <div class="callout warn">
+      <b>T-PR-1 is the highest-severity open finding in this layer.</b> It is the one to fix before a customer relies on presentations.
+    </div>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr>
+        <td class="id">T-PR-1</td>
+        <td><b>A presentation is replayed to a second verifier.</b> It names no audience and echoes no verifier nonce, so for five minutes it is a bearer token anybody can relay to anybody &mdash; a verifier who receives one can turn around and present it as if they were the holder (<code>app/vc/wallet.py:228</code>, <code>present</code>).</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/189">#189</a>. The five-minute lifetime bounds the damage and does not remove it; five minutes is plenty for a relay. Needs both halves: an audience naming the verifier, and a verifier-supplied nonce.</td>
+      </tr>
+      <tr>
+        <td class="id">T-PR-2</td>
+        <td><b>A stolen credential proves someone is the holder.</b> A token in an attacker&rsquo;s hands is exactly what a credential system has to survive.</td>
+        <td><span class="sev held">held</span> Nowhere does holding a credential alone authenticate anybody. Opening the wallet needs the passkey; a fast pass needs a live selfie that matches the biometric binding (<code>app/pipeline.py</code> &middot; <code>_face_run</code>). The credential is evidence, never a session key &mdash; that separation is the design, not a side effect.</td>
+      </tr>
+      <tr>
+        <td class="id">T-PR-3</td>
+        <td><b>Withholding a claim does not actually withhold it.</b> A signature covers every claim, so a token cannot simply have fields removed.</td>
+        <td><span class="sev held">held</span> Withholding signs something narrower: a short-lived presentation over exactly what the holder ticked, never the original with fields deleted. Tested by asserting the withheld value does not appear anywhere in the presentation bytes.</td>
+      </tr>
+      <tr>
+        <td class="id">T-PR-4</td>
+        <td><b>A sandbox credential opens a live door.</b> Test data reaching production decisions.</td>
+        <td><span class="sev held">held</span> Credentials carry the environment they were issued in, and a mismatch is refused with <code>credential_wrong_environment</code> (<code>app/vc/fastpass.py</code> &middot; <code>present</code>). Tested.</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Revocation</h2>
+    <p class="sub">Making a credential stop working, for people we have no channel to. <span class="stride">STRIDE: tampering, denial of service, information disclosure.</span></p>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr>
+        <td class="id">T-RV-1</td>
+        <td><b>A forged status list says a revoked credential is fine.</b> The list is fetched unauthenticated by strangers, which is exactly the shape of thing that gets substituted.</td>
+        <td><span class="sev held">held</span> The list is itself a signed credential under the issuer key, so unauthenticated is not the same as forgeable. Our own verify endpoint reads the bit out of the encoded list rather than the <code>revoked</code> column, so it computes what an outside verifier computes and an encoding bug cannot hide behind a local shortcut (<code>app/routers/credentials.py</code> &middot; <code>verify</code>).</td>
+      </tr>
+      <tr>
+        <td class="id">T-RV-2</td>
+        <td><b>Nobody knows what to do when the list is unreachable.</b> Fail-open accepts revoked credentials during an outage; fail-closed breaks every credential during one. We state neither.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a>. Invisible from inside precisely because our own verify path never fetches the list.</td>
+      </tr>
+      <tr>
+        <td class="id">T-RV-3</td>
+        <td><b>Revocation is not instant.</b> The published list is cached for five minutes (<code>app/vc/status.py</code> &middot; <code>CACHE_S</code>), so a verifier holding an older copy accepts a revoked credential for up to that long.</td>
+        <td><span class="sev acc">accepted</span> The alternative is a fetch per verification, which turns every check into a round trip to us and tells us who is checking whom. Five minutes is written down in the credentials doc rather than implied away.</td>
+      </tr>
+      <tr>
+        <td class="id">T-RV-4</td>
+        <td><b>Checking a credential reveals which one is being checked.</b> An endpoint per credential would leak who is being verified, and by whom, on every login.</td>
+        <td><span class="sev held">held</span> The whole reason for a bitstring: the verifier reads one bit out of a document carrying 131071 others. The spec&rsquo;s minimum size is that herd-privacy floor, not a convenient number, and the encoding is deterministic so the published bytes do not change under a verifier&rsquo;s feet (<code>app/vc/status.py</code> &middot; <code>encode</code>).</td>
+      </tr>
+      <tr>
+        <td class="id">T-RV-5</td>
+        <td><b>A verifier who never checks the list accepts a dead credential indefinitely.</b> We publish; we cannot compel anyone to read.</td>
+        <td><span class="sev acc">accepted</span> Inherent to any offline-checkable credential. The two-year expiry is the backstop, and it is the reason the lifetime is two years rather than longer.</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Issuer key compromise</h2>
+    <p class="sub">The worst day. <span class="stride">STRIDE: spoofing, elevation of privilege, repudiation.</span></p>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr>
+        <td class="id">T-KC-1</td>
+        <td><b>A stolen key mints credentials indistinguishable from ours,</b> and the same key signs the verification reports &mdash; so one compromise invalidates both surfaces, whose recoveries are not the same shape.</td>
+        <td><span class="sev held">held</span> for the storage: the seed lives in Secret Manager, is Terraform-wired to env, never appears in code, images or fixtures, and the cloud refuses to sign rather than fall back to a development key (<code>app/report.py</code> &middot; <code>signing_key</code>). The recovery path exists and is written down: pulling the key from <code>did.json</code> invalidates everything it ever signed, immediately, which is what the rotation runbook&rsquo;s compromise note says to do.<br><br><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a> for the coupling itself &mdash; a second key when either surface becomes expensive to re-issue.</td>
+      </tr>
+      <tr>
+        <td class="id">T-KC-2</td>
+        <td><b>A compromise is never noticed.</b> Credentials minted with a stolen key are valid by construction; only volume gives it away, and nothing watches volume.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a>. The signal already exists &mdash; <code>credentials_issued</code> is counted per tenant &mdash; and issuance should track approvals almost exactly, because every credential comes from one. Nobody is looking.</td>
+      </tr>
+      <tr>
+        <td class="id">T-KC-3</td>
+        <td><b>A rotation leaves a window where credentials cannot be verified,</b> or where a retired key still signs.</td>
+        <td><span class="sev held">held</span> A key is published in <code>did.json</code> before it signs anything and stays published until the last credential it signed has expired, so no credential is ever unresolvable. The document is served by the API rather than deployed as a static file, so it is read out of the running signer&rsquo;s own configuration and cannot advertise a key the signer is not holding. Four-step runbook in the credentials doc; tested by publishing both keys active-first and asserting a retired key still verifies while listed.</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Fast pass</h2>
+    <p class="sub">Re-verification against a credential the applicant already holds. <span class="stride">STRIDE: spoofing, information disclosure, elevation of privilege.</span></p>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr>
+        <td class="id">T-FP-1</td>
+        <td><b>A biometric is read across a tenant boundary without a recorded consent from its subject.</b> The holder consents to which claims are shared; nobody asks about, or records, the comparison against a template from an earlier verification.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a>. Compliance rather than security: the comparison is legitimate and the template never moves. But "we did it and can prove they agreed" is what an audit asks for, and only the first half is true today.</td>
+      </tr>
+      <tr>
+        <td class="id">T-FP-2</td>
+        <td><b>A fast pass faces a lower anti-spoof bar</b> &mdash; passive liveness only, no turn challenge. Someone who steals a credential and has a photo of its holder is exactly the attacker this favours.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/195">#195</a>. Escalating on a risk signal keeps the one-step flow for everyone else; the machinery for both already exists.</td>
+      </tr>
+      <tr>
+        <td class="id">T-FP-3</td>
+        <td><b>A stolen credential opens a session in someone else&rsquo;s name.</b></td>
+        <td><span class="sev held">held</span> It does not: the fresh selfie must match the credential&rsquo;s biometric binding, and no usable similarity scores <code>0.0</code> rather than passing &mdash; absence of evidence cannot be evidence when this match is the only identity check the session has (<code>app/pipeline.py</code> &middot; <code>_face_run</code>). Only trust level 3 opens the door at all, because only level 3 has a template to match against (<code>app/vc/fastpass.py</code> &middot; <code>credential_not_bound</code>).</td>
+      </tr>
+      <tr>
+        <td class="id">T-FP-4</td>
+        <td><b>The presenting tenant learns where the credential came from,</b> which would leak a commercial relationship the holder never disclosed.</td>
+        <td><span class="sev held">held</span> They learn whether the face matched and whichever claims were disclosed. A test asserts the anchor session id and the issuing tenant id appear on no surface they can read.</td>
+      </tr>
+      <tr>
+        <td class="id">T-FP-5</td>
+        <td><b>The biometric ends up inside a token</b> that is handed to strangers and cannot be reissued.</td>
+        <td><span class="sev held">held</span> It never does. The token carries a reference and the template is resolved server-side (<code>app/vc/fastpass.py</code> &middot; <code>anchor_embedding</code>). A face cannot be reissued the way a password can, which is why this is a design constraint and not a preference &mdash; and why a test asserts no part of a stored template appears anywhere in an issued credential rather than trusting that it does not.</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Erasure and linkage</h2>
+    <p class="sub"><span class="stride">STRIDE: information disclosure, repudiation.</span></p>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr>
+        <td class="id">T-ER-1</td>
+        <td><b>Credential claims survive an erasure request,</b> in a table erasure does not reach.</td>
+        <td><span class="sev held">held</span> Erasing a session clears its credential&rsquo;s claims, token and holder binding, keeping the shell that still answers &ldquo;is this revoked&rdquo; (<code>app/erasure.py</code> &middot; <code>erase_credential</code>). Tested end to end through the customer erasure endpoint.</td>
+      </tr>
+      <tr>
+        <td class="id">T-ER-2</td>
+        <td><b>The holder&rsquo;s own copy keeps asserting erased data.</b> A tenant erases their records; the token in the holder&rsquo;s wallet still verifies.</td>
+        <td><span class="sev acc">accepted</span> Deliberate. Erasing our records is not a statement that what the holder carries is invalid, and revoking it would destroy something of theirs because they asked us to forget them &mdash; the opposite of what they asked for. The holder&rsquo;s own delete <i>does</i> revoke, because that is the person saying it should stop working.</td>
+      </tr>
+      <tr>
+        <td class="id">T-SL-1</td>
+        <td><b>Nothing links a person&rsquo;s credentials,</b> so there is no per-person revocation and no lifecycle view.</td>
+        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a>. A product decision left open on purpose: linkage decides whether two tenants can tell they verified the same person, which is not something to inherit from an issuance hook.</td>
+      </tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Summary</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
+      <tr><td class="id">P1</td><td>T-PR-1 &mdash; a presentation can be replayed to a second verifier</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/189">#189</a></td></tr>
+      <tr><td class="id">P1</td><td>T-HR-2, T-HR-3 &mdash; wallet doors unthrottled, retrieval links never expire</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a></td></tr>
+      <tr><td class="id">P2</td><td>T-RV-2 &mdash; no stated policy for an unreachable status list</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a></td></tr>
+      <tr><td class="id">P2</td><td>T-KC-2 &mdash; a key compromise would not be noticed</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a></td></tr>
+      <tr><td class="id">P2</td><td>T-FP-1 &mdash; no recorded subject consent for the cross-tenant biometric read</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a></td></tr>
+      <tr><td class="id">P3</td><td>T-KC-1 &mdash; credential and report signing keys are the same key</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a></td></tr>
+      <tr><td class="id">P3</td><td>T-FP-2 &mdash; fast pass runs passive liveness only</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/195">#195</a></td></tr>
+      <tr><td class="id">P3</td><td>T-SL-1 &mdash; subject linkage across credentials undecided</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a></td></tr>
+    </table>
+    </div>
+    <p class="sub">Nothing here blocks G6 shipping to sandbox. <b>T-PR-1 should be closed before a customer relies on presentations in production</b>, because a replayable presentation is a credential that authenticates the wrong person, and that is the failure this whole layer exists to prevent.</p>
+    <div class="callout">
+      <b>Three of the entries above were found by review, not by writing this page.</b> T-HR-6, T-HR-7 and T-HR-8 were live holes in the wallet&rsquo;s passkey ceremony when G6.6 was first pushed, and are recorded as threats that were open rather than quietly absorbed into the code. Two of them &mdash; the counterless authenticator and the client-supplied user-verification hint &mdash; had passing tests over them, which is the useful lesson: a test written by the same person who wrote the assumption tests the assumption.
+    </div>
+    <div class="callout">
+      <b>Review.</b> This model was written against the code as merged in G6.1 to G6.6 and is reviewed by Siam on the PR that adds it. It is revisited when G12.4 does the platform-wide pass, and whenever any of the eight issues above closes.
+    </div>
+  </section>
+</main>
+</body>
+</html>
