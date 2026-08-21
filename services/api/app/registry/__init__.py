@@ -5,10 +5,9 @@ format, per-country metadata, extraction hints. Loaded and schema-validated
 once at import — a malformed entry fails loud at startup instead of
 surfacing as a confusing KeyError deep in the pipeline later.
 
-Not yet wired into the classifier / extraction ladder / level create — see
-the G11.1 PR for the proposed follow-up interface change (out of this
-issue's Boundaries, `routers/v1.py` and `classify.py` are shared/other-lane
-paths).
+Wired into the classifier (`app.classify.DOC_TYPES`/`DOC_COUNTRY`), the
+extraction ladder (`app.extraction.DOC_MARKERS`), and level create/patch
+(`unknown_ids()` in `routers/v1.py`, 400 on an unrecognized document id).
 """
 
 import json

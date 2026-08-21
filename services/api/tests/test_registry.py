@@ -1,11 +1,21 @@
 """G11.1: the data-driven document registry loader."""
 
 import json
+import os
+
+os.environ["VERITAS_LOCAL"] = "1"
 
 import pytest
+from fastapi.testclient import TestClient
+
 from app import registry
+from app.auth import mint_key
 from app.classify import DOC_COUNTRY, DOC_TYPES
+from app.db import store
 from app.extraction import DOC_MARKERS
+from app.main import app
+
+client = TestClient(app)
 
 
 def test_all_existing_doc_types_resolve_from_registry():
@@ -36,6 +46,37 @@ def test_unknown_ids_reports_only_unrecognized():
 
 def test_get_missing_id_returns_none():
     assert registry.get("nonexistent") is None
+
+
+# ---------- wired into level create/patch (routers/v1.py) ----------
+
+def _key():
+    store().put("customers", "cus_registry", {"name": "Registry Co"})
+    return mint_key("cus_registry", live=False)
+
+
+def test_level_create_with_unknown_doc_id_is_refused():
+    key = _key()
+    r = client.post(
+        "/v1/levels",
+        json={"name": "bad", "documents": ["passport", "made_up_doc"]},
+        headers={"Authorization": f"Bearer {key}"},
+    )
+    assert r.status_code == 400
+    error = r.json()["error"]
+    assert error["code"] == "unknown_document"
+    assert error["documents"] == ["made_up_doc"]
+
+
+def test_level_patch_with_unknown_doc_id_is_refused():
+    key = _key()
+    auth = {"Authorization": f"Bearer {key}"}
+    lid = client.post("/v1/levels", json={"name": "ok", "documents": ["passport"]}, headers=auth).json()["id"]
+
+    r = client.patch(f"/v1/levels/{lid}", json={"documents": ["made_up_doc"]}, headers=auth)
+
+    assert r.status_code == 400 and r.json()["error"]["code"] == "unknown_document"
+    assert store().get("levels", lid)["documents"] == ["passport"], "rejected patch was written anyway"
 
 
 @pytest.fixture
