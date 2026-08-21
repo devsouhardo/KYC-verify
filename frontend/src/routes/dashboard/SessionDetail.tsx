@@ -7,8 +7,9 @@ import { EmptyState } from "../../components/EmptyState";
 import { Icon } from "../../components/Icon";
 import { StatusPill } from "../../components/StatusPill";
 import { Bento, Cell, SkeletonTable, StatTile } from "../../components/dashboard";
-import { api, isApiError, type SessionDetail as Detail } from "../../lib/api";
+import { api, isApiError, type Screening, type SessionDetail as Detail } from "../../lib/api";
 import { formatAge, formatDateTime, formatPercent, statusLabel, statusToPill } from "../../lib/format";
+import { screeningState } from "../../lib/screening";
 import s from "./SessionDetail.module.css";
 
 const LOW_CONFIDENCE = 0.9;
@@ -25,6 +26,81 @@ const EVIDENCE_LABELS: Record<string, string> = {
 };
 
 type TamperRegion = NonNullable<NonNullable<Detail["tamper"]>["regions"]>[number];
+
+const FLAG_CLASS = { hit: s.flagHit, clear: s.flagClear, gap: s.flagGap } as const;
+
+/** Watchlist screening (G5.3) for the person resolving the review.
+
+    The compliance doc promises a hit is "a person's judgement call, made with
+    the matched name, the list it came from and the score in front of them" —
+    so all three are here, one row per match, strongest first. The list block
+    below them is the provenance of the search itself: "no matches" means
+    nothing without what was searched and how fresh it was.
+
+    Renders nothing at all when the level never asked for a screening, which
+    is most sessions. */
+function ScreeningCard({ screening }: { screening: Screening }) {
+  const state = screeningState(screening);
+  if (!state) return null;
+
+  const hits = [...screening.hits].sort((a, b) => b.score - a.score);
+
+  // Each list carries its own load time. The oldest is the one that matters:
+  // it is the freshness the whole search is only as good as.
+  const oldest = screening.lists.reduce<string | null>(
+    (worst, l) => (l.loaded_at && (!worst || l.loaded_at < worst) ? l.loaded_at : worst),
+    null,
+  );
+
+  return (
+    <Card className={s.screening}>
+      <div className={s.panelHead}>
+        <p className="t-body-strong">Watchlist screening</p>
+        <span className={`${s.flag} ${FLAG_CLASS[state.kind]}`}>
+          <span className={s.flagDot} aria-hidden="true" />
+          {state.label}
+        </span>
+      </div>
+
+      {hits.length ? (
+        <ul className={s.hits}>
+          {hits.map((hit) => (
+            <li key={`${hit.list}:${hit.entry_id}`} className={s.hit}>
+              <div>
+                <div className={s.hitName}>{hit.name}</div>
+                <div className={s.hitMeta}>
+                  {[hit.list, hit.entry_id, hit.dob ? `born ${hit.dob}` : null].filter(Boolean).join(" · ")}
+                </div>
+                {hit.programs?.length ? <div className={s.hitMeta}>{hit.programs.join(", ")}</div> : null}
+              </div>
+              <div className={s.hitScore}>
+                <span className={s.hitScoreNum}>{hit.score.toFixed(2)}</span>
+                <span className={s.hitScoreLabel}>match</span>
+                <span className={s.bar} aria-hidden="true">
+                  <span style={{ width: `${Math.round(Math.min(1, Math.max(0, hit.score)) * 100)}%` }} />
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {screening.checked ? (
+        <p className={s.provenance}>
+          Searched {screening.lists.map((l) => `${l.list} ${l.version}`).join(", ") || "nothing"}
+          {oldest ? ` — oldest copy loaded ${formatDateTime(oldest)}` : ""}
+        </p>
+      ) : (
+        <p className="t-small">
+          This level requires a screening and none ran.{" "}
+          {screening.provider
+            ? "Nothing was loaded to search at the time, so no list was consulted."
+            : "No name reached the screening step — extraction did not complete, or the provider was unreachable."}
+        </p>
+      )}
+    </Card>
+  );
+}
 
 function TamperEvidenceImage({ url, label, regions }: { url: string; label: string; regions: TamperRegion[] }) {
   const frameRef = useRef<HTMLSpanElement>(null);
@@ -591,6 +667,8 @@ export function SessionDetail() {
           ) : null}
         </Card>
       ) : null}
+
+      {detail.screening ? <ScreeningCard screening={detail.screening} /> : null}
 
       {fields.length ? (
         <Card className={s.fields}>
