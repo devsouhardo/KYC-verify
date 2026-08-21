@@ -77,6 +77,7 @@ def get_settings(authorization: str = Header(default=""), x_dev_customer: str = 
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        **_plan_settings(doc),
         "review_sla_hours": _review_sla_hours(user["customer_id"]),
         **_compliance_settings(doc),
         **tenant_config(doc),
@@ -157,9 +158,26 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         "redirect_domains": doc.get("redirect_domains", []),
         "retention_days": doc.get("retentionDays", 90),
         "monthly_cap": doc.get("monthly_cap"),
+        **_plan_settings(doc),
         "review_sla_hours": _review_sla_hours(user["customer_id"]),
         **_compliance_settings(doc),
         **tenant_config(doc),
+    }
+
+
+def _plan_settings(doc: dict) -> dict:
+    """What the plan gives this tenant, read-only.
+
+    `monthly_cap` beside it stays the tenant's own override — null there means
+    "whatever the plan says", which is `effective_monthly_cap`. The plan itself
+    is not patchable: it changes when a subscription changes, in Stripe (G7.3).
+    """
+    from app import billing
+
+    return {
+        "plan": billing.plan_of(doc),
+        "effective_monthly_cap": billing.cap_for(doc),
+        "features": billing.features_for(doc),
     }
 
 
