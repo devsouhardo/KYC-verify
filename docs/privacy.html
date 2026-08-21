@@ -105,13 +105,15 @@
     <div class="scroll">
     <table>
       <tr><th>Mechanism</th><th>Behavior</th></tr>
-      <tr><td>DELETE /v1/sessions/{id}/data</td><td>Customer-initiated erasure for one applicant: deletes evidence objects, raw uploads (if still inside 30 d), extracted fields, and embeddings; keeps a tombstone (session id, decision outcome and its reasons, who decided and when, the screening record stripped of the name that was screened, deletion timestamp, actor) so the audit trail proves both the verification and the erasure. Returns 202; completion visible in the session's event log and confirmed by a <code>verification.data_deleted</code> webhook event.</td></tr>
+      <tr><td>DELETE /v1/sessions/{id}/data</td><td>Customer-initiated erasure for one applicant: deletes evidence objects, raw uploads (if still inside 30 d), extracted fields, and embeddings; keeps a tombstone (session id, decision outcome and its reasons, who decided and when, the screening record stripped of the name that was screened, the level configuration the session was decided against, deletion timestamp, actor) so the audit trail proves both the verification and the erasure. Returns 202; completion visible in the session's event log and confirmed by a <code>verification.data_deleted</code> webhook event.</td></tr>
       <tr><td>Dashboard erasure</td><td>Same operation, button on session detail, admin role only, reason required.</td></tr>
       <tr><td>Retention engine</td><td>Cloud Scheduler sweep applies each customer's retention policy daily, clearing extraction, face scores, and signals; GCS lifecycle rules are the backstop for raw uploads even if the sweep fails.</td></tr>
       <tr><td>Account offboarding</td><td>Customer termination = bulk erasure of all their sessions' PII within 30 days, tombstones retained.</td></tr>
       <tr><td>Applicant-initiated requests</td><td>Routed through the customer (they own the applicant relationship); Veritas executes via the same deletion API. Documented in the DPA so the responsibility split is explicit.</td></tr>
     </table>
     </div>
+    <p class="callout warn"><b>An access log is a store, and erasure cannot reach it.</b> Request logs are written by the runtime, shipped to Cloud Logging and expire on their own schedule &mdash; a deletion API cannot go back and edit them, and there are two of them: the one the API container writes, and the platform's own request log, written outside the process where no application code can touch it. So the rule is that nothing personal goes into a URL in the first place, because a request body is the only thing that stays out of both. The one endpoint that screens a name outside a session takes it that way. As a second line, query-parameter <b>values</b> are stripped from the access log the API itself writes, keeping the parameter names so a line still says what was called.</p>
+    <p class="sub"><b>Known gap.</b> The journey token still rides in <code>?token=</code>, so the platform's request log records it for that log's retention period. It is a live credential scoped to one session and it dies with the session, but a log is a poor place to keep one; moving it out of the URL means changing the web client and the Android SDK together and is tracked separately.</p>
   </section>
 
   <section>

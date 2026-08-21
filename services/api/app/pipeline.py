@@ -580,6 +580,28 @@ def _extract_failed(doc: dict, attempts: int, reason: str, quality_reason: str |
     # score, never system vocabulary (UX flow: applicants see instructions).
     extra = {"quality_reason": quality_reason} if quality_reason else {}
     if attempts >= settings().max_attempts_per_stage:
+        from app import screening
+
+        # This session stops here, so nothing downstream will ever record why
+        # it is in the queue. Left blank, the reviewer's own resolution copies
+        # an empty reasons list forward (dashboard.reviewer_decision) and the
+        # regulator export shows a review with no grounds at all.
+        #
+        # The screening record is the other half of the same honesty. There is
+        # no name to screen — extraction is what failed — but a level that asks
+        # for screening still asked, and the not-checked record is what says
+        # so: an absent one would claim screening was never owed. It is the
+        # same shape the fail-open path files (screening.screen), so the export
+        # and the erasure tombstone need no special case for it.
+        owed = screening.STEP in session_level(doc).get("steps", [])
+        decision = {
+            "outcome": "review", "reasons": [reason], "decided_by": "auto",
+            "decided_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        store().update_session(doc["id"], lambda d: {
+            **d, "decision": decision,
+            **({"screening": screening.screen(None, None)} if owed else {}),
+        })
         doc = state.transition(store(), doc["id"], state.REVIEW)
         from app.notify import notify_session
 

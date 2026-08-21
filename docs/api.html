@@ -281,12 +281,15 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
   <section>
     <h2>Compliance</h2>
     <p class="sub">Sources, refresh cadence, matching methodology and thresholds, jurisdiction rules and the retention interplay are written up in the <a href="https://pp.tuiber.com/veritas-compliance">compliance doc</a>. This section is the endpoints.</p>
-    <h3><span class="verb get">GET</span>/v1/watchlists/check</h3>
+    <h3><span class="verb post">POST</span>/v1/watchlists/check</h3>
     <p class="sub">Screen a name against the sanctions lists we ingest daily &mdash; the free official OFAC, UN and EU consolidated lists &mdash; without opening a session. Requires the <code>compliance</code> scope. Matching is transliteration-aware: a name written in Cyrillic, Arabic or Bengali on the list still meets the Latin spelling on a passport.</p>
-<pre><code>curl -G https://api.veritas.example/v1/watchlists/check \
+<pre><code>curl -X POST https://api.veritas.example/v1/watchlists/check \
   -H "Authorization: Bearer vk_live_&hellip;" \
-  --data-urlencode "name=Vladimir Petrov" \
-  --data-urlencode "dob=1971-03-09"          // optional; sharpens or blunts a name match
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Vladimir Petrov",
+    "dob": "1971-03-09"                     // optional; sharpens or blunts a name match
+  }'
 
 200 &rarr;
 {
@@ -302,6 +305,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
               "dob": "1971-03-09", "type": "individual", "programs": [&hellip;] } ]
 }</code></pre>
     <p class="sub">The <code>lists</code> block is the provenance of the search itself, not of the hits: it names what was consulted and how fresh each copy was, so a clean result is falsifiable. <code>checked</code> is <code>false</code> when nothing was loaded to search &mdash; before the first refresh completes, or after one that was refused. That is "not checked", not "clean", and the two must never look alike. <code>name</code> is capped at 300 characters.</p>
+    <p class="callout"><b>A body, not a query string.</b> Nothing is created here, so this would ordinarily be a <code>GET</code> &mdash; but a query string is copied verbatim into every access log on the way, and access logs are the one store the <a href="https://pp.tuiber.com/veritas-privacy">erasure guarantee</a> cannot reach. A name and a date of birth in the URL would outlive the deletion we promise. An <code>Idempotency-Key</code> is ignored on this endpoint for the same reason: a replayed response would park the same data in the store for a day, and a retry costs nothing worth protecting.</p>
     <p class="callout">Screening also runs <b>inside</b> a verification when the level's <code>steps</code> include <code>screening</code>. A hit demotes an approval to <code>review</code> with the reason <code>watchlist_hit</code> and files the full outcome on the session; it never declines on its own, and it never approves. The applicant sees the ordinary "we are taking a closer look" copy &mdash; screening vocabulary stays on the customer side, like every other reason code.</p>
 
     <h3><span class="verb get">GET</span>/v1/compliance/rules</h3>
@@ -330,8 +334,9 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
   -o q1-2026.csv
 
 session_id,reference,environment,level,created_at,status,erased,outcome,reasons,decided_by,
-decided_at,reviewer_note,screening_checked,screening_provider,screening_lists,screening_hits,
-doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags</code></pre>
+decided_at,reviewer_note,screening_required,screening_checked,screening_provider,screening_lists,
+screening_hits,doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags</code></pre>
+    <p class="sub"><code>screening_required</code> and <code>screening_checked</code> are two different questions and the pair is the point: <code>true,true</code> is a screening that happened, <code>false,false</code> a level that never asked for one, and <code>true,false</code> a screening that was owed and did not run &mdash; a session that ran out of document attempts before it could be screened, or a check the lists were not loaded for. Read alone, <code>screening_checked</code> cannot tell the last two apart.</p>
     <p class="sub">The response is <b>streamed</b>: rows are pulled a page at a time and written straight to the wire, so a range covering a year costs the same memory as a range covering a day. Rows come back newest first, and <code>session_id</code> is the key for pulling that session's full event timeline from the dashboard when an auditor wants the working behind a row.</p>
     <p class="callout"><b>Erased sessions appear as redacted rows, not gaps.</b> A session whose personal data was erased on request still exports with its identifiers, timestamps, status and decision; the personal fields read <code>REDACTED</code> and <code>erased</code> is <code>true</code>. A range with holes in it is a question a regulator will ask, and "we deleted it because we were asked to" is a better answer than a missing row. Free text is escaped so a reviewer's note cannot execute as a formula when the file is opened in a spreadsheet.</p>
     <p class="sub">One export runs per account at a time; a second returns <code>429 export_in_progress</code>. It is a heavy query, and the guard is deliberately a little conservative &mdash; a retry immediately after a finished export may also be refused for up to a minute.</p>

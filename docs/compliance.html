@@ -105,8 +105,9 @@
   <section>
     <h2>When screening runs</h2>
     <p>Screening is a step on a level, not a global switch. Adding <code>screening</code> to a level's <code>steps</code> turns it on for verifications that use that level; some jurisdictions require it (below), and for the rest it is a choice. It runs in sandbox as well as live, so an integration can be proven before a real customer book depends on it.</p>
-    <p>Names can also be screened outside a verification, through <code>GET /v1/watchlists/check</code> — for a customer's own onboarding checks, or to re-screen an existing book against today's lists. Both paths return the lists that were consulted and how fresh each one was, not only the hits: a clean result nobody can falsify is not a clean result.</p>
+    <p>Names can also be screened outside a verification, through <code>POST /v1/watchlists/check</code> — for a customer's own onboarding checks, or to re-screen an existing book against today's lists. Both paths return the lists that were consulted and how fresh each one was, not only the hits: a clean result nobody can falsify is not a clean result. The name and date of birth travel in the request body rather than a query string, because a query string is copied into access logs that erasure cannot reach.</p>
     <p class="sub">The outcome is filed on the session whether or not it hit. "We screened and found nothing" and "we never screened" are different facts, and only one of them is a defence.</p>
+    <p class="sub">A session that never gets as far as screening is filed the same way. Extraction can fail on every attempt a level allows, and that session reaches the review queue with no name to have screened; it carries a not-checked record all the same, so what a level was owed and what it actually got stay separable afterwards.</p>
   </section>
 
   <section>
@@ -141,14 +142,16 @@ reasons          every reason code behind the outcome
 decided_by       auto | reviewer
 decided_at       when the decision was reached
 reviewer_note    the reviewer's own words, where one decided
-screening_checked   whether screening ran at all
+screening_required  whether the level asked for a screening at all
+screening_checked   whether one actually ran
 screening_provider  watchlist | yente
 screening_lists     which lists were consulted
 screening_hits      list:entry_id for each match
 doc_type         the document class that was verified
 full_name        · date_of_birth · id_number   as extracted
 risk_score       · risk_flags                  the aggregate and its derivation</code></pre>
-    <p>The response is streamed: rows are read a page at a time and written straight to the wire, so a range covering a year costs the same memory as a range covering a day. Rows come back newest first. One export runs per account at a time — it is a heavy query, and a second returns <code>429 export_in_progress</code>.</p>
+    <p class="callout"><b><code>screening_required</code> and <code>screening_checked</code> are two questions, and only the pair answers either.</b> <code>true,true</code> is a screening that happened; <code>false,false</code> a level that never asked for one; <code>true,false</code> a screening that was owed and did not run — a session that ran out of document attempts before it could be screened, or a check made while no list was loaded. Read alone, <code>screening_checked</code> cannot tell the last two apart, and a regulator asking "did you screen everyone you were obliged to screen" is asking exactly for that difference.</p>
+    <p>The response is streamed: rows are read a page at a time and written straight to the wire, so a range covering a year costs the same memory as a range covering a day. Rows come back newest first, paged on the session's creation time <b>and</b> its id — a timestamp alone ties, and a tie at a page boundary drops a row from the filing. One export runs per account at a time — it is a heavy query, and a second returns <code>429 export_in_progress</code>.</p>
     <p class="sub">Free text in the file is escaped so that a reviewer's note, or a name lifted from a sanctions list, cannot execute as a formula when the export is opened in a spreadsheet.</p>
   </section>
 
@@ -161,6 +164,7 @@ risk_score       · risk_flags                  the aggregate and its derivation
       <tr><td>Session id, your reference, level, timestamps</td><td>Extracted fields: name, date of birth, ID number</td></tr>
       <tr><td>Status, decision outcome, its reasons, who decided and when</td><td>Document images and selfie frames</td></tr>
       <tr><td>That screening ran, which lists at which version, and any match</td><td>The name and date of birth that were screened</td></tr>
+      <tr><td>The level configuration the session was decided against</td><td>&mdash;</td></tr>
       <tr><td>The erasure event itself: when, and at whose request</td><td>Face embeddings, and the reviewer's written note</td></tr>
     </table>
     </div>

@@ -197,7 +197,7 @@ class _PagedStore:
         # Strictly descending, so index order is newest-first like the real query.
         return f"{DAY}T00:00:00.{999_999 - i:06d}Z"
 
-    def list_sessions(self, customer_id, status, limit, *, live=None, before_created=None):
+    def list_sessions(self, customer_id, status, limit, *, live=None, before_created=None, before_id=None):
         self.queries += 1
         first = 0
         while first < self.n and before_created is not None and self.at(first) >= before_created:
@@ -375,3 +375,52 @@ def test_the_export_row_for_an_erased_session_still_proves_the_screening(key):
     assert row["reasons"] == "watchlist_hit" and row["decided_by"] == "reviewer"
     assert row["full_name"] == export.REDACTED
     assert row["reviewer_note"] == ""
+
+
+# ---------- the cursor ----------
+
+def test_two_sessions_in_the_same_microsecond_both_export(monkeypatch):
+    """The page boundary that used to lose a row.
+
+    created_at is minted with microsecond precision so it can double as a
+    cursor, but precision is not uniqueness — a burst puts two sessions on the
+    same timestamp. Paged on created_at alone, the last row of a page sets the
+    cursor and `created_at < cursor` then excludes its twin along with itself,
+    so the twin is never returned by any page. The id half of the cursor is
+    what makes each row's position unique."""
+    store().put("customers", "cus_tie", {"name": "Tie", "retentionDays": 90})
+    tied = f"{DAY}T12:00:00.000001Z"
+    for sid, created in (("vs_tie_a", tied), ("vs_tie_b", tied), ("vs_tie_c", f"{DAY}T11:59:59.000001Z")):
+        doc = _session(sid, created=created)
+        doc["customer_id"] = "cus_tie"
+        store().put("sessions", sid, doc)
+
+    monkeypatch.setattr(export, "PAGE", 1)  # every row is a page boundary
+    start, end = export.bounds(DAY, DAY)
+    got = [row["session_id"] for row in export.rows("cus_tie", live=False, start=start, end=end)]
+
+    assert sorted(got) == ["vs_tie_a", "vs_tie_b", "vs_tie_c"]
+    assert len(got) == len(set(got)), "a row was exported twice"
+
+
+# ---------- required vs checked ----------
+
+def test_a_screening_that_was_owed_and_never_ran_says_so(key):
+    """"Not checked" is only half an answer. A level that never asked for
+    screening and one that asked and did not get it both read screening_checked
+    false, and a regulator reads those two facts very differently."""
+    store().put("customers", "cus_owed", {"name": "Owed", "retentionDays": 90})
+    for sid, snapshot in (
+        ("vs_owed_yes", {"steps": ["document", "face", "screening"]}),
+        ("vs_owed_no", {"steps": ["document", "face"]}),
+    ):
+        doc = _session(sid, created=f"{DAY}T13:00:00.000001Z", status="review")
+        doc["customer_id"], doc["level_snapshot"] = "cus_owed", snapshot
+        store().put("sessions", sid, doc)
+
+    start, end = export.bounds(DAY, DAY)
+    rows = {r["session_id"]: r for r in export.rows("cus_owed", live=False, start=start, end=end)}
+
+    assert rows["vs_owed_yes"]["screening_required"] is True
+    assert rows["vs_owed_yes"]["screening_checked"] is False
+    assert rows["vs_owed_no"]["screening_required"] is False

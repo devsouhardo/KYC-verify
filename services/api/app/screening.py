@@ -23,6 +23,22 @@ FLAG = "watchlist_hit"
 SCORE_MIN = 0.75  # ponytail: yente match score cutoff; tune against real hits
 
 
+def required_by(session: dict) -> bool:
+    """Did this session's level ask for a screening?
+
+    Read from the level snapshot taken at creation (G10.8), so the answer is
+    the one that applied to this session rather than whatever the level says
+    today. A filed screening record counts too: the pipeline only ever files
+    one when the step was on, so it answers for sessions created before
+    snapshots existed — and it is what survives an erasure that has to keep
+    proving a screening happened.
+
+    Paired with `checked`, this is what separates "we were not obliged to
+    screen" from "we were, and did not" — two facts a regulator reads very
+    differently and that one false flag cannot tell apart."""
+    return STEP in (session.get("level_snapshot") or {}).get("steps", []) or bool(session.get("screening"))
+
+
 def screen(full_name: str | None, dob: str | None) -> dict:
     """-> {checked, provider, hits[], lists[], flags[]}.
 

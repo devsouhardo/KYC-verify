@@ -19,12 +19,16 @@ class Store(Protocol):
     def update_session(self, session_id: str, fn: Callable[[dict], dict]) -> dict: ...
     def append_event(self, session_id: str, event: dict) -> None: ...
     def events(self, session_id: str) -> list[dict]: ...
+    # before_created/before_id are one cursor in two parts: everything ordered
+    # strictly before (created_at, id). created_at alone is not a cursor — see
+    # _before() for what goes wrong when two rows share a timestamp.
     def list_sessions(
         self, customer_id: str, status: str | None, limit: int,
-        *, live: bool | None = None, before_created: str | None = None,
+        *, live: bool | None = None, before_created: str | None = None, before_id: str | None = None,
     ) -> list[dict]: ...
     def list_events(
-        self, customer_id: str, live: bool, limit: int, before_created: str | None = None
+        self, customer_id: str, live: bool, limit: int, before_created: str | None = None,
+        *, before_id: str | None = None,
     ) -> list[dict]: ...
     def list_by_customer(self, collection: str, customer_id: str) -> list[dict]: ...
     def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None: ...
@@ -42,6 +46,33 @@ class Store(Protocol):
     def load_watchlist(self, list_name: str, version: str, entries: list[dict]) -> dict: ...
     def watchlist_status(self) -> list[dict]: ...
     def search_watchlist(self, tokens: list[str], limit: int = 200) -> list[dict]: ...
+
+
+def _page_key(row: dict) -> tuple[str, str]:
+    """The total order every paged listing is read in: newest first, ties
+    broken by id.
+
+    created_at is minted with microsecond precision so that it rarely ties, but
+    rarely is not never — two sessions created in the same microsecond are one
+    burst away, and the timestamp is only as fine as the clock behind it."""
+    return row["created_at"], row["id"]
+
+
+def _before(row: dict, before_created: str | None, before_id: str | None) -> bool:
+    """Is `row` strictly past the cursor?
+
+    Ordering by created_at alone and paging with `created_at < cursor` loses a
+    row whenever two of them share a timestamp across a page boundary: the last
+    row of a page sets the cursor, and its twin — which the next query would
+    have to return — is excluded by the same strict comparison that excludes
+    the row already seen. Comparing the whole ordering key instead makes every
+    row's position unique, so the boundary can only ever fall between two
+    rows."""
+    if before_created is None:
+        return True
+    if before_id is None:  # cursors minted before the id half existed
+        return row["created_at"] < before_created
+    return _page_key(row) < (before_created, before_id)
 
 
 class MemoryStore:
@@ -75,7 +106,7 @@ class MemoryStore:
 
     def list_sessions(
         self, customer_id: str, status: str | None, limit: int,
-        *, live: bool | None = None, before_created: str | None = None,
+        *, live: bool | None = None, before_created: str | None = None, before_id: str | None = None,
     ) -> list[dict]:
         rows = [
             dict(s)
@@ -83,20 +114,23 @@ class MemoryStore:
             if s["customer_id"] == customer_id
             and (status is None or s["status"] == status)
             and (live is None or s.get("live", True) == live)
-            and (before_created is None or s["created_at"] < before_created)
+            and _before(s, before_created, before_id)
         ]
-        rows.sort(key=lambda s: s["created_at"], reverse=True)
+        rows.sort(key=_page_key, reverse=True)
         return rows[:limit]
 
-    def list_events(self, customer_id: str, live: bool, limit: int, before_created: str | None = None) -> list[dict]:
+    def list_events(
+        self, customer_id: str, live: bool, limit: int, before_created: str | None = None,
+        *, before_id: str | None = None,
+    ) -> list[dict]:
         rows = [
             dict(e)
             for e in self._data.get("events", {}).values()
             if e["customer_id"] == customer_id
             and e.get("live", True) == live
-            and (before_created is None or e["created_at"] < before_created)
+            and _before(e, before_created, before_id)
         ]
-        rows.sort(key=lambda e: e["created_at"], reverse=True)
+        rows.sort(key=_page_key, reverse=True)
         return rows[:limit]
 
     def list_by_customer(self, collection: str, customer_id: str) -> list[dict]:
@@ -217,6 +251,29 @@ def _ts(s: str) -> datetime:
 
 def _epoch_ts(epoch: float) -> datetime:
     return datetime.fromtimestamp(epoch, tz=timezone.utc)
+
+
+def _page(q, t, before_created: str | None, before_id: str | None):
+    """Order a listing newest-first and apply the (created_at, id) cursor.
+
+    The SQL half of _before(): same total order, same reason. Written as an OR
+    rather than a row-value comparison so it reads the same on every engine the
+    tests and the migrations job run against.
+
+    ponytail: `sessions_list`/`events_list` are indexed on
+    (customer_id, live, created_at DESC), so Postgres reads the index for the
+    created_at half and sorts only within each timestamp group — incremental
+    sort over ties that are almost always one row deep. Extend the indexes with
+    `id DESC` the day a plan says otherwise."""
+    from sqlalchemy import and_, or_
+
+    if before_created is not None:
+        cursor = _ts(before_created)
+        q = q.where(
+            t.c.created_at < cursor if before_id is None
+            else or_(t.c.created_at < cursor, and_(t.c.created_at == cursor, t.c.id < before_id))
+        )
+    return q.order_by(t.c.created_at.desc(), t.c.id.desc())
 
 
 def _customer_row(doc_id: str, doc: dict) -> dict:
@@ -684,7 +741,7 @@ class SQLStore:
 
     def list_sessions(
         self, customer_id: str, status: str | None, limit: int,
-        *, live: bool | None = None, before_created: str | None = None,
+        *, live: bool | None = None, before_created: str | None = None, before_id: str | None = None,
     ) -> list[dict]:
         t = self._t["sessions"]
         q = t.select().where(t.c.customer_id == customer_id)
@@ -692,19 +749,18 @@ class SQLStore:
             q = q.where(t.c.status == status)
         if live is not None:
             q = q.where(t.c.live == live)
-        if before_created is not None:
-            q = q.where(t.c.created_at < _ts(before_created))
-        q = q.order_by(t.c.created_at.desc()).limit(limit)
+        q = _page(q, t, before_created, before_id).limit(limit)
         with self._engine.begin() as conn:
             rows = [dict(r) for r in conn.execute(q).mappings()]
             return self._session_docs(conn, rows)
 
-    def list_events(self, customer_id: str, live: bool, limit: int, before_created: str | None = None) -> list[dict]:
+    def list_events(
+        self, customer_id: str, live: bool, limit: int, before_created: str | None = None,
+        *, before_id: str | None = None,
+    ) -> list[dict]:
         t = self._t["events"]
         q = t.select().where((t.c.customer_id == customer_id) & (t.c.live == live))
-        if before_created is not None:
-            q = q.where(t.c.created_at < _ts(before_created))
-        q = q.order_by(t.c.created_at.desc()).limit(limit)
+        q = _page(q, t, before_created, before_id).limit(limit)
         with self._engine.begin() as conn:
             return [_event_doc(dict(r)) for r in conn.execute(q).mappings()]
 
