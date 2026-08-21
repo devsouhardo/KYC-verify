@@ -31,6 +31,10 @@ export function KeepCredential() {
         if (cancelled) return;
         setCredential(view);
         setPasskeys(available);
+        // Already kept — reopening this screen should say so rather than
+        // offer it again and then refuse (the server allows one binding, and
+        // will not mint a bearer link for a wallet behind a passkey).
+        if (view.has_passkey) setSaved({ how: "passkey" });
       })
       // Nothing to keep, or the session moved on. The result screen is still
       // true, so send them back to it rather than to an error.

@@ -53,9 +53,10 @@ class Authenticator:
             "origin": origin or wallet.origin(),
         })
 
-    def auth_data(self, *, rp_id: str | None = None, user_present: bool = True, count: int | None = None) -> bytes:
+    def auth_data(self, *, rp_id: str | None = None, user_present: bool = True,
+                  user_verified: bool = True, count: int | None = None) -> bytes:
         rp_hash = hashlib.sha256((rp_id or wallet.rp_id()).encode()).digest()
-        flags = (0x01 if user_present else 0x00) | 0x04  # UP | UV
+        flags = (0x01 if user_present else 0x00) | (0x04 if user_verified else 0x00)
         self.count = self.count + 1 if count is None else count
         return rp_hash + bytes([flags]) + self.count.to_bytes(4, "big")
 
@@ -98,6 +99,14 @@ def _approved(key: str, reference: str, *, email: str = "") -> str:
     return token
 
 
+_BOUND: dict[str, Authenticator] = {}
+
+
+def _bind_reuse(session_token: str, vc_id: str) -> tuple[Authenticator, str]:
+    """The authenticator already bound to this credential."""
+    return _BOUND[vc_id], vc_id
+
+
 def _bind(session_token: str) -> tuple[Authenticator, str]:
     start = client.post("/j/credential/challenge", json={"token": session_token}).json()
     auth = Authenticator()
@@ -107,6 +116,7 @@ def _bind(session_token: str) -> tuple[Authenticator, str]:
         "public_key": auth.public_key(), "credential_id": "cred-1",
     })
     assert r.status_code == 200, r.text
+    _BOUND[start["vc_id"]] = auth
     return auth, start["vc_id"]
 
 
@@ -161,6 +171,7 @@ def test_somebody_elses_passkey_does_not_open_it(key):
     (lambda a, c: {**a.assertion(c), "signature": b64(b"\x00" * 70)}, "a forged signature"),
     (lambda a, c: a.assertion(c, rp_id="evil.example"), "a passkey scoped to another site"),
     (lambda a, c: a.assertion(c, user_present=False), "an authenticator signing in a drawer"),
+    (lambda a, c: a.assertion(c, user_verified=False), "a bare tap with no biometric or PIN"),
     (lambda a, c: a.assertion(c, origin="https://evil.example"), "an assertion collected on another origin"),
 ])
 def test_every_check_in_the_ceremony_is_enforced(key, break_it, why):
@@ -172,8 +183,6 @@ def test_every_check_in_the_ceremony_is_enforced(key, break_it, why):
 
 
 def test_an_assertion_cannot_be_replayed(key):
-    """The signature counter is what closes the window a stateless challenge
-    leaves open."""
     token = _approved(key, "wallet-replay")
     auth, vc_id = _bind(token)
     challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
@@ -181,6 +190,53 @@ def test_an_assertion_cannot_be_replayed(key):
     assert client.post("/w/open", json={"vc_id": vc_id, **proof}).status_code == 200
     again = client.post("/w/open", json={"vc_id": vc_id, **proof})
     assert again.status_code == 401
+
+
+def test_an_assertion_from_a_counterless_authenticator_cannot_be_replayed(key):
+    """Apple's platform authenticators report a signature counter of 0 forever.
+    Leaning on the counter alone left Face ID — the single most likely way this
+    feature is used — with no replay protection inside the challenge's
+    lifetime, so the challenge is spent as well."""
+    token = _approved(key, "wallet-replay-0")
+    auth, vc_id = _bind(token)
+    challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
+    proof = auth.assertion(challenge, count=0)
+    assert client.post("/w/open", json={"vc_id": vc_id, **proof}).status_code == 200
+    assert client.post("/w/open", json={"vc_id": vc_id, **proof}).status_code == 401
+    # And a fresh challenge still works, so spending one is not a lockout.
+    fresh = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
+    assert client.post("/w/open", json={"vc_id": vc_id, **auth.assertion(fresh, count=0)}).status_code == 200
+
+
+def test_a_bound_wallet_cannot_be_rebound(key):
+    """This door is authed by the journey session token, which the platform's
+    request log already sees (docs/privacy.html). Without this, reading that log
+    would let somebody re-bind a wallet its owner had already secured."""
+    token = _approved(key, "wallet-rebind")
+    _, vc_id = _bind(token)
+    attacker = Authenticator()
+
+    start = client.post("/j/credential/challenge", json={"token": token}).json()
+    r = client.post("/j/credential/passkey", json={
+        "token": token, "challenge": start["challenge"],
+        "client_data_json": attacker.client_data(start["challenge"], kind="webauthn.create"),
+        "public_key": attacker.public_key(), "credential_id": "attacker",
+    })
+    assert r.status_code == 409 and r.json()["error"]["code"] == "already_bound"
+
+    # And the original passkey still opens it.
+    challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
+    owner, _ = _bind_reuse(token, vc_id)
+    assert client.post("/w/open", json={"vc_id": vc_id, **owner.assertion(challenge)}).status_code == 200
+
+
+def test_a_link_cannot_downgrade_a_wallet_behind_a_passkey(key):
+    """Same door, same reasoning: minting a bearer link for a wallet already
+    behind a passkey hands it to whoever holds the session token."""
+    token = _approved(key, "wallet-downgrade", email="holder@example.com")
+    _bind(token)
+    r = client.post("/j/credential/link", json={"token": token})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "already_bound"
 
 
 def test_a_challenge_minted_for_another_credential_is_refused(key):

@@ -73,9 +73,19 @@ def _link_hash(token: str) -> str:
 
 
 def challenge(vc_id: str) -> str:
-    """A one-use-ish challenge: signed, short-lived, and naming the credential
-    it is for, so a challenge minted for one wallet cannot open another."""
-    return sign({"vc": vc_id, "exp": int(time.time()) + CHALLENGE_TTL_S}, typ=CHALLENGE_TYP)
+    """A single-use challenge: signed, short-lived, naming the credential it is
+    for so one minted for another wallet cannot open this one, and carrying a
+    nonce.
+
+    The nonce is load-bearing, not decoration. Ed25519 signatures are
+    deterministic, so without it two challenges minted for the same credential
+    in the same second are byte-identical — which would both refuse a
+    legitimate second attempt inside that second, and make "this challenge has
+    been spent" mean "any challenge from this second has been spent"."""
+    return sign(
+        {"vc": vc_id, "n": secrets.token_urlsafe(9), "exp": int(time.time()) + CHALLENGE_TTL_S},
+        typ=CHALLENGE_TYP,
+    )
 
 
 def _spend_challenge(token: str, vc_id: str) -> None:
@@ -105,6 +115,14 @@ def bind_passkey(vc_id: str, *, challenge_token: str, client_data_json: str, pub
     storing something it cannot verify against later.
     """
     record = _holder(vc_id)
+    if (record.get("holder") or {}).get("public_key"):
+        # First binding wins. This endpoint is authed by the journey session
+        # token, which docs/privacy.html already records as reaching the
+        # platform's request log — so anyone who reads that log could otherwise
+        # re-bind a wallet its owner had already secured and take it over.
+        # Replacing a lost passkey needs proof of the current one, which is
+        # its own flow and not this one.
+        raise HTTPException(409, {"error": {"code": "already_bound", "message": "A passkey is already saved for this credential."}})
     _check_client_data(client_data_json, expected_type="webauthn.create", challenge_token=challenge_token)
     _spend_challenge(challenge_token, vc_id)
     try:
@@ -137,24 +155,38 @@ def open_with_passkey(vc_id: str, *, challenge_token: str, client_data_json: str
     # open this one even if its assertion is otherwise perfect.
     if not hmac.compare_digest(auth_data[:32], hashlib.sha256(rp_id().encode()).digest()):
         raise _rejected()
-    # Bit 0 of the flags byte: a user was actually present. Without it an
-    # authenticator could sign in a drawer.
-    if not auth_data[32] & 0x01:
+    # Flags byte. Bit 0 is user-present: without it an authenticator could sign
+    # in a drawer. Bit 2 is user-verified — the biometric or PIN actually
+    # happened, rather than a bare tap. The registration options ask for
+    # `userVerification: "required"`, but those are *client* options: an
+    # attacker writes their own client. The flag is the only place the server
+    # learns whether it happened.
+    if not auth_data[32] & 0x01 or not auth_data[32] & 0x04:
         raise _rejected()
 
     signed = auth_data + hashlib.sha256(client_data_json.encode()).digest()
     if not _signature_ok(holder["public_key"], unb64(signature), signed):
         raise _rejected()
 
-    # The counter is what closes the replay window the stateless challenge
-    # leaves open. Authenticators that do not implement it report 0 forever,
-    # and there is nothing to check in that case.
+    # Two replay defences, because the first one is absent on the commonest
+    # device. The signature counter only helps when the authenticator keeps
+    # one, and Apple's platform authenticators report 0 forever — so relying on
+    # it alone left Face ID, the single most likely way this feature is used,
+    # with no replay protection inside the challenge's lifetime.
+    #
+    # So the challenge is spent as well: an assertion carries the challenge it
+    # was signed over, and a challenge is accepted once per credential. An
+    # attacker replaying a captured assertion has to reuse its challenge, which
+    # by then is burned.
+    spent = hashlib.sha256(challenge_token.encode()).hexdigest()
+    if hmac.compare_digest(holder.get("last_challenge", ""), spent):
+        raise _rejected()
     count = int.from_bytes(auth_data[33:37], "big")
     if count and count <= holder.get("sign_count", 0):
         raise _rejected()
-    if count:
-        store().put("credentials", vc_id, {**record, "holder": {**holder, "sign_count": count}})
-    return record
+    holder = {**holder, "last_challenge": spent, **({"sign_count": count} if count else {})}
+    store().put("credentials", vc_id, {**record, "holder": holder})
+    return {**record, "holder": holder}
 
 
 def _rejected() -> HTTPException:
@@ -205,8 +237,16 @@ def _signature_ok(public_key_b64: str, signature: bytes, signed: bytes) -> bool:
 def issue_link(vc_id: str) -> str:
     """Mint the emailed retrieval link. The raw token is returned once and
     stored only as a hash, exactly like an API key: a database copy must not be
-    enough to open somebody's wallet."""
+    enough to open somebody's wallet.
+
+    Refused once a passkey is bound, for the same reason rebinding is: this
+    door is authed by the session token, and minting a bearer link for a wallet
+    that is already behind a passkey would downgrade it for whoever holds that
+    token. The journey offers one or the other, never both, so nothing
+    legitimate wants this."""
     record = _holder(vc_id)
+    if (record.get("holder") or {}).get("public_key"):
+        raise HTTPException(409, {"error": {"code": "already_bound", "message": "This credential is kept with a passkey."}})
     token = "wl_" + secrets.token_urlsafe(24)
     holder = {**(record.get("holder") or {}), "link_hash": _link_hash(token)}
     store().put("credentials", vc_id, {**record, "holder": holder})
