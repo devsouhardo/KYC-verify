@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from app import state
 from app.auth import require_session_token
 from app.db import store
-from app.vc import wallet
+from app.vc import volume, wallet
 
 journey_router = APIRouter(prefix="/j/credential")
 holder_router = APIRouter(prefix="/w")
@@ -193,6 +193,8 @@ def holder_delete(body: OpenBody):
     import time
 
     record = _open(body)
+    if not record["revoked"]:
+        volume("revoked", live=record["live"])
     store().put("credentials", record["vc_id"], {
         **record, "revoked": True,
         "revoked_at": record.get("revoked_at") or time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime()),

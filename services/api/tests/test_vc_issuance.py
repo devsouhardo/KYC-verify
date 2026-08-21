@@ -246,3 +246,51 @@ def test_a_declined_session_gets_nothing(wired):
     client.post(f"/d/sessions/{sid}/decision", json={"outcome": "declined"},
                 headers={"X-Dev-Customer": "cus_wired"})
     assert store().get("sessions", sid).get("credential_issued") is None
+
+# ---- the volume signal a key compromise would show up in (G6.T4) ----
+
+def _volume_lines(captured: str) -> list[dict]:
+    import json
+
+    return [
+        json.loads(line) for line in captured.splitlines()
+        if line.startswith("{") and '"vc_volume"' in line
+    ]
+
+
+def test_an_approval_and_its_credential_each_leave_a_volume_line(issuing_level, capsys):
+    """The divergence alert is a log-based metric over these lines. A line that
+    stops being emitted takes the alert down with it, silently — the alert
+    still fires nothing, which reads identically to nothing being wrong."""
+    doc = _session("vs_volume_1", issuing_level)
+    assert issue.on_approved(doc) is not None
+
+    events = [line["vc_event"] for line in _volume_lines(capsys.readouterr().out)]
+    # Both, in that order: the approval is the denominator and is counted
+    # whether or not its level issues anything.
+    assert events == ["approved", "issued"]
+
+
+def test_an_approval_on_a_level_that_does_not_issue_still_counts(capsys):
+    """Otherwise every non-issuing tenant looks like issuance outrunning
+    approvals in reverse, and the ratio the alert reads is meaningless."""
+    doc = _session("vs_volume_2", _level(PLAIN_LEVEL))
+    assert issue.on_approved(doc) is None
+
+    events = [line["vc_event"] for line in _volume_lines(capsys.readouterr().out)]
+    assert events == ["approved"]
+
+
+def test_a_volume_line_carries_nothing_about_the_applicant(issuing_level, capsys):
+    """It is a platform-level "is the key being used" signal. A claim, an id or
+    a tenant in a metric label would be cardinality and a leak, not
+    information."""
+    import json
+
+    doc = _session("vs_volume_3", issuing_level)
+    issue.on_approved(doc)
+
+    for line in _volume_lines(capsys.readouterr().out):
+        assert set(line) == {"event", "vc_event", "live"}
+        assert "Md. Example Name" not in json.dumps(line)
+        assert line["live"] is False

@@ -216,3 +216,82 @@ resource "google_monitoring_alert_policy" "status_list_down" {
     }
   }
 }
+
+# credential volume (G6.T4). A stolen issuer key mints credentials
+# indistinguishable from ours, so nothing about a single credential gives a
+# compromise away — only volume does. There is no GCP-native metric for either
+# signal and the `usage` counters are monthly and tenant-scoped, so the API
+# logs one structured line per lifecycle event and the counter below extracts
+# them, exactly as watchlist freshness does above.
+#
+# Sandbox is filtered out at the metric rather than at the alert: test traffic
+# issues and revokes on its own rhythm and would drown both signals.
+resource "google_logging_metric" "vc_volume" {
+  name   = "veritas/vc_volume"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND jsonPayload.event=\"vc_volume\" AND jsonPayload.live=true"
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    labels {
+      key         = "vc_event"
+      value_type  = "STRING"
+      description = "approved | issued | revoked"
+    }
+  }
+  label_extractors = { "vc_event" = "EXTRACT(jsonPayload.vc_event)" }
+}
+
+# The tell is specific: every credential comes from an approval, so issuance
+# can never legitimately outrun approvals over an hour. A difference rather
+# than a ratio, because the case worth catching hardest is credentials minted
+# with no approvals at all behind them — a ratio has no value to compare when
+# its denominator is zero, which is exactly then. The small threshold absorbs
+# the boundary case where an approval lands in one hour and its credential in
+# the next.
+resource "google_monitoring_alert_policy" "credential_divergence" {
+  display_name          = "credential-divergence: credentials issued outrunning approvals (1h)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "issued minus approved"
+    condition_monitoring_query_language {
+      duration = "3600s"
+      query    = <<-EOT
+        fetch cloud_run_revision
+        | metric 'logging.googleapis.com/user/veritas/vc_volume'
+        | align delta(1h)
+        | group_by [metric.vc_event],
+            [value_vc_volume_aggregate: aggregate(value.vc_volume)]
+        | { filter metric.vc_event == 'issued'; filter metric.vc_event == 'approved' }
+        | sub | condition val() > 5 '1'
+      EOT
+    }
+  }
+}
+
+# The other shape a compromise takes: somebody who should not be able to
+# revoking en masse. A flat ceiling rather than a comparison, because there is
+# nothing revocation should track — a normal hour has a handful, driven by
+# holders deleting their own check.
+resource "google_monitoring_alert_policy" "credential_revocation_rate" {
+  display_name          = "credential-revocation-rate: revocations well above normal (1h)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "revocations per hour"
+    condition_threshold {
+      filter = join(" AND ", [
+        "metric.type = \"logging.googleapis.com/user/veritas/vc_volume\"",
+        "resource.type = \"cloud_run_revision\"",
+        "metric.labels.vc_event = \"revoked\"",
+      ])
+      aggregations {
+        alignment_period   = "3600s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 25
+      duration        = "3600s"
+    }
+  }
+}

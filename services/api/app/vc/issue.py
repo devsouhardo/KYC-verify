@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.db import store
 from app.ids import new_id
-from app.vc import trust_level
+from app.vc import trust_level, volume
 from app.vc.keys import issuer_did, sign
 from app.vc.status import entry_for
 
@@ -153,6 +153,11 @@ def on_approved(session: dict) -> dict | None:
     from app.pipeline import session_level
     from app.webhooks import emit
 
+    # The denominator of the divergence alert (G6.T4), emitted here rather than
+    # beside the decision counters because both approval doors — the automatic
+    # one and a reviewer's — funnel through this hook, and it is ahead of the
+    # issuance gate because an approval counts whether or not its level issues.
+    volume("approved", live=session.get("live", True))
     try:
         record = issue_for_session(session, session_level(session))
     except Exception as exc:  # noqa: BLE001 — see the docstring
@@ -164,6 +169,7 @@ def on_approved(session: dict) -> dict | None:
     store().update_session(session["id"], lambda d: {**d, "credential_issued": record["vc_id"]})
     store().append_event(session["id"], {"type": "credential_issued", "vc_id": record["vc_id"]})
     store().bump_usage(session["customer_id"], "credentials_issued")
+    volume("issued", live=session.get("live", True))
     # No PII: an id, a level and a date say nothing about who the applicant is
     # (webhooks doc). The claims live in the credential, which goes to the
     # holder, not to the tenant's endpoint.

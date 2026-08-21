@@ -199,6 +199,21 @@ def test_a_presentation_of_a_revoked_credential_is_refused(key):
     assert body == {"valid": False, "reason": "revoked"}
 
 
+# ---- the volume signal a key compromise would show up in (G6.T4) ----
+
+def test_revoking_twice_only_counts_once(credential, key, capsys):
+    """The endpoint is idempotent, so a retrying client would otherwise be able
+    to fake the mass-revocation alert from a single credential."""
+    import json
+
+    client.patch(f"/v1/credentials/{credential['vc_id']}/revoke", headers=auth(key))
+    client.patch(f"/v1/credentials/{credential['vc_id']}/revoke", headers=auth(key))
+
+    lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()
+             if line.startswith("{") and '"vc_volume"' in line]
+    assert [line["vc_event"] for line in lines] == ["revoked"]
+
+
 # ---- the published list ----
 
 def test_the_status_list_is_publicly_fetchable():
