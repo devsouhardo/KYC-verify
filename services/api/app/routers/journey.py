@@ -129,6 +129,12 @@ def disclose(body: DiscloseBody):
     """The holder's selective-disclosure choice, and the only place a fast
     pass decides what the tenant is told.
 
+    Two consents land here, not one. Which claims travel is the choice the
+    screen is about; the other is the biometric comparison the fast pass rests
+    on, which the screen now names in its own sentence rather than leaving
+    implied. It is not refusable while continuing — a fast pass is that
+    comparison — so the refusal is to abandon, which the screen says.
+
     Withholding everything is allowed and means something: the tenant still
     learns that a real, previously verified person is on the other end, which
     is sometimes the entire question. Refusing that choice would make the
@@ -159,6 +165,16 @@ def disclose(body: DiscloseBody):
         "extraction": disclosed_extraction(disclosed),
     })
     store().append_event(doc["id"], {"type": "disclosure", "claims": sorted(disclosed), "withheld": sorted(set(offered) - set(disclosed))})
+    # The other thing the holder is agreeing to here, and the one a biometric
+    # regime asks about: their face template from an earlier verification is
+    # read and scored against the selfie they are about to take. Recorded apart
+    # from the claims choice because it is a different consent about a
+    # different kind of data, and the claims record cannot stand in for it.
+    #
+    # The payload names nothing about where the template came from. The
+    # presenting tenant reads this stream, and the anchor session and issuing
+    # tenant are exactly what they must never learn (T-FP-4).
+    store().append_event(doc["id"], {"type": "biometric_consent", "text_version": "v1"})
     # Straight through the extraction leg, which the credential has already
     # done: nothing is read off a photograph here.
     state.transition(store(), doc["id"], state.EXTRACTING, expect=state.DOC_CAPTURED)

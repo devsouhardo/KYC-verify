@@ -3,6 +3,20 @@
   margin-top: var(--space-sm);
 }
 
+/* Same caption treatment the wallet uses above its own sections, so the two
+   selective-disclosure screens read as one thing. */
+.heading {
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 0 0 var(--space-xs);
+}
+
+.match {
+  margin: var(--space-sm) 0 0;
+  color: var(--mute);
+}
+
 .claims {
   margin: 0;
   padding: 0;
