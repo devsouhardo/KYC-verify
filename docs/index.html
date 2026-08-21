@@ -747,7 +747,7 @@
         <div class="scroll">
         <table>
           <tr><th>Table</th><th>Contents</th></tr>
-          <tr><td>tenants</td><td>name, retention_days, redirect_domains[], monthly_cap, review_sla_hours (self-serve via /d/settings)</td></tr>
+          <tr><td>tenants</td><td>name, retention_days, redirect_domains[], monthly_cap, review_sla_hours (self-serve via /d/settings); plan (starter/growth/enterprise) and stripe_customer_id, set by billing rather than by the tenant</td></tr>
           <tr><td>webhook_configs</td><td>(customer_id, live) key; url, events[], secret — one endpoint per environment (test/live)</td></tr>
           <tr><td>api_keys</td><td>prefix key, key_hash (peppered), scopes[], live, revoked</td></tr>
           <tr><td>events</td><td>customer_id, type, live, data — the delivery log behind /v1/events</td></tr>
@@ -825,7 +825,7 @@ veritas-evidence/           # per-customer retention
     <div class="scroll">
     <table>
       <tr><th>Table</th><th>Key</th><th>Maps from / notes</th></tr>
-      <tr><td>tenants</td><td>id</td><td>customers/{id}; name, redirect_domains[], retention_days, monthly_cap, review_sla_hours, metadata jsonb</td></tr>
+      <tr><td>tenants</td><td>id</td><td>customers/{id}; name, redirect_domains[], retention_days, monthly_cap, review_sla_hours, metadata jsonb; plan (checked enum, default starter), stripe_customer_id (unique, NULL until a billing action needs one)</td></tr>
       <tr><td>api_keys</td><td>prefix</td><td>apiKeys/{prefix}; key_hash, live, revoked, scopes[]; FK tenants</td></tr>
       <tr><td>levels</td><td>id</td><td>levels/{id}; thresholds jsonb; customer_id NULL = shared level</td></tr>
       <tr><td>sessions</td><td>id</td><td>sessions/{id}; status is a <code>session_status</code> enum (the 12 states above); expires_at_epoch becomes timestamptz expires_at; jsonb for attempts, corners, face, decision, evidence_paths, metadata, level_snapshot (level config as of creation — G10.8, NULL on pre-G10.8 rows, falls back to the live level); face_embed is an opaque bytea + key_version</td></tr>

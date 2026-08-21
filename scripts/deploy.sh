@@ -81,7 +81,14 @@ Done. Remaining manual steps (once):
      Two different keys on purpose (G6.T6): reports and credentials do not
      recover the same way from a compromise. If credentials were already issued
      under the report key, follow the cutover in docs/credentials.html first.
-  4. Mint the first key + customer + level:
+  4. Stripe secrets (G7.1), same rule — the revision will not start without a
+     version, even in an environment that does no billing:
+       gcloud secrets versions add stripe-api-key --data-file=-        # restricted key
+       gcloud secrets versions add stripe-webhook-secret --data-file=-  # whsec_... from the
+       # endpoint you point at \$API_URL/billing/stripe/webhook
+     No billing here? Add an empty version to each; the client then refuses to
+     call and the webhook door answers 503.
+  5. Mint the first key + customer + level:
        GCP_PROJECT=$PROJECT python scripts/mint-key.py "First Customer"
-  5. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./e2e/run.sh
+  6. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./e2e/run.sh
 NEXT

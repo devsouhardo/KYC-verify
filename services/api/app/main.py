@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.middleware import ApiGuards
+from app.billing import webhook as billing_webhook
 from app.routers import credentials, dashboard, internal, journey, v1
 from app.vc import holder, well_known
 
@@ -70,6 +71,9 @@ app.include_router(credentials.router)
 app.include_router(journey.router)
 app.include_router(dashboard.router)
 app.include_router(internal.router)
+# Stripe's inbound door (G7.1): signature-authenticated, so it carries no
+# dependency and sits outside the /v1 guards.
+app.include_router(billing_webhook.router)
 # did:web resolution: the path is fixed by the method, so this router carries
 # no prefix (app/vc/well_known.py).
 app.include_router(well_known.router)

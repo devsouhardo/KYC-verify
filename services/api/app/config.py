@@ -42,6 +42,14 @@ class Settings(BaseModel):
     face_service_url: str = os.getenv("FACE_SERVICE_URL", "")
     webhook_queue: str = os.getenv("WEBHOOK_QUEUE", "")  # full Cloud Tasks queue path
     notification_queue: str = os.getenv("NOTIFICATION_QUEUE", "")  # full Cloud Tasks queue path
+    # Billing (G7). Empty = billing off for this environment: the Stripe client
+    # refuses to call and the webhook door answers 503 rather than accepting
+    # unverified bodies. api_base is a seam for stripe-mock in compose, never
+    # something a deployed environment sets.
+    stripe_api_key: str = os.getenv("STRIPE_API_KEY", "")
+    stripe_webhook_secret: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+    stripe_api_base: str = os.getenv("STRIPE_API_BASE", "https://api.stripe.com")
+
     sendgrid_api_key: str = os.getenv("SENDGRID_API_KEY", "")
     notification_from_email: str = os.getenv("NOTIFICATION_FROM_EMAIL", "")
     # SMS has both a global cost flag and a tenant toggle. The global flag is
