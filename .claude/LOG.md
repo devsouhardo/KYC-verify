@@ -41,3 +41,12 @@ customer, a nightly cron reports metered usage, and plan defaults drive the volu
 flags. G7.4's billing page is mocked and waiting on a pick.
 Refs: PRs #208, #209, #210; issues #61, #62, #63 closed; mocks pp.tuiber.com/9eq915st8bln;
 .claude/docs/dev-to-main-manual-gates.md (updated, gate 4).
+
+## 2026-08-21 · G7 closed: billing end to end on dev · #ops #revenue
+What: All four G7 children merged into `dev` in blocked-by order, epic #102 closed. Tenants carry a
+plan and a Stripe customer, a nightly cron meters usage against separate prices, the plan sets the
+cap and feature flags, and the dashboard shows it with one link out to Stripe. Two hand steps stand
+before `main`: Stripe secret versions, and putting live tenants on the right plan before the 500
+starter cap binds them.
+Refs: PR #212; issues #64 and #102 closed; mocks + shipped screenshots pp.tuiber.com/9eq915st8bln;
+.claude/docs/dev-to-main-manual-gates.md.
