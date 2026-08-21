@@ -370,3 +370,15 @@ export interface ApiError {
 export function isApiError(e: unknown): e is ApiError {
   return typeof e === "object" && e !== null && "kind" in e && "message" in e;
 }
+
+/** The holder's own view of a credential (G6.6). Never the status list index,
+    the session it came from, or the tenant that paid for it. */
+export interface CredentialView {
+  vc_id: string;
+  claims: Record<string, string>;
+  trust_level: number;
+  issued_at: string;
+  expires_at: string;
+  revoked: boolean;
+  has_passkey: boolean;
+}

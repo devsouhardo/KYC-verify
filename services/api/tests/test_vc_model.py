@@ -13,6 +13,7 @@ from app.db import _SIMPLE, _credential_doc, _credential_row, _subject_doc, _sub
 
 ROOT = Path(__file__).parents[3]
 INIT = (ROOT / "migrations" / "0001_init.sql").read_text()
+VERSIONS = sorted((ROOT / "migrations" / "versions").glob("[0-9]*.py"))
 MIGRATION = (ROOT / "migrations" / "versions" / "0012_credentials.py").read_text()
 DOCS = (ROOT / "docs" / "credentials.html").read_text()
 
@@ -23,6 +24,7 @@ CREDENTIAL_COLUMNS = {
     "vc_id", "subject_id", "customer_id", "session_id", "live", "issuer_did",
     "payload_jwt", "claims", "trust_level", "issued_at", "expires_at",
     "revoked", "revoked_at", "status_list_index",
+    "holder",  # G6.6
 }
 SUBJECT_COLUMNS = {"id", "created_at"}
 
@@ -50,12 +52,30 @@ def test_init_sql_matches_the_agreed_schema(table, expected):
     assert _columns(INIT, table) == expected
 
 
-@pytest.mark.parametrize("table", ["verifiable_credentials", "subjects"])
-def test_migration_and_init_sql_agree(table):
+def _migrated_columns(table: str) -> set[str]:
+    """The columns an *upgraded* database ends up with: the CREATE TABLE in
+    whichever migration introduces the table, plus every later ALTER, applied
+    in revision order."""
+    columns: set[str] = set()
+    for path in VERSIONS:
+        text = path.read_text()
+        if re.search(rf"CREATE TABLE (?:IF NOT EXISTS )?{table} \(", text):
+            columns |= _columns(text, table)
+        for name in re.findall(rf"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS (\w+)", text):
+            columns.add(name)
+        for name in re.findall(rf"ALTER TABLE {table} DROP COLUMN IF EXISTS (\w+)", text):
+            columns.discard(name)
+    return columns
+
+
+@pytest.mark.parametrize("table", ["verifiable_credentials", "subjects", "sessions", "levels"])
+def test_a_migrated_database_matches_a_freshly_bootstrapped_one(table):
     """A fresh database is bootstrapped off 0001_init.sql and an existing one
     is upgraded through versions/ — a column in one and not the other makes the
-    two quietly different databases running the same code."""
-    assert _columns(MIGRATION, table) == _columns(INIT, table)
+    two quietly different databases running the same code, and every symptom of
+    that shows up somewhere far away."""
+    missing = _migrated_columns(table) - _columns(INIT, table)
+    assert not missing, f"{table}: migrations add columns 0001_init.sql does not carry: {sorted(missing)}"
 
 
 def test_trust_level_is_constrained_to_the_ladder():
@@ -86,10 +106,13 @@ def test_credential_round_trips_through_the_mapping():
     row = _credential_row("vc_abc", doc)
     assert row["revoked_at"] is None
     assert set(row) == CREDENTIAL_COLUMNS
+    # An empty holder is absent from the doc rather than present and empty —
+    # the same rule revoked_at follows.
     assert _credential_doc(row) == doc
 
-    revoked = {**doc, "revoked": True, "revoked_at": "2026-09-01T00:00:00.000000Z"}
-    assert _credential_doc(_credential_row("vc_abc", revoked)) == revoked
+    rich = {**doc, "revoked": True, "revoked_at": "2026-09-01T00:00:00.000000Z",
+            "holder": {"credential_id": "abc", "public_key": "k", "sign_count": 3}}
+    assert _credential_doc(_credential_row("vc_abc", rich)) == rich
 
 
 def test_subject_round_trips_through_the_mapping():

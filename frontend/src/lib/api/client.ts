@@ -21,6 +21,7 @@ import type {
   ApiKeyRow,
   CreateLinkInput,
   CreatedLink,
+  CredentialView,
   DocumentType,
   ExtractResult,
   FaceResult,
@@ -97,6 +98,27 @@ async function req<T>(path: string, init: ReqInit = {}, retried = false): Promis
   }
   return (await res.json()) as T;
 }
+
+/** The /w/* holder doors carry no session token: a wallet is the person's,
+    not the customer's, and it outlives the verification that produced it. */
+function walletPost<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  return req<T>(path, { method: "POST", json: body });
+}
+
+export const wallet = {
+  challenge(vcId: string): Promise<{ challenge: string; rp_id: string }> {
+    return walletPost("/w/challenge", { vc_id: vcId });
+  },
+  open(auth: Record<string, unknown>): Promise<CredentialView> {
+    return walletPost("/w/open", auth);
+  },
+  present(auth: Record<string, unknown>, claims: string[]): Promise<{ presentation: string; shared: string[]; expires_in: number }> {
+    return walletPost("/w/present", { ...auth, claims });
+  },
+  remove(auth: Record<string, unknown>): Promise<{ deleted: boolean }> {
+    return walletPost("/w/delete", auth);
+  },
+};
 
 /** Every /j/* POST carries the session token in the body. */
 function post<T>(path: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -183,6 +205,25 @@ export const api = {
       claims named here reach the business that sent them. */
   disclose(claims: string[]): Promise<{ status: SessionStatus; shared: string[] }> {
     return post<{ status: SessionStatus; shared: string[] }>("/j/disclose", { claims });
+  },
+
+  // ---- Holder wallet (G6.6) ----
+
+  /** The credential this approved session earned, for the "keep a copy" screen. */
+  credential(): Promise<CredentialView> {
+    return req<CredentialView>(`/j/credential?token=${encodeURIComponent(journey.token)}`);
+  },
+
+  keepChallenge(): Promise<{ challenge: string; rp_id: string; vc_id: string; user_name: string }> {
+    return post("/j/credential/challenge");
+  },
+
+  keepPasskey(body: Record<string, string>): Promise<{ bound: boolean; wallet_url: string }> {
+    return post("/j/credential/passkey", body);
+  },
+
+  keepLink(): Promise<{ sent: boolean; url: string }> {
+    return post("/j/credential/link");
   },
 
   abandon(): Promise<{ status: SessionStatus }> {

@@ -540,6 +540,7 @@ def _credential_row(doc_id: str, doc: dict) -> dict:
         "revoked": doc.get("revoked", False),
         "revoked_at": _ts(doc["revoked_at"]) if doc.get("revoked_at") else None,
         "status_list_index": doc["status_list_index"],
+        "holder": doc.get("holder", {}),
     }
 
 
@@ -551,6 +552,7 @@ def _credential_doc(r: dict) -> dict:
         "issued_at": _iso(r["issued_at"]), "expires_at": _iso(r["expires_at"]),
         "revoked": r["revoked"], "status_list_index": r["status_list_index"],
         **({"revoked_at": _iso(r["revoked_at"])} if r["revoked_at"] else {}),
+        **({"holder": r["holder"]} if r["holder"] else {}),
     }
 
 
