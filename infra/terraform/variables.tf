@@ -50,3 +50,13 @@ variable "vc_published_keys" {
   type    = string
   default = ""
 }
+
+# Tenant hosted-journey CNAMEs (G10.4). Empty = no custom-domain LB
+# provisioned at all — the whole stack in hosting.tf is skipped until the
+# first tenant needs one. Add a hostname here, terraform apply, hand the
+# tenant the two DNS records from the tenant_domains_* outputs, then set
+# customers.custom_domain (mint-key.py --custom-domain) once its cert is ACTIVE.
+variable "tenant_domains" {
+  type    = list(string)
+  default = []
+}

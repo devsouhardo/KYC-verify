@@ -110,8 +110,8 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
     level = store().get("levels", body.level)
     if not level or level.get("customer_id") not in (key["customer_id"], None):
         raise HTTPException(400, {"error": {"code": "invalid_level", "message": "Level missing or not yours."}})
+    customer = store().get("customers", key["customer_id"]) or {}
     if body.redirect_url:
-        customer = store().get("customers", key["customer_id"]) or {}
         allowed = customer.get("redirect_domains", [])
         host = body.redirect_url.split("//", 1)[-1].split("/", 1)[0].split(":")[0]
         domain_ok = any(host == d or host.endswith("." + d) for d in allowed)
@@ -174,6 +174,10 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
     }
     store().put("sessions", sid, doc)
     store().put("tokens", token, {"session_id": sid})
+    # G10.4: a tenant with a provisioned custom domain (Terraform cert-map
+    # entry, see infra/terraform/hosting.tf) gets its own hosted-journey URL;
+    # everyone else keeps the shared default.
+    base_url = f"https://{customer['custom_domain']}" if customer.get("custom_domain") else settings().verify_base_url
     if key["live"]:
         # Live only, for the reason _over_cap() gives: these two counters are
         # exactly what the nightly job reports to Stripe (billing/metering.py
@@ -191,7 +195,7 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         "id": sid,
         **({"mode": "fast_pass"} if fast_pass else {}),
         "status": doc["status"],
-        "url": f"{settings().verify_base_url}/s/{token}",
+        "url": f"{base_url}/s/{token}",
         "reference": doc["reference"],
         "level": doc["level"],
         "created_at": doc["created_at"],

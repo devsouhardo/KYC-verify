@@ -23,6 +23,7 @@ resource "google_project_service" "apis" {
     "secretmanager.googleapis.com", "cloudbuild.googleapis.com",
     "artifactregistry.googleapis.com", "identitytoolkit.googleapis.com",
     "aiplatform.googleapis.com", "sqladmin.googleapis.com",
+    "certificatemanager.googleapis.com", "compute.googleapis.com", # G10.4 tenant custom domains
   ])
   service            = each.key
   disable_on_destroy = false

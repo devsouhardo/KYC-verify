@@ -316,6 +316,7 @@ def _customer_row(doc_id: str, doc: dict) -> dict:
         # has to become the default here rather than a null the DDL rejects.
         "plan": doc.get("plan") or DEFAULT_PLAN,
         "stripe_customer_id": doc.get("stripe_customer_id"),
+        "custom_domain": doc.get("custom_domain"),
     }
 
 
@@ -330,6 +331,8 @@ def _customer_doc(r: dict) -> dict:
     doc["plan"] = r["plan"]
     if r["stripe_customer_id"]:
         doc["stripe_customer_id"] = r["stripe_customer_id"]
+    if r["custom_domain"]:
+        doc["custom_domain"] = r["custom_domain"]
     return doc
 
 
