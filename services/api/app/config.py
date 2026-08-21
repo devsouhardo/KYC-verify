@@ -23,10 +23,15 @@ class Settings(BaseModel):
 
     api_key_pepper: str = os.getenv("API_KEY_PEPPER", "dev-pepper")
     # Ed25519 seed (base64url, 32 raw bytes) the signed verification reports are
-    # signed with, and the credential issuer will reuse (G4.3/G6.2). Empty
-    # outside local/compose means reports refuse to sign rather than sign with
-    # a development key.
+    # signed with (G4.3). Empty outside local/compose means reports refuse to
+    # sign rather than sign with a development key.
     report_signing_key: str = os.getenv("REPORT_SIGNING_KEY", "")
+    # The credential layer's own seed, same shape. Separate from the report key
+    # because their blast radii are different: a compromised credential key has
+    # to stop every live credential immediately, a compromised report key has
+    # to leave archived documents checkable against the key that signed them
+    # (G6.T6). Same refusal in the cloud.
+    credential_signing_key: str = os.getenv("CREDENTIAL_SIGNING_KEY", "")
     verify_base_url: str = os.getenv("VERIFY_BASE_URL", "http://localhost:5173")
     # Public keys did.json lists beside the active one (base64url raw Ed25519,
     # comma-separated): the incoming key before it starts signing, the outgoing

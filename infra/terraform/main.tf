@@ -367,10 +367,23 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
       env {
+        # Signs credentials, presentations and the published status list
+        # (G6.T6). Its own key, not the report key: see the secret above.
+        name = "CREDENTIAL_SIGNING_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.credential_signing_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
         # Public halves did.json publishes beside the active key (G6.2): the
         # incoming key before it signs, the outgoing key until the last
-        # credential it signed expires. Empty outside a rotation — the runbook
-        # is in docs/credentials.html. Public keys, so plain env, not a secret.
+        # credential it signed expires. Also how the report key stays resolvable
+        # for the credentials it signed before G6.T6 split them. Empty outside a
+        # rotation — the runbook is in docs/credentials.html. Public keys, so
+        # plain env, not a secret.
         name  = "VC_PUBLISHED_KEYS"
         value = var.vc_published_keys
       }
@@ -584,11 +597,10 @@ resource "google_secret_manager_secret" "twilio_auth_token" {
   # Optional while var.twilio_enabled=false. Add a version before enabling.
 }
 
-# The platform signing identity: Ed25519 seed (base64url, 32 raw bytes) behind
-# the signed verification reports, and the same key the credential issuer will
-# use (G6.2) rather than minting a second identity for the same signer.
-# Rotating it invalidates nothing already issued — old reports name their key id
-# and the public half stays published.
+# The report signing identity: Ed25519 seed (base64url, 32 raw bytes) behind the
+# signed verification reports, and nothing else. Rotating it invalidates nothing
+# already issued — old reports name their key id and the public half stays
+# published at /v1/report-key.
 resource "google_secret_manager_secret" "report_signing_key" {
   secret_id = "report-signing-key"
   replication {
@@ -597,4 +609,23 @@ resource "google_secret_manager_secret" "report_signing_key" {
   # Value set out-of-band:
   #   python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip('='))" \
   #     | gcloud secrets versions add report-signing-key --data-file=-
+}
+
+# The credential signing identity, same shape, deliberately a different key
+# (G6.T6). The two surfaces recover differently under compromise: an archived
+# report has to stay checkable against the key that signed it, while every live
+# credential has to stop working at once, and one key cannot be pulled two ways.
+#
+# A version has to exist before the first apply that wires it: Cloud Run will
+# not start a revision whose secret_key_ref points at a secret with no
+# versions. The one-off cutover order is in the credentials doc's runbook, and
+# it also has to publish the report key while pre-split credentials are alive.
+resource "google_secret_manager_secret" "credential_signing_key" {
+  secret_id = "credential-signing-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band:
+  #   python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip('='))" \
+  #     | gcloud secrets versions add credential-signing-key --data-file=-
 }
