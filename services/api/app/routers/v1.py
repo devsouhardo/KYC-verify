@@ -479,10 +479,24 @@ def _enforce_jurisdictions(customer_id: str, level: dict) -> None:
         }})
 
 
+def _enforce_documents(level: dict) -> None:
+    """400 if the level names a document id the registry doesn't recognize."""
+    from app import registry
+
+    unknown = registry.unknown_ids(level["documents"])
+    if unknown:
+        raise HTTPException(400, {"error": {
+            "code": "unknown_document",
+            "message": f"Unknown document id(s): {', '.join(unknown)}",
+            "documents": unknown,
+        }})
+
+
 @router.post("/levels", status_code=201)
 def create_level(body: LevelBody, key=Depends(scoped("levels"))):
     lid = new_id("lv")
     doc = {"id": lid, "customer_id": key["customer_id"], **body.model_dump()}
+    _enforce_documents(doc)
     _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", lid, doc)
     return doc
@@ -501,6 +515,7 @@ def patch_level(level_id: str, body: dict, key=Depends(scoped("levels"))):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
     allowed = {"name", "documents", "steps", "thresholds", "auto_approve", "issue_credential", "credential_claims"}
     doc.update({k: v for k, v in body.items() if k in allowed})
+    _enforce_documents(doc)
     _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", level_id, doc)
     store().put("audit", new_id("ev"), {"type": "level_changed", "level": level_id, "customer_id": key["customer_id"], "at": _now()})
