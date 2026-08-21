@@ -62,7 +62,13 @@ export function Result() {
   const [params] = useSearchParams();
   const raw = params.get("status") ?? "";
   const status: TerminalStatus = isTerminal(raw as TerminalStatus) ? (raw as TerminalStatus) : "review";
-  const copy = COPY[status];
+  // G9.2: a review can sit for hours, so a resuming applicant with a decision
+  // email on file is told they can leave, instead of just that there's
+  // nothing left to do.
+  const copy =
+    status === "review" && journey.bootstrap?.notify_opt_in
+      ? { ...COPY[status], note: "You can close this page — we'll email you the moment a decision is ready." }
+      : COPY[status];
   const redirectUrl = journey.redirectUrl;
   const headingRef = useRef<HTMLDivElement>(null);
   // The credential offer (G6.6). Asked for rather than assumed: only approved
