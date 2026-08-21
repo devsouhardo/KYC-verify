@@ -598,7 +598,7 @@ _SIMPLE = {
     "credentials": ("verifiable_credentials", _credential_row, _credential_doc),
 }
 
-_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths", "level_snapshot", "credential_issued")
+_SESSION_OPTIONAL = ("doc_type", "corners", "signals", "id_number_key", "face_challenge", "face", "tamper", "risk_features", "screening", "decision", "evidence_paths", "level_snapshot", "credential_issued", "fast_pass")
 
 
 def _session_row(doc: dict) -> tuple[dict, dict]:

@@ -59,6 +59,12 @@ export interface SessionBootstrap {
       has no path to a decision that skips /j/face, so the journey always runs
       both steps. */
   steps: string[];
+  /** "fast_pass" when the applicant presented a credential instead of a
+      document (G6.5): the journey is the disclosure choice plus one selfie. */
+  mode?: "full" | "fast_pass";
+  /** Claim names the presented credential carries, for the holder to choose
+      from. Empty on a full verification. */
+  disclosure?: string[];
   redirect_url: string | null;
 }
 

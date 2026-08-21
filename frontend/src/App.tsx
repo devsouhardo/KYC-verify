@@ -15,6 +15,7 @@ import { DocumentSelect } from "./routes/journey/DocumentSelect";
 import { CaptureDocument } from "./routes/journey/CaptureDocument";
 import { Extracting } from "./routes/journey/Extracting";
 import { ConfirmFields } from "./routes/journey/ConfirmFields";
+import { Disclose } from "./routes/journey/Disclose";
 import { Selfie } from "./routes/journey/Selfie";
 import { Result } from "./routes/journey/Result";
 import { DesktopHandoff } from "./routes/journey/DesktopHandoff";
@@ -108,6 +109,7 @@ const router = createBrowserRouter([
       { path: "capture", element: <PhoneOnly><CaptureDocument /></PhoneOnly> },
       { path: "extracting", element: <Extracting /> },
       { path: "confirm", element: <ConfirmFields /> },
+      { path: "disclose", element: <Disclose /> },
       { path: "selfie", element: <PhoneOnly><Selfie /></PhoneOnly> },
       { path: "result", element: <Result /> },
       { path: "continue", element: <DesktopHandoff /> },

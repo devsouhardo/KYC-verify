@@ -49,8 +49,16 @@ def session_level(doc: dict) -> dict:
 
 
 def thin(doc: dict) -> dict:
-    """The no-PII session summary every webhook payload is built from."""
-    return {"session_id": doc["id"], "reference": doc["reference"], "status": doc["status"]}
+    """The no-PII session summary every webhook payload is built from. A fast
+    pass is marked, because a customer reconciling their bill needs to tell the
+    two apart from the webhook alone (G6.5/G7)."""
+    from app.vc.fastpass import mode_of
+
+    mode = mode_of(doc)
+    return {
+        "session_id": doc["id"], "reference": doc["reference"], "status": doc["status"],
+        **({"mode": mode} if mode != "full" else {}),
+    }
 
 
 def expire_if_due(doc: dict) -> dict:
@@ -303,6 +311,15 @@ CHALLENGE_PROMPTS = ("turn_left", "turn_right")  # verifiable from head yaw
 # at leisure. Generous enough for slow networks + the 0.9 s get-ready beat.
 CHALLENGE_TTL_S = 60
 
+# Sandbox face templates. Without a stored embedding a sandbox verification can
+# only ever earn trust level 2, which would make the credential fast pass (G6.5)
+# impossible to try before going live — a feature nobody can rehearse is one
+# nobody integrates. These are fixtures in exactly the sense the canned scores
+# below are: two orthogonal unit vectors, so "the same person" and "somebody
+# else" are both exercisable, and a `decline` reference is the second one.
+SANDBOX_EMBED = [1.0, 0.0, 0.0, 0.0]
+SANDBOX_OTHER_EMBED = [0.0, 1.0, 0.0, 0.0]
+
 RETURNING_SIM = 0.65  # ponytail: selfie-vs-selfie cosine; calibrate on real repeat traffic
 FACE_REUSE_SIM = 0.70  # stricter than RETURNING_SIM: this one flags fraud
 
@@ -396,7 +413,39 @@ def run_face(doc: dict, frame_count: int, *, active: bool = True) -> dict:
 
 
 def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
-    if doc.get("live", True) and not active:
+    if not doc.get("live", True) and doc.get("fast_pass"):
+        # Sandbox fast pass: canned liveness, but a real anchor comparison, so
+        # a customer rehearsing the flow sees a mismatch behave the way it will
+        # in production rather than passing on a fixture.
+        from app.vc.fastpass import anchor_embedding
+
+        ref = doc.get("reference", "")
+        embed = SANDBOX_OTHER_EMBED if "decline" in ref else SANDBOX_EMBED
+        scores = {"liveness": 0.95 if "decline" in ref else 0.97, "liveness_mode": "passive", "embed": embed}
+        sim = _cosine(embed, anchor_embedding(doc))
+        scores["match"] = round(sim, 4) if sim is not None else 0.0
+        scores["fast_pass_match"] = scores["match"]
+    elif doc.get("live", True) and doc.get("fast_pass"):
+        # The whole check, and mandatory: the credential says a document was
+        # verified and a live person stood behind it, and says nothing about
+        # who is holding this phone now. Above the active/passive split
+        # because it is the same computation through either door — a fast pass
+        # has no document portrait for the face service to score against, so
+        # the passive path would otherwise match a selfie against nothing.
+        #
+        # No turn challenge either: the anchor is a stronger claim than a
+        # prompt, and a second hurdle on a flow whose whole point is being
+        # short buys nothing.
+        from app.vc.fastpass import anchor_embedding
+
+        scores = face_client().liveness_match(doc["id"], frame_count)
+        sim = _cosine(scores.get("embed"), anchor_embedding(doc))
+        # No usable similarity is a failed match, never a pass: absence of
+        # evidence cannot be evidence here, because this match is the only
+        # identity check the session has.
+        scores["match"] = round(sim, 4) if sim is not None else 0.0
+        scores["fast_pass_match"] = scores["match"]
+    elif doc.get("live", True) and not active:
         # One passive pass, no prompt loop: there is no screen to show a prompt
         # on and no burst captured under it. Everything after this point is
         # identical to the journey's, including the fraud gates.
@@ -455,10 +504,10 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
                 scores["liveness"] = max(scores["liveness"], 0.95)
     else:
         # Sandbox: canned scores, no face-service call (API doc: fixtures).
-        scores = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive"}
+        scores = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive", "embed": SANDBOX_EMBED}
         ref = doc.get("reference", "")
         if "decline" in ref:
-            scores = {"liveness": 0.95, "match": 0.10, "liveness_mode": "passive"}
+            scores = {"liveness": 0.95, "match": 0.10, "liveness_mode": "passive", "embed": SANDBOX_OTHER_EMBED}
         elif "review" in ref:
             scores = {"liveness": 0.95, "match": 0.35, "liveness_mode": "passive"}
         elif "challenge" in ref and not doc.get("face_challenge"):

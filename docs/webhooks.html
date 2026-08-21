@@ -77,6 +77,7 @@
       <tr><td>test.ping</td><td><code>POST /v1/webhook/test</code></td><td>—</td></tr>
     </table>
     </div>
+    <p class="sub">A session created with <code>mode: "fast_pass"</code> (see the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>) carries <code>"mode": "fast_pass"</code> on every payload it produces, so a bill can be reconciled from the event stream alone. A full verification carries no <code>mode</code> at all.</p>
     <p class="sub">Every session produces exactly one terminal event. Subscribe to everything or filter with the <code>events</code> list on the webhook config; unknown future event types must be ignored, not errored.</p>
   </section>
 

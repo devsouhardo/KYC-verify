@@ -7,6 +7,7 @@ import { JourneyShell } from "../../components/JourneyShell";
 import { api } from "../../lib/api";
 import { formatPercent } from "../../lib/format";
 import { journey } from "../../lib/journey";
+import { fieldLabel } from "../../lib/format";
 import s from "./ConfirmFields.module.css";
 
 const STEPS = [
@@ -14,24 +15,6 @@ const STEPS = [
   { id: "selfie", label: "Selfie" },
   { id: "result", label: "Result" },
 ];
-
-/** Human labels for the fields the extraction ladder returns. An unmapped key
-    is shown de-slugged rather than hidden — the applicant should see every
-    value that was read off their document. */
-const LABELS: Record<string, string> = {
-  full_name: "Full name",
-  name_bn: "নাম",
-  date_of_birth: "Date of birth",
-  id_number: "ID number",
-  expires: "Expires",
-  nationality: "Nationality",
-  sex: "Sex",
-  place_of_birth: "Place of birth",
-};
-
-function labelFor(key: string): string {
-  return LABELS[key] ?? key.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
-}
 
 const LOW_CONFIDENCE = 0.9;
 
@@ -111,7 +94,7 @@ export function ConfirmFields() {
                   {/* The label row carries the confidence badge, so the reader's
                       certainty sits right next to the value it applies to. */}
                   <label className={s.fieldHead} htmlFor={`f-${key}`}>
-                    <span className={`t-caption ${s.fieldLabel}`}>{labelFor(key)}</span>
+                    <span className={`t-caption ${s.fieldLabel}`}>{fieldLabel(key)}</span>
                     <span
                       className={`${s.confPill} ${
                         edited ? s.confEdited : f.confidence < LOW_CONFIDENCE ? s.confLow : s.confOk
