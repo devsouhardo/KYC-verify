@@ -199,9 +199,13 @@ export function Settings() {
                   <Logo compact />
                 )}
               </div>
-              <button type="button" className={`btn btn--primary ${s.frameCta}`} disabled>
+              {/* Not a real <button disabled>: .btn--primary:disabled swaps in the
+                  fixed --primary-pale token, which would hide the tenant's actual
+                  color from this exact preview. A non-interactive div styled the
+                  same way stays on the live var(--primary). */}
+              <div className={`btn btn--primary ${s.frameCta}`} aria-hidden="true">
                 Continue
-              </button>
+              </div>
               {!whiteLabel ? (
                 <p className={`journey__secured ${s.frameFooter}`}>
                   <Icon name="lock" size={12} />
