@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from app import state
 from app.auth import scoped
 from app.db import store
-from app.vc import status
+from app.vc import status, wallet
 from app.vc.issue import TYP, issue_for_session
 from app.vc.keys import verify as verify_token
 
@@ -94,13 +94,32 @@ def get_credential(vc_id: str, key=Depends(scoped(SCOPE))):
     return _public(_own(vc_id, key))
 
 
+@router.post("/presentation-request", status_code=201)
+def presentation_request(key=Depends(scoped(SCOPE))):
+    """Mint the ask a holder answers with a presentation.
+
+    A presentation has to name the verifier it is for and echo a nonce that
+    verifier chose, or it is a bearer token anybody who receives it can relay
+    onward. Both facts come from here rather than from the holder's client: the
+    request is signed, so an audience cannot simply be typed (G6.T1).
+
+    The holder is shown the token and pastes or scans it into their wallet.
+    """
+    return {
+        "request": wallet.presentation_request(key["customer_id"], live=key["live"]),
+        "expires_in": wallet.REQUEST_TTL_S,
+    }
+
+
 class VerifyBody(BaseModel):
     credential: str
 
 
 @router.post("/verify")
 def verify(body: VerifyBody, key=Depends(scoped(SCOPE))):
-    """Check a presented credential: signature, validity window, revocation.
+    """Check a presented credential or presentation: signature, validity
+    window, revocation — and, for a presentation, that it was addressed to this
+    caller and has not been seen before.
 
     Never fails closed on a technicality it cannot explain — every rejection
     names its reason, because "invalid" with no reason is what makes an
@@ -109,6 +128,9 @@ def verify(body: VerifyBody, key=Depends(scoped(SCOPE))):
     outside verifier would compute for itself.
     """
     import jwt
+
+    if _typ_of(body.credential) == wallet.PRESENTATION_TYP:
+        return _verify_presentation(body.credential, key)
 
     try:
         payload = verify_token(body.credential, typ=TYP)
@@ -135,6 +157,79 @@ def verify(body: VerifyBody, key=Depends(scoped(SCOPE))):
         "claims": subject,
         "valid_from": payload.get("validFrom"),
         "valid_until": payload.get("validUntil"),
+    }
+
+
+def _typ_of(token: str) -> str:
+    """The token's media type, read off an unverified header. Only ever used to
+    choose which check runs; both branches verify the signature themselves."""
+    import jwt
+
+    try:
+        return jwt.get_unverified_header(token).get("typ", "")
+    except jwt.InvalidTokenError:
+        return ""
+
+
+def _verify_presentation(token: str, key: dict) -> dict:
+    """A presentation is valid for one verifier, once.
+
+    `aud` is checked against the calling key's tenant, so a verifier who
+    received a presentation cannot relay it to a second one. The nonce is spent
+    on first sight, so even the right verifier cannot replay it into a second
+    session. Both halves are needed: an audience alone still lets the addressed
+    verifier reuse it, and a nonce alone still lets anyone else.
+    """
+    import jwt
+
+    try:
+        payload = verify_token(token, typ=wallet.PRESENTATION_TYP, audience=key["customer_id"])
+    except jwt.ExpiredSignatureError:
+        return {"valid": False, "reason": "expired"}
+    except jwt.InvalidAudienceError:
+        # Addressed to somebody else. Ahead of the generic handler below, which
+        # would otherwise report a relay as a malformed token.
+        return {"valid": False, "reason": "wrong_audience"}
+    except jwt.InvalidSignatureError:
+        return {"valid": False, "reason": "bad_signature"}
+    except jwt.InvalidTokenError as exc:
+        return {"valid": False, "reason": "malformed", "detail": str(exc)}
+
+    nonce = payload.get("nonce") or ""
+    if not nonce:
+        return {"valid": False, "reason": "malformed", "detail": "presentation carries no nonce"}
+    # Seen-once, on the shared counter the rate limiter already uses: it returns
+    # the post-increment count, so anything past one is a second sighting. The
+    # window id is the presentation's own expiry rather than a clock bucket —
+    # a replay has to land in the same window as the original, or the memory
+    # rolls over underneath it.
+    # ponytail: rate_windows rows live an hour; a presentation lives five
+    # minutes, so the memory outlasts what it has to remember.
+    if store().rate_count(f"vp:{key['customer_id']}:{nonce}", int(payload.get("exp", 0))) > 1:
+        return {"valid": False, "reason": "replayed"}
+
+    # Cross-tenant on purpose — the credential was very likely earned
+    # elsewhere, and this endpoint is the door for exactly that. The
+    # environment is not negotiable though: a sandbox credential must never
+    # open a live one, the same rule the fast pass enforces.
+    record = store().get("credentials", payload.get("credentialId") or "")
+    if record:
+        if record["live"] != key["live"]:
+            return {"valid": False, "reason": "wrong_environment"}
+        index = record["status_list_index"]
+        list_id = status.list_id_for(index)
+        if status.is_set(status.revoked_bits(list_id), index, list_id):
+            return {"valid": False, "reason": "revoked"}
+
+    subject = dict(payload.get("credentialSubject") or {})
+    return {
+        "valid": True,
+        "issuer": payload.get("iss"),
+        "trust_level": payload.get("trustLevel"),
+        "subject": subject.pop("id", None),
+        "claims": subject,
+        "credential_id": payload.get("credentialId"),
+        "presented_to": key["customer_id"],
     }
 
 

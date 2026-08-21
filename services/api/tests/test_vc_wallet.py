@@ -266,16 +266,25 @@ def test_the_link_opens_the_wallet_and_is_stored_hashed(key):
 
 # ---- what a holder can do with it ----
 
+def _ask(key: str) -> str:
+    """A verifier's presentation request, through the door a verifier uses."""
+    r = client.post("/v1/credentials/presentation-request", headers={"Authorization": f"Bearer {key}"})
+    assert r.status_code == 201, r.text
+    return r.json()["request"]
+
+
 def test_a_presentation_carries_only_the_chosen_claims(key):
     from app.vc.keys import verify as verify_token
 
     token = _approved(key, "wallet-present")
     auth, vc_id = _bind(token)
     challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
-    r = client.post("/w/present", json={"vc_id": vc_id, **auth.assertion(challenge), "claims": ["full_name"]})
+    r = client.post("/w/present", json={
+        "vc_id": vc_id, **auth.assertion(challenge), "claims": ["full_name"], "request": _ask(key),
+    })
     assert r.status_code == 200, r.text
 
-    payload = verify_token(r.json()["presentation"], typ=wallet.PRESENTATION_TYP)
+    payload = verify_token(r.json()["presentation"], typ=wallet.PRESENTATION_TYP, audience=CUS)
     assert payload["type"] == ["VerifiablePresentation"]
     assert set(payload["credentialSubject"]) == {"id", "full_name"}
     assert payload["credentialId"] == vc_id
@@ -283,6 +292,55 @@ def test_a_presentation_carries_only_the_chosen_claims(key):
     # signing something narrower — and something short-lived.
     assert payload["exp"] - payload["nbf"] == wallet.PRESENTATION_TTL_S
     assert "1990-01-31" not in r.json()["presentation"]
+
+
+def test_a_presentation_names_the_verifier_that_asked_for_it(key):
+    """T-PR-1. Without an audience and the verifier's own nonce a presentation
+    is a five-minute bearer token, and the verifier who receives it can relay
+    it to the next one as if they were the holder."""
+    from app.vc.keys import verify as verify_token
+
+    token = _approved(key, "wallet-audience")
+    auth, vc_id = _bind(token)
+    challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
+    request = _ask(key)
+    r = client.post("/w/present", json={
+        "vc_id": vc_id, **auth.assertion(challenge), "claims": [], "request": request,
+    })
+    assert r.status_code == 200, r.text
+
+    payload = verify_token(r.json()["presentation"], typ=wallet.PRESENTATION_TYP, audience=CUS)
+    asked = verify_token(request, typ=wallet.REQUEST_TYP, options={"verify_aud": False})
+    assert payload["aud"] == CUS
+    # The verifier's own nonce, echoed — not one we made up, which would prove
+    # nothing about which session this answers.
+    assert payload["nonce"] == asked["n"]
+
+
+def test_a_presentation_without_a_request_is_refused(key):
+    """There is nobody to address it to, so there is nothing safe to mint."""
+    token = _approved(key, "wallet-no-request")
+    auth, vc_id = _bind(token)
+    challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
+    r = client.post("/w/present", json={"vc_id": vc_id, **auth.assertion(challenge), "claims": []})
+    assert r.status_code == 400
+    assert r.json()["error"]["code"] == "request_required"
+
+
+def test_a_stale_request_is_refused_before_the_passkey_is_spent(key):
+    """A holder who pasted an expired code should not have to re-do Face ID to
+    find out — so the request is checked first, and the challenge survives."""
+    token = _approved(key, "wallet-stale-request")
+    auth, vc_id = _bind(token)
+    challenge = client.post("/w/challenge", json={"vc_id": vc_id}).json()["challenge"]
+    assertion = auth.assertion(challenge)
+
+    r = client.post("/w/present", json={"vc_id": vc_id, **assertion, "claims": [], "request": "not-a-request"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "request_invalid"
+
+    # Same assertion, real request: it still works, so nothing was burned.
+    r = client.post("/w/present", json={"vc_id": vc_id, **assertion, "claims": [], "request": _ask(key)})
+    assert r.status_code == 200, r.text
 
 
 def test_the_holders_delete_actually_revokes(key):

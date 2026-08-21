@@ -153,15 +153,25 @@ def holder_open(body: OpenBody):
 
 class PresentBody(OpenBody):
     claims: list[str] = []
+    request: str = ""
 
 
 @holder_router.post("/present")
 def holder_present(body: PresentBody):
-    """Hand a verifier the chosen claims and nothing else.
+    """Hand one verifier the chosen claims and nothing else.
 
     A signed credential cannot have claims removed from it, so withholding
     means signing something narrower: a short-lived presentation over exactly
-    what the holder ticked."""
+    what the holder ticked.
+
+    The verifier's request is mandatory, and it is checked before the passkey
+    ceremony is spent — a holder who pasted a stale request should not have to
+    re-do Face ID to find that out. Without a request there is nobody to
+    address the presentation to, and an unaddressed presentation is a bearer
+    token for its five minutes (G6.T1)."""
+    if not body.request:
+        raise HTTPException(400, {"error": {"code": "request_required", "message": "Enter the code from the business asking to see your ID check."}})
+    ask = wallet.read_request(body.request)
     record = _open(body)
     if record["revoked"]:
         raise HTTPException(409, {"error": {"code": "revoked", "message": "This credential has been revoked."}})
@@ -169,7 +179,7 @@ def holder_present(body: PresentBody):
     if unknown:
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"Not in this credential: {', '.join(sorted(unknown))}."}})
     return {
-        "presentation": wallet.present(record, body.claims),
+        "presentation": wallet.present(record, body.claims, audience=ask["aud"], nonce=ask["n"]),
         "shared": sorted(body.claims),
         "expires_in": wallet.PRESENTATION_TTL_S,
     }

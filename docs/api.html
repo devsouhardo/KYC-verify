@@ -282,7 +282,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 
   <section>
     <h2>Credentials</h2>
-    <p class="sub">Issue, read, verify and revoke the verifiable credentials an approved verification leaves behind. The layer itself &mdash; trust levels, the issuer DID, the token shape, key rotation &mdash; is written up in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>. This section is the endpoints. All four require the <code>credentials</code> scope, which is deliberately not folded into <code>sessions</code>: a backend that creates verifications has no business minting or revoking durable statements about people.</p>
+    <p class="sub">Issue, read, verify and revoke the verifiable credentials an approved verification leaves behind. The layer itself &mdash; trust levels, the issuer DID, the token shape, key rotation &mdash; is written up in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>. This section is the endpoints. All of them require the <code>credentials</code> scope, which is deliberately not folded into <code>sessions</code>: a backend that creates verifications has no business minting or revoking durable statements about people.</p>
 
     <h3>Fast pass sessions</h3>
     <p class="sub"><code>POST /v1/sessions</code> accepts <code>mode: "fast_pass"</code> plus the <code>credential</code> the applicant presented. The journey becomes a disclosure choice and one selfie; the selfie is scored against the biometric binding behind the credential, so a mismatch does not approve. Metered as <code>fast_pass_sessions</code>, and every webhook payload for such a session carries <code>"mode": "fast_pass"</code>. Refusals are specific: <code>credential_expired</code>, <code>credential_revoked</code>, <code>credential_invalid</code>, <code>credential_unknown</code>, <code>credential_not_bound</code>, <code>credential_binding_unavailable</code>, <code>credential_wrong_environment</code>. The full behaviour is in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>.</p>
@@ -293,12 +293,17 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
     <h3>GET /v1/credentials/{vc_id}</h3>
     <p class="sub">The issuer's copy: claims, trust level, validity window, revocation state, and the signed token itself so a tenant who lost the holder's copy can hand it back. A credential belonging to another account is <code>404</code>, not <code>403</code> &mdash; an id must not be probeable across accounts.</p>
 
+    <h3>POST /v1/credentials/presentation-request</h3>
+    <p class="sub">Mint the ask a holder answers with a presentation. No body. Returns <code>{"request": "&lt;vp-request+jwt&gt;", "expires_in": 120}</code> &mdash; a signed token carrying your tenant as its audience and a fresh nonce. Show it to the holder as a code or a QR; they enter it in their wallet, and what comes back is usable by you and by nobody else, once.</p>
+    <p class="sub">The request is signed by us rather than composed by the holder's client, because an audience a caller can type is an audience an attacker can type.</p>
+
     <h3>POST /v1/credentials/verify</h3>
-    <p class="sub">Check a presented credential: <code>{"credential": "&lt;vc+jwt&gt;"}</code>. Signature against the key its <code>kid</code> names in our published <a href="https://pp.tuiber.com/veritas-credentials">did.json</a>, validity window, then revocation read out of the published status list &mdash; the same computation an outside verifier performs for itself.</p>
+    <p class="sub">Check a presented credential or presentation: <code>{"credential": "&lt;vc+jwt or vp+jwt&gt;"}</code>. Signature against the key its <code>kid</code> names in our published <a href="https://pp.tuiber.com/veritas-credentials">did.json</a>, validity window, then revocation read out of the published status list &mdash; the same computation an outside verifier performs for itself.</p>
     <pre><code>{"valid": true, "issuer": "did:web:verify.example.com", "trust_level": 3,
  "subject": "urn:veritas:subject:sub_&hellip;", "claims": {"full_name": "&hellip;"},
  "valid_from": "&hellip;", "valid_until": "&hellip;"}</code></pre>
     <p class="sub">A rejection always names its reason &mdash; <code>expired</code>, <code>bad_signature</code>, <code>revoked</code>, <code>malformed</code> &mdash; because &ldquo;invalid&rdquo; with no reason is what makes an integration guess.</p>
+    <p class="sub">A <b>presentation</b> is checked the same way plus two more: it must be addressed to you, and it must be new. A presentation carrying another tenant's audience is <code>wrong_audience</code>; one whose nonce has already been checked is <code>replayed</code>; one from the other environment is <code>wrong_environment</code>. A valid presentation answers with <code>credential_id</code> and <code>presented_to</code> in place of the credential's validity window &mdash; the presentation's own five-minute lifetime is not the credential's.</p>
 
     <h3>PATCH /v1/credentials/{vc_id}/revoke</h3>
     <p class="sub">Flip the credential's bit in the published list. Idempotent: revoking an already-revoked credential keeps the original timestamp, because when it stopped being valid is a fact and the second call is not a new one.</p>
