@@ -43,6 +43,11 @@ CREATE TABLE tenants (
   monthly_cap      INT CHECK (monthly_cap >= 0),  -- NULL = uncapped
   metadata         JSONB NOT NULL DEFAULT '{}',
   compliance_jurisdictions TEXT[] NOT NULL DEFAULT '{}',  -- keys into jurisdiction_rules (G5.4)
+  -- Billing (G7.1). The plan is ours and every tenant has one; the Stripe id is
+  -- theirs and only exists once a billing action has needed it. UNIQUE because
+  -- two tenants sharing a Stripe customer would bill one for the other's usage.
+  plan             TEXT NOT NULL DEFAULT 'starter' CHECK (plan IN ('starter','growth','enterprise')),
+  stripe_customer_id TEXT UNIQUE,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

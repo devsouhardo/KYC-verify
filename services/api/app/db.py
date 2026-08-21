@@ -294,6 +294,8 @@ def _page(q, t, before_created: str | None, before_id: str | None):
 
 
 def _customer_row(doc_id: str, doc: dict) -> dict:
+    from app.billing import DEFAULT_PLAN
+
     return {
         "id": doc_id, "name": doc.get("name", ""),
         "redirect_domains": doc.get("redirect_domains", []),
@@ -301,6 +303,10 @@ def _customer_row(doc_id: str, doc: dict) -> dict:
         "monthly_cap": doc.get("monthly_cap"),
         "metadata": doc.get("metadata", {}),
         "compliance_jurisdictions": doc.get("compliance_jurisdictions", []),
+        # G7.1. The column is NOT NULL with a default, so the doc omitting it
+        # has to become the default here rather than a null the DDL rejects.
+        "plan": doc.get("plan") or DEFAULT_PLAN,
+        "stripe_customer_id": doc.get("stripe_customer_id"),
     }
 
 
@@ -312,6 +318,9 @@ def _customer_doc(r: dict) -> dict:
         doc["metadata"] = r["metadata"]
     if r["compliance_jurisdictions"]:
         doc["compliance_jurisdictions"] = list(r["compliance_jurisdictions"])
+    doc["plan"] = r["plan"]
+    if r["stripe_customer_id"]:
+        doc["stripe_customer_id"] = r["stripe_customer_id"]
     return doc
 
 

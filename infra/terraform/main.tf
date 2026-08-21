@@ -300,6 +300,24 @@ resource "google_cloud_run_v2_service" "api" {
         }
       }
       env {
+        name = "STRIPE_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.stripe_api_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "STRIPE_WEBHOOK_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.stripe_webhook_secret.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
         # Global cost gate. Tenants also opt in independently in /d/settings.
         name  = "TWILIO_ENABLED"
         value = var.twilio_enabled ? "1" : "0"
@@ -587,6 +605,36 @@ resource "google_secret_manager_secret" "sendgrid" {
     auto {}
   }
   # Value set out-of-band: gcloud secrets versions add sendgrid-api-key --data-file=-
+}
+
+# Billing (G7.1). Two secrets, not one: the API key is our credential for
+# calling Stripe, the endpoint secret is Stripe's credential for calling us, and
+# a leak of either must not hand over the other direction.
+#
+# Both need a version before the apply that wires them, for the same reason the
+# signing keys do: Cloud Run resolves a secret_key_ref when the revision starts,
+# so a secret with no versions is a revision that never comes up — not a feature
+# that is quietly off. An *empty* version is a valid answer for an environment
+# without billing: the client then refuses to call and the webhook door answers
+# 503, which is the switched-off behaviour, reached deliberately.
+# scripts/deploy.sh step 3 creates both.
+resource "google_secret_manager_secret" "stripe_api_key" {
+  secret_id = "stripe-api-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band: gcloud secrets versions add stripe-api-key --data-file=-
+  # Use a restricted key, not the account's secret key.
+}
+
+resource "google_secret_manager_secret" "stripe_webhook_secret" {
+  secret_id = "stripe-webhook-secret"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band, from the endpoint's "Signing secret" (whsec_...) in
+  # the Stripe dashboard, after pointing it at <api>/billing/stripe/webhook:
+  #   gcloud secrets versions add stripe-webhook-secret --data-file=-
 }
 
 resource "google_secret_manager_secret" "twilio_auth_token" {
