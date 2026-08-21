@@ -66,11 +66,32 @@ export interface SessionBootstrap {
       from. Empty on a full verification. */
   disclosure?: string[];
   redirect_url: string | null;
+  /** Tenant white-label theme (G10.3), gated server-side by the white_label
+      plan feature — every field is null and white_label is false when the
+      tenant's plan doesn't include it, never a value the client has to gate. */
+  theme?: SessionTheme;
   /** True once a decision email is on file for this session — from the
       tenant at creation or the applicant's own opt-in at consent (G9.2).
       Lets the slow-wait screens tell a resuming applicant they can close
       the tab. */
   notify_opt_in?: boolean;
+}
+
+export interface SessionTheme {
+  logo_url: string | null;
+  primary_color: string | null;
+  accent_color: string | null;
+  white_label: boolean;
+}
+
+/** GET/PATCH /d/settings' theme slice. Present regardless of plan (an admin
+    on starter still sees what they'd set); `features.white_label` says
+    whether it's actually savable. */
+export interface ThemeSettings {
+  logo_url: string | null;
+  primary_color: string | null;
+  accent_color: string | null;
+  features: Record<string, boolean>;
 }
 
 export interface UploadTarget {

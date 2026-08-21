@@ -45,6 +45,7 @@ const Webhooks = lazy(() => import("./routes/dashboard/Webhooks").then((m) => ({
 const Team = lazy(() => import("./routes/dashboard/Team").then((m) => ({ default: m.Team })));
 const Analytics = lazy(() => import("./routes/dashboard/Analytics").then((m) => ({ default: m.Analytics })));
 const Billing = lazy(() => import("./routes/dashboard/Billing").then((m) => ({ default: m.Billing })));
+const Settings = lazy(() => import("./routes/dashboard/Settings").then((m) => ({ default: m.Settings })));
 
 /** Auth gate + suspense boundary for the lazy dashboard chunk. */
 function Dash({ children }: { children: ReactNode }) {
@@ -149,6 +150,7 @@ const router = createBrowserRouter([
       { path: "dashboard/team", element: <Dash><Team /></Dash> },
       { path: "dashboard/analytics", element: <Dash><Analytics /></Dash> },
       { path: "dashboard/billing", element: <Dash><Billing /></Dash> },
+      { path: "dashboard/settings", element: <Dash><Settings /></Dash> },
 
       // The dashboard used to live under /app; keep those links working.
       { path: "app", element: <Navigate to="/dashboard/sessions" replace /> },

@@ -10,6 +10,7 @@ import { idToken, refreshIdToken, signOut } from "../auth";
 import { journey } from "../journey";
 import { CAPTURE_JPEG_QUALITY } from "../image-quality";
 import { fetchWithRetry, isTransientStatus, retryDelay } from "../fetch-retry";
+import { applyTheme } from "../theme";
 import type { Signals } from "../signals";
 import type {
   AnalyticsDecisionMixPoint,
@@ -37,6 +38,7 @@ import type {
   SessionStatus,
   TeamMember,
   TeamRole,
+  ThemeSettings,
   UploadKind,
   UploadTarget,
   WebhookConfig,
@@ -45,6 +47,9 @@ import type {
 interface ReqInit {
   method?: string;
   json?: unknown;
+  /** Multipart body (file uploads that need server-side validation, unlike
+      the signed-PUT captures below). Mutually exclusive with `json`. */
+  form?: FormData;
   /** Dashboard endpoints: attach the operator's identity. */
   dashboard?: boolean;
 }
@@ -61,10 +66,14 @@ function authHeaders(): Record<string, string> {
 
 async function req<T>(path: string, init: ReqInit = {}, retried = false): Promise<T> {
   const headers: Record<string, string> = {};
-  let body: string | undefined;
+  let body: BodyInit | undefined;
   if (init.json !== undefined) {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(init.json);
+  } else if (init.form !== undefined) {
+    // No Content-Type here: the browser sets multipart/form-data with the
+    // boundary itself, which it can only do when it owns the header.
+    body = init.form;
   }
   if (init.dashboard) Object.assign(headers, authHeaders());
 
@@ -196,6 +205,7 @@ export const api = {
     const boot = await req<SessionBootstrap>(`/j/session?token=${encodeURIComponent(journey.token)}`);
     journey.bootstrap = boot;
     journey.redirectUrl = boot.redirect_url ?? "";
+    applyTheme(boot.theme);
     return boot;
   },
 
@@ -322,6 +332,25 @@ export const api = {
       this; the billing page reads only the plan half. */
   planSettings(): Promise<PlanSettings> {
     return req<PlanSettings>("/d/settings", { dashboard: true });
+  },
+
+  /** The theme half of the same /d/settings document (G10.3). */
+  themeSettings(): Promise<ThemeSettings> {
+    return req<ThemeSettings>("/d/settings", { dashboard: true });
+  },
+
+  /** Save brand colors. 402 (`plan_upgrade_required`) when the plan doesn't
+      include white-label — the caller renders that as an upgrade prompt. */
+  patchTheme(colors: { primary_color?: string | null; accent_color?: string | null }): Promise<ThemeSettings> {
+    return req<ThemeSettings>("/d/settings", { method: "PATCH", json: colors, dashboard: true });
+  },
+
+  /** Logo upload: bytes go through the API (not a signed direct-to-bucket
+      PUT) because the server validates PNG/SVG and sanitizes SVG content. */
+  uploadLogo(file: File): Promise<{ logo_url: string }> {
+    const form = new FormData();
+    form.append("file", file);
+    return req<{ logo_url: string }>("/d/settings/logo", { method: "POST", form, dashboard: true });
   },
 
   /** A one-time Stripe customer portal URL (G7.4). Short-lived: fetch it on the

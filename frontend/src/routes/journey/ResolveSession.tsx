@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Icon } from "../../components/Icon";
-import { Logo } from "../../components/Logo";
 import { ProcessingIndicator } from "../../components/ProcessingIndicator";
+import { SecuredFooter } from "../../components/SecuredFooter";
+import { TenantLogo } from "../../components/TenantLogo";
 import { api } from "../../lib/api";
 import type { SessionStatus } from "../../lib/api";
 import { isInAppWebview } from "../../lib/device";
@@ -74,7 +75,7 @@ export function ResolveSession() {
 
   return (
     <main className={s.splash}>
-      <Logo />
+      <TenantLogo />
 
       <div className={s.hero}>
         {/* Security motif — decorative; the headline already names "secure". */}
@@ -88,10 +89,7 @@ export function ResolveSession() {
         </div>
       </div>
 
-      <p className="journey__secured">
-        <Icon name="lock" size={12} />
-        Secured by Veritas
-      </p>
+      <SecuredFooter />
     </main>
   );
 }

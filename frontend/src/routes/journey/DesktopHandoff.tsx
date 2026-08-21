@@ -4,8 +4,9 @@ import { QRCodeSVG } from "qrcode.react";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { Icon } from "../../components/Icon";
-import { Logo } from "../../components/Logo";
 import { ProcessingIndicator } from "../../components/ProcessingIndicator";
+import { SecuredFooter } from "../../components/SecuredFooter";
+import { TenantLogo } from "../../components/TenantLogo";
 import { api, isTerminal, type SessionStatus } from "../../lib/api";
 import { journey } from "../../lib/journey";
 import { useIsDesktop } from "../../lib/device";
@@ -94,7 +95,7 @@ export function DesktopHandoff() {
 
   return (
     <div className="page page--center">
-      <Logo />
+      <TenantLogo />
 
       <span className="motif-hero" aria-hidden="true">
         <Icon name="phone" size={38} />
@@ -145,10 +146,7 @@ export function DesktopHandoff() {
         <code className={`t-mono ${s.url}`}>{url}</code>
       </div>
 
-      <p className="journey__secured">
-        <Icon name="lock" size={12} />
-        Secured by Veritas
-      </p>
+      <SecuredFooter />
     </div>
   );
 }

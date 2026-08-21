@@ -35,8 +35,11 @@ def _session(token: str) -> dict:
 
 @router.get("/session")
 def bootstrap(token: str):
+    from app import theme as theme_mod
+
     doc = _session(token)
     level = store().get("levels", doc["level"]) or {}
+    customer = store().get("customers", doc["customer_id"]) or {}
     t = {**DEFAULT_THRESHOLDS, **level.get("thresholds", {})}
     mode = mode_of(doc)
     fast = doc.get("fast_pass") or {}
@@ -52,6 +55,10 @@ def bootstrap(token: str):
         # them. Only what they tick reaches the tenant.
         "disclosure": sorted(fast.get("offered") or {}) if fast else [],
         "redirect_url": doc["redirect_url"],
+        # Tenant logo/colors (G10.3) — plan-gated inside journey_theme, so a
+        # starter tenant's stray theme data (there shouldn't be any) never
+        # reaches an applicant's browser.
+        "theme": theme_mod.journey_theme(doc["customer_id"], customer),
         # The client-side capture gate, from level config rather than baked
         # into each SDK build (golden rule: thresholds are never in code or
         # images). Native SDKs have no other way to read the level.

@@ -19,10 +19,10 @@ class MemoryObjects:
     def signed_put_url(self, bucket: str, path: str) -> str:
         return f"memory://{bucket}/{path}"
 
-    def signed_get_url(self, bucket: str, path: str) -> str:
+    def signed_get_url(self, bucket: str, path: str, ttl_s: int | None = None) -> str:
         return f"memory://{bucket}/{path}"
 
-    def write(self, bucket: str, path: str, data: bytes) -> None:
+    def write(self, bucket: str, path: str, data: bytes, content_type: str | None = None) -> None:
         self.objects[f"{bucket}/{path}"] = data
 
     def read(self, bucket: str, path: str) -> bytes:
@@ -95,7 +95,7 @@ class GcsObjects:
             **self._signing_kwargs(),
         )
 
-    def signed_get_url(self, bucket: str, path: str) -> str:
+    def signed_get_url(self, bucket: str, path: str, ttl_s: int | None = None) -> str:
         import datetime
 
         if emulated():
@@ -105,12 +105,16 @@ class GcsObjects:
         return self._blob(bucket, path).generate_signed_url(
             version="v4",
             method="GET",
-            expiration=datetime.timedelta(seconds=settings().signed_url_ttl_s),
+            expiration=datetime.timedelta(seconds=ttl_s if ttl_s is not None else settings().signed_url_ttl_s),
             **self._signing_kwargs(),
         )
 
-    def write(self, bucket: str, path: str, data: bytes) -> None:
-        self._blob(bucket, path).upload_from_string(data)
+    def write(self, bucket: str, path: str, data: bytes, content_type: str | None = None) -> None:
+        # Existing callers (geoip tables, document JPEGs) rely on the client's
+        # own default ('text/plain') and never passed a type before this
+        # param existed, so an explicit None must not become an explicit kwarg.
+        kwargs = {"content_type": content_type} if content_type is not None else {}
+        self._blob(bucket, path).upload_from_string(data, **kwargs)
 
     def read(self, bucket: str, path: str) -> bytes:
         return self._blob(bucket, path).download_as_bytes()
