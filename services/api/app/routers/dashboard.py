@@ -6,7 +6,7 @@ import logging
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Header, HTTPException
+from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 
 from app import screening, state
 from app.config import settings
@@ -81,6 +81,7 @@ def get_settings(authorization: str = Header(default=""), x_dev_customer: str = 
         "review_sla_hours": _review_sla_hours(user["customer_id"]),
         **_compliance_settings(doc),
         **tenant_config(doc),
+        **_theme_settings(user["customer_id"], doc),
     }
 
 
@@ -138,6 +139,8 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         # Only when the selection itself is being written: an unrelated settings
         # change must not be blocked by a level it has nothing to do with.
         _check_existing_levels(user["customer_id"], doc)
+    if {"primary_color", "accent_color"} & body.keys():
+        _apply_theme_colors(doc, body)
     # Retention and jurisdictions constrain each other, so check the pair after
     # both have been applied — lowering retention and dropping the jurisdiction
     # that required it is a legitimate single request.
@@ -150,7 +153,7 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         configured.update({k: body[k].strip() if k == "review_alert_email" else body[k] for k in notification_fields & body.keys()})
 
     store().put("customers", user["customer_id"], doc)
-    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap", "review_sla_hours", "compliance_jurisdictions", *notification_fields})})
+    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": sorted(set(body) & {"redirect_domains", "retention_days", "monthly_cap", "review_sla_hours", "compliance_jurisdictions", "primary_color", "accent_color", *notification_fields})})
     from app.notify.service import tenant_config
 
     return {
@@ -162,7 +165,30 @@ def patch_settings(body: dict, authorization: str = Header(default=""), x_dev_cu
         "review_sla_hours": _review_sla_hours(user["customer_id"]),
         **_compliance_settings(doc),
         **tenant_config(doc),
+        **_theme_settings(user["customer_id"], doc),
     }
+
+
+def _apply_theme_colors(doc: dict, body: dict) -> None:
+    """primary_color/accent_color (G10.3): plan-gated the moment either is
+    actually written, same as compliance_jurisdictions above — an unrelated
+    settings PATCH from a starter tenant must not 402 on a field it never
+    touched."""
+    from app import billing
+    from app import theme as theme_mod
+
+    billing.require_feature(doc, "white_label")
+    theme = doc.setdefault("theme", {})
+    for key in ("primary_color", "accent_color"):
+        if key not in body:
+            continue
+        value = body[key]
+        if value is None:
+            theme.pop(key, None)
+        elif not (isinstance(value, str) and theme_mod.valid_hex_color(value)):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"{key} must be a #rrggbb hex color or null."}})
+        else:
+            theme[key] = value
 
 
 def _plan_settings(doc: dict) -> dict:
@@ -195,6 +221,58 @@ def _compliance_settings(doc: dict) -> dict:
         "compliance_jurisdictions": selected,
         "retention_min_days": retention_floor(rules_for(selected)),
     }
+
+
+def _theme_settings(customer_id: str, doc: dict) -> dict:
+    """The tenant's own white-label theme (G10.3), read-only-plan-independent:
+    an admin on starter still sees what they'd set, disabled in the UI until
+    they upgrade — same story as every other plan-gated field here."""
+    from app import theme as theme_mod
+
+    return theme_mod.dashboard_theme(customer_id, doc)
+
+
+@router.post("/settings/logo", status_code=201)
+async def upload_logo(
+    file: UploadFile = File(...),
+    authorization: str = Header(default=""),
+    x_dev_customer: str = Header(default=""),
+    x_dev_role: str = Header(default=""),
+):
+    """Tenant logo (G10.3), admin only. Bytes route through here rather than a
+    signed direct-to-bucket PUT (the pattern the journey capture steps use)
+    because the whole point is server-side validation: PNG accepted as-is,
+    SVG only after it fails to contain anything that could execute in an
+    applicant's browser."""
+    from app import billing
+    from app import theme as theme_mod
+
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] != "admin":
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
+    doc = store().get("customers", user["customer_id"])
+    if not doc:
+        raise HTTPException(404, {"error": {"code": "not_found", "message": "No such customer."}})
+    billing.require_feature(doc, "white_label")
+
+    data = await file.read()
+    if len(data) > settings().upload_max_bytes:
+        raise HTTPException(413, {"error": {"code": "invalid_request", "message": f"Logo exceeds {settings().upload_max_bytes // (1024 * 1024)} MB."}})
+    if theme_mod.is_png(data):
+        ext = "png"
+    elif theme_mod.is_svg(data):
+        if not theme_mod.svg_is_safe(data):
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": "SVG logo contains a script, event handler, or embedded HTML and was rejected."}})
+        ext = "svg"
+    else:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Logo must be a PNG or SVG image."}})
+
+    theme_mod.write_logo(user["customer_id"], ext, data)
+    theme = doc.setdefault("theme", {})
+    theme["logo_ext"] = ext
+    store().put("customers", user["customer_id"], doc)
+    store().append_event("settings", {"type": "settings_changed", "customer_id": user["customer_id"], "fields": ["logo"]})
+    return {"logo_url": theme_mod.logo_url(user["customer_id"], theme)}
 
 
 def _validated_jurisdictions(value) -> list[str]:

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Icon } from "../../components/Icon";
-import { Logo } from "../../components/Logo";
 import { ResultBanner } from "../../components/ResultBanner";
+import { SecuredFooter } from "../../components/SecuredFooter";
+import { TenantLogo } from "../../components/TenantLogo";
 import { api, isTerminal, type TerminalStatus } from "../../lib/api";
 import { journey } from "../../lib/journey";
 import s from "./Result.module.css";
@@ -105,7 +105,7 @@ export function Result() {
 
   return (
     <main className="page page--center">
-      <Logo />
+      <TenantLogo />
 
       <div ref={headingRef} tabIndex={-1} className={s.focus}>
         <ResultBanner status={copy.banner} title={copy.title} body={copy.body} />
@@ -131,10 +131,7 @@ export function Result() {
         </a>
       ) : null}
 
-      <p className="journey__secured">
-        <Icon name="lock" size={12} />
-        Secured by Veritas
-      </p>
+      <SecuredFooter />
     </main>
   );
 }

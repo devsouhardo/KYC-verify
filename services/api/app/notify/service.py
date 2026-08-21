@@ -48,10 +48,15 @@ def notify_session(session: dict) -> int:
         recipient = ((session.get("metadata") or {}).get("notifications") or {})
         email = recipient.get("email", "")
         phone = recipient.get("phone", "")
+        from app.theme import email_theme
+
+        branding = email_theme(session["customer_id"], customer)
         message = applicant_result(
             customer_name=customer.get("name", ""),
             outcome=session["status"],
             reference=session.get("reference", ""),
+            logo_url=branding["logo_url"],
+            primary_color=branding["primary_color"],
         )
         queued = int(bool(email) and queue_email(email, message))
         if config["sms_notifications_enabled"] and phone:

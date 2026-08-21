@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Logo } from "./Logo";
 import { ProgressSpine, type JourneyStep } from "./ProgressSpine";
+import { SecuredFooter } from "./SecuredFooter";
+import { TenantLogo } from "./TenantLogo";
 
 interface JourneyShellProps {
   steps?: JourneyStep[];
@@ -32,7 +33,7 @@ export function JourneyShell({ steps, current = 0, onBack, footer, children }: J
         ) : (
           <span className="journey__back-spacer" aria-hidden="true" />
         )}
-        <Logo compact />
+        <TenantLogo compact />
         {/* ponytail: language switch parked until real per-locale catalogs exist —
             a live control that translates nothing is worse than none. Spacer keeps
             the logo centred. Re-add a button wired to /language when i18n lands. */}
@@ -49,13 +50,7 @@ export function JourneyShell({ steps, current = 0, onBack, footer, children }: J
 
       <footer className="journey__footer">
         {footer}
-        <p className="journey__secured">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-            <rect x="5" y="11" width="14" height="9" rx="2" fill="currentColor" />
-            <path d="M8 11V8a4 4 0 0 1 8 0v3" stroke="currentColor" strokeWidth="2" fill="none" />
-          </svg>
-          Secured by Veritas
-        </p>
+        <SecuredFooter />
       </footer>
     </div>
   );
