@@ -18,9 +18,16 @@ being silently skipped.
 
 ## Current focus
 **Idle.** G7 closed [#102](https://github.com/ledgercross-team/veritas-serverless/issues/102) with all
-four children in `dev`. Next epic is Siam's call: #97 (G2, tampering and forgery) is the only other
-epic whose children are not blocked wholesale; #103–#107 (G8 native, G9 resilience, G10 enterprise
-dashboard, G11 coverage, G12 security) are mostly `blocked` or `phase:4/5`.
+four children in `dev`. Next epic is Siam's call. What is unblocked right now:
+
+- **#80 G10.3 White-label theming** — unblocked *by* this run: #63 was its blocker, and it is the
+  first consumer of the `white_label` flag `billing.require_feature` now enforces. The natural
+  follow-on.
+- **#89–#93 (G12)** — five `continuous`, `parallel-safe` security and observability items, none blocked.
+- **#85 G11.1, #88 G11.4, #75 G9.2, #68 G8.4, #153 G9.5, #149, #154** — unblocked, various lanes.
+
+#154 (macOS build capacity) and #153 (SendGrid secret) are provisioning, not code; they belong with
+the [[dev-to-main-manual-gates]] list rather than in a build cycle.
 
 ## Backlog
 - [x] **G7 done** — #61/[#208](https://github.com/ledgercross-team/veritas-serverless/pull/208),
@@ -30,7 +37,7 @@ dashboard, G11 coverage, G12 security) are mostly `blocked` or `phase:4/5`.
 - [ ] Hand [[dev-to-main-manual-gates]] (now four) to whoever runs the next `dev → main`. Gate 4 is
   the sharpest: every pre-G7.1 tenant is `starter`, so 500/month now binds them, and a live tenant
   above that 429s on the first revision.
-- [ ] Pick the next epic. #97 (G2) is the unblocked one.
+- [ ] Pick the next epic or issue. #80 is the direct follow-on from G7.3.
 - [ ] `e2e/run.sh` runs green locally against `dev-local` every cycle; the compose/container path
   still has not run since G6 and needs crabbox (`bash cbx.sh up demo && bash cbx.sh e2e demo`)
 
