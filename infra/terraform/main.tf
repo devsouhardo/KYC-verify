@@ -366,6 +366,14 @@ resource "google_cloud_run_v2_service" "api" {
           }
         }
       }
+      env {
+        # Public halves did.json publishes beside the active key (G6.2): the
+        # incoming key before it signs, the outgoing key until the last
+        # credential it signed expires. Empty outside a rotation — the runbook
+        # is in docs/credentials.html. Public keys, so plain env, not a secret.
+        name  = "VC_PUBLISHED_KEYS"
+        value = var.vc_published_keys
+      }
       # G0.8 store flip: present only when var.sql_store=true. Rollback is the
       # same lever back (Firestore data stays untouched — see the cutover
       # runbook, scripts/RUNBOOK-g0-cutover.md).
