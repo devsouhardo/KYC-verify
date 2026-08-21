@@ -28,6 +28,11 @@ class Settings(BaseModel):
     # a development key.
     report_signing_key: str = os.getenv("REPORT_SIGNING_KEY", "")
     verify_base_url: str = os.getenv("VERIFY_BASE_URL", "http://localhost:5173")
+    # Public keys did.json lists beside the active one (base64url raw Ed25519,
+    # comma-separated): the incoming key before it starts signing, the outgoing
+    # key until the last credential it signed expires. Empty outside a
+    # rotation — see the runbook in docs/credentials.html.
+    vc_published_keys: str = os.getenv("VC_PUBLISHED_KEYS", "")
 
     face_service_url: str = os.getenv("FACE_SERVICE_URL", "")
     webhook_queue: str = os.getenv("WEBHOOK_QUEUE", "")  # full Cloud Tasks queue path

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.middleware import ApiGuards
 from app.routers import dashboard, internal, journey, v1
+from app.vc import well_known
 
 
 def _scrub_query_values(record: logging.LogRecord) -> bool:
@@ -68,6 +69,9 @@ app.include_router(v1.router)
 app.include_router(journey.router)
 app.include_router(dashboard.router)
 app.include_router(internal.router)
+# did:web resolution: the path is fixed by the method, so this router carries
+# no prefix (app/vc/well_known.py).
+app.include_router(well_known.router)
 
 DOCS_URL = "https://pp.tuiber.com/veritas-api"
 

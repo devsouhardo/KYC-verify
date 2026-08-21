@@ -8,6 +8,7 @@ google-cloud-tasks>=2.16
 google-cloud-documentai>=2.29
 google-auth>=2.29
 cryptography>=42.0  # Ed25519 signing for verification reports (G4.3)
+PyJWT>=2.8  # compact JWS for the credential layer (G6.2/G6.3); EdDSA via cryptography above
 reportlab>=4.1  # signed PDF reports; pulls Pillow, no native/system deps
 pytest>=8.0
 rapidfuzz>=3.9        # token edit distance for watchlist screening (G5.2)
