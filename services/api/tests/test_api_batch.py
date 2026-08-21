@@ -61,13 +61,14 @@ def test_a_bad_row_fails_alone_and_in_place(key):
 def test_a_batch_cannot_walk_past_the_monthly_cap(key):
     """At cap-2, a batch of 5 is refused whole: a half-created batch is worse
     than a rejected one, and per-row checks would let it creep over."""
+    live = mint_key("cus_batch", live=True)  # the cap counts live traffic only
     store().put("customers", "cus_batch", {"name": "Bulk", "monthly_cap": _usage() + 2})
     before = _usage()
-    r = _post(key, [{"level": "lv_batch", "reference": f"cap-{i}"} for i in range(5)])
+    r = _post(live, [{"level": "lv_batch", "reference": f"cap-{i}"} for i in range(5)])
     assert r.status_code == 429 and r.json()["error"]["code"] == "usage_cap_exceeded"
     assert _usage() == before  # nothing created
     # Exactly filling the remaining room still works: the check is not off by one.
-    ok = _post(key, [{"level": "lv_batch", "reference": f"fit-{i}"} for i in range(2)])
+    ok = _post(live, [{"level": "lv_batch", "reference": f"fit-{i}"} for i in range(2)])
     assert ok.status_code == 200 and ok.json()["created"] == 2
     store().put("customers", "cus_batch", {"name": "Bulk", "plan": "enterprise"})
 

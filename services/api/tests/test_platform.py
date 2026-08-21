@@ -207,7 +207,7 @@ def test_monthly_cap_blocks(key):
     usage = store().get("usage", usage_key) or {}
     usage["sessions_created"] = 999
     store().put("usage", usage_key, usage)
-    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
+    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(mint_key("cus_p", live=True)))
     assert r.status_code == 429
     assert r.json()["error"]["code"] == "usage_cap_exceeded"
     # Reset for other tests — the counter too, not just the cap. Since G7.3 a

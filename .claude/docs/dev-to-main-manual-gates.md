@@ -29,6 +29,21 @@ done
 
 Same block is in `scripts/deploy.sh` step 3.
 
+**G7.1 added two more of exactly this shape**: `main.tf:306` and `:315` wire
+`stripe-api-key` and `stripe-webhook-secret` into the same Cloud Run service. Cloud Run
+resolves every `secret_key_ref` at revision start, whether or not the app reads it, so both
+need a version before the apply **even in an environment that does no billing** — an empty
+version is enough there (the client then refuses to call and the webhook door answers 503).
+
+```sh
+for s in stripe-api-key stripe-webhook-secret; do
+  gcloud secrets describe "$s" >/dev/null 2>&1 || gcloud secrets create "$s" --replication-policy=automatic
+  printf '' | gcloud secrets versions add "$s" --data-file=-
+done
+```
+
+`scripts/deploy.sh` step 4 carries the same block with the real values.
+
 ## 2. `vc_published_keys` must publish the report key's public half first
 
 Every credential issued before G6.T6 was signed by the **report** key. After the split, live
@@ -62,13 +77,26 @@ Before the `dev → main` PR merges, set each live tenant to the plan it actuall
 for, or give it an explicit `monthly_cap` override (which beats the plan in both
 directions):
 
+Since PR #216 `sessions_created` counts **live traffic only**, so the query below measures
+what a tenant actually sells and the e2e gate's own sandbox journeys no longer eat anyone's
+allowance. On a store that predates #216 the numbers still include historical sandbox runs;
+treat a tenant just over the line as worth checking rather than as certain to break.
+
+It sums **both** session counters, because #215 made them disjoint — a fast pass bumps
+`fast_pass_sessions` instead of `sessions_created`, not as well as — and the cap the API
+enforces is against the sum. Reading one metric would miss a fast-pass-heavy tenant
+entirely. Rows written before #215 double-count their fast passes, which errs high: a
+tenant this query flags is worth checking either way.
+
 ```sql
 -- what would break, at current volumes
-SELECT t.id, t.name, t.plan, t.monthly_cap, u.n AS sessions_this_month
+SELECT t.id, t.name, t.plan, t.monthly_cap, coalesce(sum(u.n), 0) AS sessions_this_month
 FROM tenants t
 LEFT JOIN usage u ON u.customer_id = t.id AND u.month = to_char(now(), 'YYYYMM')
-                 AND u.metric = 'sessions_created'
-WHERE t.monthly_cap IS NULL AND coalesce(u.n, 0) > 400;
+                 AND u.metric IN ('sessions_created', 'fast_pass_sessions')
+WHERE t.monthly_cap IS NULL
+GROUP BY t.id, t.name, t.plan, t.monthly_cap
+HAVING coalesce(sum(u.n), 0) > 400;
 
 UPDATE tenants SET plan = 'growth' WHERE id = '...';
 ```
@@ -82,3 +110,6 @@ logs if they don't.
 ## Timeline
 2026-08-21 | G6 merged to dev — all three gates open, none blocking dev itself.
 2026-08-21 | G7.3 added the fourth: plan ceilings now apply to every tenant.
+2026-08-21 | Gate 1 gains G7.1's two Stripe secrets — same "no version, no revision" rule, and
+  they were only ever written down in `scripts/deploy.sh`. Gate 4's query now reads a live-only
+  counter (PR #216).

@@ -7,18 +7,12 @@ OCR_PROVIDER=docai. The gate logic is real now so phase 3 only swaps providers.
 
 from typing import Protocol
 
+from app import registry
 from app.config import settings
 
-# Marker tokens per doc type drive the wrong-document fast-fail (spec registry).
-DOC_MARKERS = {
-    # Old and smart NIDs print the same header ("National ID Card" /
-    # "গণপ্রজাতন্ত্রী…") — the markers prove "this is a Bangladesh NID", they
-    # cannot tell card generations apart, so both types share them.
-    "bd_nid_smart": ["national id", "গণপ্রজাতন্ত্রী"],
-    "bd_nid_old": ["national id", "গণপ্রজাতন্ত্রী"],
-    "passport": ["passport", "<<"],
-    "bd_dl": ["driving licence", "brta"],
-}
+# Marker tokens per doc type drive the wrong-document fast-fail — sourced
+# from each entry's extraction_hints in the registry (spec: G11.1).
+DOC_MARKERS = {doc_id: registry.get(doc_id)["extraction_hints"]["markers"] for doc_id in registry.all_ids()}
 
 REQUIRED_FIELDS = ["full_name", "date_of_birth", "id_number"]
 

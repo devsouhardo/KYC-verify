@@ -111,7 +111,7 @@
   "expires_at": "2026-08-16T14:00:00Z",
   "created_at": "2026-08-15T14:00:00Z"
 }</code></pre>
-    <p class="sub">Two guardrails: <code>redirect_url</code> must be https and its domain must be on your account's pre-registered redirect allowlist (dashboard setting) — otherwise <code>400 redirect_domain_not_allowed</code>; a leaked API key can then still mint sessions but cannot bounce applicants to a phishing domain. Concurrent open sessions for the same <code>reference</code> are allowed by default (a user retrying on a second device is normal); pass <code>cancel_existing: true</code> if your model wants exactly one live session per user. <code>applicant_email</code> and <code>applicant_phone</code> are retained with the session and erased by the normal session-erasure path. Result delivery occurs only when the tenant's <code>notifications_enabled</code> setting is on; SMS additionally requires the tenant opt-in and the environment-level Twilio cost flag.</p>
+    <p class="sub">Two guardrails: <code>redirect_url</code> must be https and its domain must be on your account's pre-registered redirect allowlist (dashboard setting) — otherwise <code>400 redirect_domain_not_allowed</code>; a leaked API key can then still mint sessions but cannot bounce applicants to a phishing domain. Concurrent open sessions for the same <code>reference</code> are allowed by default (a user retrying on a second device is normal); pass <code>cancel_existing: true</code> if your model wants exactly one live session per user. <code>applicant_email</code> and <code>applicant_phone</code> are retained with the session and erased by the normal session-erasure path. Result delivery occurs only when the tenant's <code>notifications_enabled</code> setting is on; SMS additionally requires the tenant opt-in and the environment-level Twilio cost flag. If a session is created without <code>applicant_email</code>, the hosted journey still offers one: a checkbox on the consent screen lets the applicant supply their own address (email only), which the same delivery path treats identically.</p>
 
     <h3>Notification settings</h3>
     <p class="sub">Dashboard admins read and patch these fields through <code>GET/PATCH /d/settings</code>: <code>notifications_enabled</code> is the tenant-wide kill switch, <code>review_alert_email</code> receives review-queue alerts, and <code>sms_notifications_enabled</code> opts the tenant into result SMS when the deployment has enabled Twilio. SendGrid email and optional Twilio requests are queued in Cloud Tasks after the session status commits; provider failures retry outside the decision request and never change its outcome.</p>
@@ -257,7 +257,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 <pre><code>POST /v1/levels
 {
   "name": "high-assurance",
-  "documents": ["bd_nid", "passport"],
+  "documents": ["bd_nid_smart", "passport"],
   "steps": ["document", "face"],           // "face" implies liveness
   "thresholds": {
     "match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85,
@@ -408,7 +408,7 @@ screening_hits,doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags<
       <tr><td>slow</td><td>Decision delayed (~5 s sandbox): exercises your pending-state UI</td></tr>
     </table>
     </div>
-    <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly. The fixtures drive the API-only path too: <code>POST /v1/sessions/{id}/documents</code> accepts any JPEG and the session's <code>reference</code> still decides the outcome, so an integration can be exercised end to end without a real document. Sandbox sessions also carry no velocity counts: every fixture extracts the same canned ID number and integration tests run from one address, so counting sandbox traffic would flag your own test loop as an identity farm. Per-session risk signals (tamper, face, liveness, network, retries) score in the sandbox exactly as they do live.</p>
+    <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly. Nothing you do in the sandbox is metered: test-key verifications do not count toward your monthly cap and never reach an invoice, so an integration test suite can run on every one of your deploys without spending your allowance. The fixtures drive the API-only path too: <code>POST /v1/sessions/{id}/documents</code> accepts any JPEG and the session's <code>reference</code> still decides the outcome, so an integration can be exercised end to end without a real document. Sandbox sessions also carry no velocity counts: every fixture extracts the same canned ID number and integration tests run from one address, so counting sandbox traffic would flag your own test loop as an identity farm. Per-session risk signals (tamper, face, liveness, network, retries) score in the sandbox exactly as they do live.</p>
   </section>
 
   <section>
@@ -428,8 +428,9 @@ screening_hits,doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags<
       <tr><td>insufficient_scope</td><td>403</td><td>Valid key, but minted without the scope this endpoint needs</td></tr>
       <tr><td>export_in_progress</td><td>429</td><td>A compliance export is already running for this account; wait for it to finish</td></tr>
       <tr><td>jurisdiction_rule</td><td>400</td><td>A level (or a retention setting) breaks a rule of a jurisdiction the tenant operates in; the message names the rule and the fix</td></tr>
+      <tr><td>unknown_document</td><td>400</td><td>A level's <code>documents</code> names an id the document registry doesn't recognize; the message and <code>documents[]</code> list the unrecognized ids</td></tr>
       <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
-      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached. The cap comes from your plan (starter 500, growth 5,000, enterprise uncapped) unless dashboard settings carry an explicit override, which wins in both directions. Volume, not entitlement: the same call succeeds next month, or sooner if the cap is raised</td></tr>
+      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached. The cap comes from your plan (starter 500, growth 5,000, enterprise uncapped) unless dashboard settings carry an explicit override, which wins in both directions. Counted on live traffic only &mdash; a test key never reaches this. Volume, not entitlement: the same call succeeds next month, or sooner if the cap is raised</td></tr>
       <tr><td>plan_upgrade_required</td><td>402</td><td>Your plan does not include this feature. Entitlement, not volume: retrying will not help and waiting will not either — the fix is a plan change. Distinct from <code>403 insufficient_scope</code>, which is a key minted without a scope your plan already includes</td></tr>
       <tr><td>rate_limited</td><td>429</td><td>Over per-key limits (enforced account-wide, not per server); honor Retry-After</td></tr>
       <tr><td>internal</td><td>500</td><td>Our fault; safe to retry with the same Idempotency-Key</td></tr>

@@ -67,6 +67,7 @@ export function Extracting() {
       title="Reading your ID…"
       labels={LABELS}
       step={0}
+      closable={journey.bootstrap?.notify_opt_in ?? false}
       visual={
         journey.docPreview ? (
           <div className="scanCard" aria-hidden="true">

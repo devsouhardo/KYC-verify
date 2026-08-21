@@ -1,0 +1,16 @@
+{
+  "id": "bd_nid_old",
+  "name": "Bangladesh National ID Card (laminated)",
+  "country": "BD",
+  "class": "national_id",
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "extraction_hints": {
+    "markers": ["national id", "গণপ্রজাতন্ত্রী"]
+  }
+}

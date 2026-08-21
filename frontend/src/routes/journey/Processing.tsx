@@ -12,12 +12,15 @@ interface ProcessingScreenProps {
   step: number;
   /** Something true to look at while waiting (e.g. the scanned document). */
   visual?: ReactNode;
+  /** True once a decision email is on file (G9.2, from journey.bootstrap):
+      swaps the "keep this page open" caution for permission to leave. */
+  closable?: boolean;
 }
 
 /** The shared "we're working on it" frame. Every long call in the journey —
     extraction and the face decision — renders through this, so waiting always
     looks the same to the applicant. */
-export function ProcessingScreen({ title, labels, step, visual }: ProcessingScreenProps) {
+export function ProcessingScreen({ title, labels, step, visual, closable = false }: ProcessingScreenProps) {
   const [labelIdx, setLabelIdx] = useState(0);
   const [slow, setSlow] = useState(false);
 
@@ -53,14 +56,16 @@ export function ProcessingScreen({ title, labels, step, visual }: ProcessingScre
         </div>
 
         <p className={`t-body ${s.message}`} aria-live="polite">
-          {slow
-            ? "This is taking a little longer than usual. Please keep this page open."
-            : "This usually takes just a few seconds. Please keep this page open."}
+          {closable
+            ? "We'll email you the moment it's ready — feel free to close this page."
+            : slow
+              ? "This is taking a little longer than usual. Please keep this page open."
+              : "This usually takes just a few seconds. Please keep this page open."}
         </p>
 
         <p className={`t-caption ${s.caption}`}>
           <Icon name="lock" size={14} />
-          Please don&apos;t close this page.
+          {closable ? "You can safely close this page." : "Please don't close this page."}
         </p>
       </div>
     </JourneyShell>

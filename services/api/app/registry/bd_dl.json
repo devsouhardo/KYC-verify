@@ -1,0 +1,16 @@
+{
+  "id": "bd_dl",
+  "name": "Bangladesh Driving Licence (BRTA)",
+  "country": "BD",
+  "class": "drivers_license",
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "extraction_hints": {
+    "markers": ["driving licence", "brta"]
+  }
+}

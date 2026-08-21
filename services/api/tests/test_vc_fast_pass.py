@@ -369,14 +369,40 @@ def test_the_withheld_claims_are_on_the_audit_trail(keys, credential):
 
 # ---- metering and webhooks ----
 
-def test_a_fast_pass_is_metered_apart(keys, credential):
+def test_a_fast_pass_is_metered_apart_and_only_when_live(keys, credential):
+    """Its own counter, its own price — on live traffic only, and only once.
+
+    The sandbox half is the point of the second assertion: those two counters
+    are exactly what the nightly job reports to Stripe, so a test-key fast pass
+    moving them is an invoice line for work nobody did.
+
+    `sessions_created` staying still is #215: each counter carries its own
+    Stripe price, so a fast pass that moved both would be billed as a fast pass
+    *and* as the full verification it exists to be cheaper than.
+
+    A live credential cannot be earned here (a live journey needs the real face
+    service), so the registry row is flipped for the live half and put back:
+    that row's `live` is the one field `present()` weighs against the key's
+    environment.
+    """
     import time
 
     month = time.strftime("%Y%m")
-    before = (store().get("usage", f"{PRESENTER}_{month}") or {}).get("fast_pass_sessions", 0)
-    _fast_pass(keys["presenter"], credential["credential"], "fastpass-meter")
-    after = store().get("usage", f"{PRESENTER}_{month}")["fast_pass_sessions"]
-    assert after == before + 1
+    before = store().get("usage", f"{PRESENTER}_{month}") or {}
+    _fast_pass(keys["presenter"], credential["credential"], "fastpass-meter-sandbox")
+    assert (store().get("usage", f"{PRESENTER}_{month}") or {}) == before
+
+    record = store().get("credentials", credential["vc_id"])
+    store().put("credentials", credential["vc_id"], {**record, "live": True})
+    try:
+        live_key = mint_key(PRESENTER, live=True, scopes=["sessions", "credentials"])
+        r = _fast_pass(live_key, credential["credential"], "fastpass-meter-live")
+        assert r.status_code == 201, r.text
+    finally:
+        store().put("credentials", credential["vc_id"], record)
+    after = store().get("usage", f"{PRESENTER}_{month}")
+    assert after["fast_pass_sessions"] == before.get("fast_pass_sessions", 0) + 1
+    assert after.get("sessions_created", 0) == before.get("sessions_created", 0)
 
 
 def test_the_webhook_payload_marks_the_mode(keys, credential):

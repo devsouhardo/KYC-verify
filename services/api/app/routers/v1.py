@@ -78,6 +78,32 @@ class CreateSession(BaseModel):
         return value
 
 
+def _over_cap(customer_id: str, live: bool, n: int) -> bool:
+    """Would `n` more sessions cross this tenant's monthly ceiling?
+
+    **Sandbox never does.** A test-key verification runs stub extraction and
+    canned face scores, so there is no spend to bound, and the traffic is
+    mostly our own: `e2e/run.sh` is the post-deploy gate and every deploy
+    replays it. Counting it would walk a tenant's own gate into a 429 that
+    fails every later deploy — the same self-poisoning shape as #149, one
+    counter along — and bill them for testing besides.
+
+    The plan sets the ceiling; `customers.monthly_cap` overrides it (G7.3).
+
+    Both session counters count, and adding them double-counts nothing: they
+    are disjoint at the source (#215), so the sum is every live session this
+    month. A fast pass skips extraction but still runs a face call, so it is
+    spend the ceiling exists to bound.
+    """
+    if not live:
+        return False
+    cap = billing.cap_for(store().get("customers", customer_id) or {})
+    if cap is None:
+        return False
+    usage = store().get("usage", f"{customer_id}_{time.strftime('%Y%m')}") or {}
+    return usage.get("sessions_created", 0) + usage.get("fast_pass_sessions", 0) + n > cap
+
+
 def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> dict:
     """Shared by /v1 (key auth) and /d (dashboard auth) link creation."""
     key = {"customer_id": customer_id, "live": live}
@@ -93,13 +119,9 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
             raise HTTPException(400, {"error": {"code": "redirect_domain_not_allowed", "message": "redirect_url must be https and its domain pre-registered in your dashboard allowlist."}})
 
     # Per-customer monthly cap (hardening: a leaked key cannot run unbounded
-    # spend). The plan sets it; customers.monthly_cap overrides it (G7.3).
-    customer = store().get("customers", key["customer_id"]) or {}
-    cap = billing.cap_for(customer)
-    if cap is not None:
-        usage = store().get("usage", f"{key['customer_id']}_{time.strftime('%Y%m')}") or {}
-        if usage.get("sessions_created", 0) >= cap:
-            raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "Monthly verification cap reached; raise it in the dashboard."}})
+    # spend).
+    if _over_cap(key["customer_id"], key["live"], 1):
+        raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "Monthly verification cap reached; raise it in the dashboard."}})
 
     if body.cancel_existing and body.reference:
         for s in store().list_sessions(key["customer_id"], None, 100):
@@ -152,12 +174,19 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
     }
     store().put("sessions", sid, doc)
     store().put("tokens", token, {"session_id": sid})
-    store().bump_usage(key["customer_id"], "sessions_created")
-    if fast_pass:
-        # Metered apart from the rest for G7: a fast pass costs us one face
-        # call and no extraction, and it should not be priced as if it cost
-        # a full verification.
-        store().bump_usage(key["customer_id"], "fast_pass_sessions")
+    if key["live"]:
+        # Live only, for the reason _over_cap() gives: these two counters are
+        # exactly what the nightly job reports to Stripe (billing/metering.py
+        # METERED), so a sandbox session bumping them is an invoice line for
+        # work nobody did.
+        #
+        # One or the other, never both (#215). Each counter is its own Stripe
+        # price, so a fast pass that bumped both would bill as a fast pass *and*
+        # as a full verification — the opposite of why it is metered apart,
+        # which is that it costs one face call and no extraction. Disjoint also
+        # means they add: their sum is every live session, which is what the cap
+        # and the dashboard's usage bar both read.
+        store().bump_usage(key["customer_id"], "fast_pass_sessions" if fast_pass else "sessions_created")
     return {
         "id": sid,
         **({"mode": "fast_pass"} if fast_pass else {}),
@@ -189,12 +218,8 @@ def create_sessions_batch(body: BatchBody, key=Depends(scoped("sessions"))):
     # The cap is checked once for the whole batch, before anything is created:
     # per-row checks would let a batch walk past the limit one row at a time,
     # and a half-created batch is worse than a rejected one.
-    customer = store().get("customers", key["customer_id"]) or {}
-    cap = billing.cap_for(customer)
-    if cap is not None:
-        usage = store().get("usage", f"{key['customer_id']}_{time.strftime('%Y%m')}") or {}
-        if usage.get("sessions_created", 0) + len(body.sessions) > cap:
-            raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "This batch would exceed your monthly verification cap; raise it in the dashboard or send fewer."}})
+    if _over_cap(key["customer_id"], key["live"], len(body.sessions)):
+        raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "This batch would exceed your monthly verification cap; raise it in the dashboard or send fewer."}})
 
     # ponytail: row at a time, four small writes each — 13.3 s for a full 1000
     # against Postgres, comfortably inside the request timeout for a back-office
@@ -454,10 +479,24 @@ def _enforce_jurisdictions(customer_id: str, level: dict) -> None:
         }})
 
 
+def _enforce_documents(level: dict) -> None:
+    """400 if the level names a document id the registry doesn't recognize."""
+    from app import registry
+
+    unknown = registry.unknown_ids(level["documents"])
+    if unknown:
+        raise HTTPException(400, {"error": {
+            "code": "unknown_document",
+            "message": f"Unknown document id(s): {', '.join(unknown)}",
+            "documents": unknown,
+        }})
+
+
 @router.post("/levels", status_code=201)
 def create_level(body: LevelBody, key=Depends(scoped("levels"))):
     lid = new_id("lv")
     doc = {"id": lid, "customer_id": key["customer_id"], **body.model_dump()}
+    _enforce_documents(doc)
     _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", lid, doc)
     return doc
@@ -476,6 +515,7 @@ def patch_level(level_id: str, body: dict, key=Depends(scoped("levels"))):
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
     allowed = {"name", "documents", "steps", "thresholds", "auto_approve", "issue_credential", "credential_claims"}
     doc.update({k: v for k, v in body.items() if k in allowed})
+    _enforce_documents(doc)
     _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", level_id, doc)
     store().put("audit", new_id("ev"), {"type": "level_changed", "level": level_id, "customer_id": key["customer_id"], "at": _now()})

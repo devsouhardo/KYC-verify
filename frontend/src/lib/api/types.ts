@@ -70,6 +70,11 @@ export interface SessionBootstrap {
       plan feature — every field is null and white_label is false when the
       tenant's plan doesn't include it, never a value the client has to gate. */
   theme?: SessionTheme;
+  /** True once a decision email is on file for this session — from the
+      tenant at creation or the applicant's own opt-in at consent (G9.2).
+      Lets the slow-wait screens tell a resuming applicant they can close
+      the tab. */
+  notify_opt_in?: boolean;
 }
 
 export interface SessionTheme {
