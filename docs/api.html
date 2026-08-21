@@ -69,7 +69,7 @@
     <table>
       <tr><th>Concern</th><th>Rule</th></tr>
       <tr><td>Authentication</td><td><code>Authorization: Bearer vk_live_…</code> or <code>vk_test_…</code>. Keys are created in the dashboard only (never via API), shown once, stored hashed. Test keys hit the sandbox environment: same API shape, canned document behavior, no real Document AI spend.</td></tr>
-      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>, <code>compliance</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
+      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>, <code>compliance</code>, <code>credentials</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
       <tr><td>Versioning</td><td>Path-versioned (<code>/v1</code>). Additive changes (new fields, new event types) are not breaking; consumers must tolerate unknown JSON fields.</td></tr>
       <tr><td>Idempotency</td><td><code>Idempotency-Key</code> header honored on all POSTs for 24 h; same key + same body returns the original response, same key + different body returns <code>409 idempotency_conflict</code>. Multipart uploads compare the file bytes, not the boundary your client randomizes per attempt, so a retried upload replays instead of conflicting.</td></tr>
       <tr><td>Rate limits</td><td>Per key; defaults 10 req/s sustained, burst 50. Every response carries <code>RateLimit-Limit</code> / <code>RateLimit-Remaining</code> / <code>RateLimit-Reset</code>; exceeding returns <code>429</code> with <code>Retry-After</code>.</td></tr>
@@ -277,6 +277,33 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
     <h2>Files</h2>
     <h3><span class="verb get">GET</span>/v1/files/{id}</h3>
     <p class="sub">Exchanges a file ID (from a result's evidence block, or the <code>X-Veritas-File-Id</code> of a report) for a fresh signed URL: <code>302</code> redirect to Cloud Storage with a minutes-scale TTL. Every issuance is audit-logged with the requesting key.</p>
+  </section>
+
+  <section>
+    <h2>Credentials</h2>
+    <p class="sub">Issue, read, verify and revoke the verifiable credentials an approved verification leaves behind. The layer itself &mdash; trust levels, the issuer DID, the token shape, key rotation &mdash; is written up in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>. This section is the endpoints. All four require the <code>credentials</code> scope, which is deliberately not folded into <code>sessions</code>: a backend that creates verifications has no business minting or revoking durable statements about people.</p>
+
+    <h3>POST /v1/credentials/issue</h3>
+    <p class="sub">Mint a credential for an approved session: <code>{"session_id": "vs_&hellip;"}</code>. This is the door for the two cases the automatic hook cannot cover &mdash; a session whose issuance failed, and a level that was not issuing when the session was decided. Calling it <i>is</i> the decision, so the level's <code>issue_credential</code> gate is not consulted; the claim subset still comes from the level, because which fields travel is a configuration question. Asking twice returns the same credential rather than minting a second. <code>409 bad_state</code> if the session is not approved.</p>
+
+    <h3>GET /v1/credentials/{vc_id}</h3>
+    <p class="sub">The issuer's copy: claims, trust level, validity window, revocation state, and the signed token itself so a tenant who lost the holder's copy can hand it back. A credential belonging to another account is <code>404</code>, not <code>403</code> &mdash; an id must not be probeable across accounts.</p>
+
+    <h3>POST /v1/credentials/verify</h3>
+    <p class="sub">Check a presented credential: <code>{"credential": "&lt;vc+jwt&gt;"}</code>. Signature against the key its <code>kid</code> names in our published <a href="https://pp.tuiber.com/veritas-credentials">did.json</a>, validity window, then revocation read out of the published status list &mdash; the same computation an outside verifier performs for itself.</p>
+    <pre><code>{"valid": true, "issuer": "did:web:verify.example.com", "trust_level": 3,
+ "subject": "urn:veritas:subject:sub_&hellip;", "claims": {"full_name": "&hellip;"},
+ "valid_from": "&hellip;", "valid_until": "&hellip;"}</code></pre>
+    <p class="sub">A rejection always names its reason &mdash; <code>expired</code>, <code>bad_signature</code>, <code>revoked</code>, <code>malformed</code> &mdash; because &ldquo;invalid&rdquo; with no reason is what makes an integration guess.</p>
+
+    <h3>PATCH /v1/credentials/{vc_id}/revoke</h3>
+    <p class="sub">Flip the credential's bit in the published list. Idempotent: revoking an already-revoked credential keeps the original timestamp, because when it stopped being valid is a fact and the second call is not a new one.</p>
+
+    <h3>GET /v1/credentials/status/{list_id}</h3>
+    <p class="sub"><b>Public &mdash; no key.</b> The W3C Bitstring Status List: one bit per credential, 131072 of them, published as a signed credential. A verifier reads the bit they care about out of a document that also carries a hundred thousand bits they do not, so checking a credential never tells us which one. Requiring a key would defeat exactly that, and would keep a verifier who has never met us from checking anything at all. It is signed, so an unauthenticated document is still not a forgeable one.</p>
+    <pre><code>$ curl -s https://verify.example.com/api/v1/credentials/status/0
+eyJhbGciOiJFZERTQSIsImtpZCI6&hellip;   # a compact JWS, typ statuslist+jwt</code></pre>
+    <p class="sub">Cached for five minutes, which is also the window in which a fresh revocation reaches a verifier still holding an old copy.</p>
   </section>
 
   <section>

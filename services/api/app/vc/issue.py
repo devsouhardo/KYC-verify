@@ -35,6 +35,7 @@ from app.db import store
 from app.ids import new_id
 from app.vc import trust_level
 from app.vc.keys import issuer_did, sign
+from app.vc.status import entry_for
 
 # The claim subset a level gets when it turns issuance on without naming one:
 # who the credential is about and when they were born. Enough for a relying
@@ -125,6 +126,10 @@ def credential_payload(record: dict) -> dict:
         "validFrom": issued,
         "validUntil": expires,
         "credentialSubject": {"id": subject, **record["claims"]},
+        # Where to check whether this is still valid, and which bit to read.
+        # Embedded at issuance because a verifier holding only the token has no
+        # other way to find either (G6.4).
+        "credentialStatus": entry_for(record["status_list_index"]),
         # Not a claim about the person: what evidence stands behind the
         # statement. A verifier that needs a live match asks for >= 3.
         "trustLevel": record["trust_level"],

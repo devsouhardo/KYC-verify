@@ -13,7 +13,11 @@ from app.db import store
 # Scope catalog (docs/api.html): a key minted without an explicit list gets
 # ["*"]. Least-privilege example: a web backend that only creates sessions and
 # reads results needs just ["sessions"] — not webhook config or erasure rights.
-SCOPES = {"sessions", "levels", "webhooks", "events", "files", "erasure", "compliance"}
+SCOPES = {"sessions", "levels", "webhooks", "events", "files", "erasure", "compliance",
+          # Its own scope, not folded into sessions: a backend that creates
+          # verifications has no business minting or revoking durable
+          # statements about people (G6.4).
+          "credentials"}
 
 
 def hash_key(key: str) -> str:
