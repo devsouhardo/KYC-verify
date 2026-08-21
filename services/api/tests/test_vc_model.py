@@ -131,6 +131,18 @@ def test_trust_level_reads_the_evidence_not_the_intent():
     assert vc.trust_level({"face": {"liveness": 0.95}, "face_embed": [0.1, 0.2]}) == vc.BIOMETRIC_BOUND
 
 
+def test_the_unreachable_status_list_policy_is_written_down():
+    """G6.T3. Our own verify path computes the bitstring in-process, so an
+    unreachable published list is invisible from inside and can only be
+    answered in the doc. A policy that quietly disappears leaves every outside
+    verifier to pick fail-open or fail-closed on their own."""
+    assert "When the list is unreachable" in DOCS
+    # The stance, its bound, and what the bound costs — all three, because a
+    # policy without a number is not one an integrator can implement.
+    assert "twenty-four hours" in DOCS
+    assert "retryable" in DOCS
+
+
 def test_trust_level_semantics_are_documented():
     """The one number a relying party reads has to be written down where they
     can find it — the migration docstring and the credentials doc page."""

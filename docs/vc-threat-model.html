@@ -209,7 +209,7 @@
       <tr>
         <td class="id">T-RV-2</td>
         <td><b>Nobody knows what to do when the list is unreachable.</b> Fail-open accepts revoked credentials during an outage; fail-closed breaks every credential during one. We state neither.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a>. Invisible from inside precisely because our own verify path never fetches the list.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a>, which is a decision rather than a code change: serve from the last good copy for up to twenty-four hours, then refuse with a retryable error rather than a decline. The credentials doc states it, names the exposure that grace buys (a credential revoked at the start of an outage is accepted for up to a day), and says what to do with an applicant mid-flow. Availability of the endpoint is alerted on from outside (<code>infra/terraform/monitoring.tf</code>, <code>status_list_down</code>). Invisible from inside precisely because our own verify path computes the bitstring in-process and never fetches it (<code>app/vc/status.py</code> &middot; <code>revoked_bits</code>), which is also the wording the doc test pins.</td>
       </tr>
       <tr>
         <td class="id">T-RV-3</td>
@@ -320,7 +320,6 @@
     <div class="scroll">
     <table>
       <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
-      <tr><td class="id">P2</td><td>T-RV-2 &mdash; no stated policy for an unreachable status list</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a></td></tr>
       <tr><td class="id">P2</td><td>T-KC-2 &mdash; a key compromise would not be noticed</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a></td></tr>
       <tr><td class="id">P2</td><td>T-FP-1 &mdash; no recorded subject consent for the cross-tenant biometric read</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a></td></tr>
       <tr><td class="id">P3</td><td>T-KC-1 &mdash; credential and report signing keys are the same key</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a></td></tr>
