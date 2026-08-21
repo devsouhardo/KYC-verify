@@ -8,9 +8,10 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Header, HTTPException
 
-from app import state
+from app import screening, state
 from app.config import settings
 from app.db import store
+from app.erasure import screening_record
 from app.ids import new_id
 from app.storage import objects, selfie_frame
 from app.webhooks import emit
@@ -333,6 +334,23 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
         # Reviewers get the whole risk record, feature counts included — unlike
         # the customer API, a human resolving a review needs to see the working.
         "risk": doc.get("risk_features") or {},
+        # The screening outcome, for the same reason. A watchlist_hit reaches
+        # the reviewer as the words "watchlist hit" and nothing else unless the
+        # record travels with it, and the compliance doc's promise is that the
+        # person deciding has the matched name, the list it came from and the
+        # score in front of them. `required` says whether the level asked for
+        # screening at all, so "not checked" can be read as the exception it is
+        # rather than as an absence.
+        "screening": {
+            "required": screening.required_by(doc),
+            # Read through the same strip erasure applies. check() echoes the
+            # name and date of birth it searched back into the record, and a
+            # reviewer already has those from the extracted fields — where a
+            # session has been erased or swept, they are exactly what must not
+            # come back. A hit names an entry on a public sanctions list, not
+            # the applicant, so hits survive the strip and reach the reviewer.
+            **screening_record(doc.get("screening") or {}),
+        },
         "evidence": evidence,
         "events": _session_events(session_id),
         "diagnosis": _diagnosis(doc),

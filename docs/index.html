@@ -109,11 +109,12 @@
   svg text { font-family: var(--mono); }
 
   .callout {
-    border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border: 1px solid var(--line);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
     background: var(--panel); padding: 12px 16px; font-size: 13.5px;
     max-width: 80ch; margin: 14px 0;
   }
-  .callout.cost { border-left-color: var(--cost); }
+  .callout.cost { border-color: color-mix(in srgb, var(--cost) 45%, var(--line)); }
   .callout p:last-child { margin-bottom: 0; }
 </style>
 </head>
@@ -172,7 +173,7 @@
       <li><strong>Applicant sees the portrait.</strong> <span class="mono-note">/j/extract</span> returns the ID portrait as a data URL for the check-your-details screen (embed-A prefetch moved from confirm to extract).</li>
       <li><strong>Dashboard diagnosis.</strong> Session detail gained an ops panel: the compared portrait/selfie pair, raw scores vs effective thresholds, per-level threshold editing (admin, <span class="mono-note">POST /d/levels/{id}/thresholds</span>), the full event log, score histograms per outcome in usage (<span class="mono-note">hist_match_*</span>), and expanded signed evidence (rectified sides, portrait, selfie, raws).</li>
       <li><strong>Tenant analytics.</strong> Nightly PostgreSQL materialized views roll up tenant/day volume, pass rate, document and decision mix, risk-score buckets, and end-to-end p50/p95 latency from terminal status events. Dashboard series under <span class="mono-note">/d/analytics/*</span> expose aggregate chart dimensions only; no applicant identifiers, references, extracted fields, device signals, or reviewer notes enter the views.</li>
-      <li><strong>Flow builder v1.</strong> The dashboard's Levels page is now a level-config editor — steps, accepted documents, threshold sliders, the auto-approve rule — scoped deliberately to level config, not an arbitrary workflow DAG (DEVIATIONS.md). <span class="mono-note">PATCH /d/levels/{id}</span> forwards straight into <span class="mono-note">PATCH /v1/levels/{id}</span>'s own validation server-side rather than reimplementing it, so a builder save is byte-identical to a hand-written API call and an invalid config surfaces the API's exact <span class="mono-note">400</span> message inline. Every save snapshots the prior config into an append-only <span class="mono-note">level_revisions</span> table first; <span class="mono-note">GET/POST /d/levels/{id}/revisions[/{rev_id}/restore]</span> lists and rolls back. A level edit only ever writes <span class="mono-note">levels</span>/<span class="mono-note">level_revisions</span> — an in-flight session's own stored row is untouched by it, though (unchanged, pre-existing behavior) a future decision on that session still reads the level dynamically at decide-time, same as the existing per-session threshold tweak panel.</li>
+      <li><strong>Flow builder v1.</strong> The dashboard's Levels page is now a level-config editor — steps, accepted documents, threshold sliders, the auto-approve rule — scoped deliberately to level config, not an arbitrary workflow DAG (DEVIATIONS.md). <span class="mono-note">PATCH /d/levels/{id}</span> forwards straight into <span class="mono-note">PATCH /v1/levels/{id}</span>'s own validation server-side rather than reimplementing it, so a builder save is byte-identical to a hand-written API call and an invalid config surfaces the API's exact <span class="mono-note">400</span> message inline. Every save snapshots the prior config into an append-only <span class="mono-note">level_revisions</span> table first; <span class="mono-note">GET/POST /d/levels/{id}/revisions[/{rev_id}/restore]</span> lists and rolls back. A level edit only ever writes <span class="mono-note">levels</span>/<span class="mono-note">level_revisions</span> — an in-flight session's own stored row is untouched by it, and since G10.8 a session carries a <span class="mono-note">level_snapshot</span> taken at creation, so the decision is made against the config that applied when the session opened rather than whatever the level says by the time it decides. That snapshot is also what still answers "was this session required to be screened" after erasure, so it survives on the tombstone.</li>
       <li><strong>Known ceiling (unchanged).</strong> Selfie frames are browser-uploaded stills: an attacker holding the session token plus real footage of the victim can inject frames no PAD can flag. Server-side capture or an attested native SDK is the real fix; the deadline, prompt randomness, and dominance margin only raise the cost.</li>
     </ul>
   </section>
@@ -189,7 +190,7 @@
       <tr><td>Document AI</td><td>self-hosted OCR + docaligner</td>
         <td>Text extraction. Primary: <b>Enterprise Document OCR</b> processor ($1.50 per 1k pages). Fallback: <b>Identity processors</b> (passport and driver-license parsers, $0.10 per doc) only when the cheap path fails a confidence gate. See <a href="#cost">cost</a>.</td></tr>
       <tr><td>Cloud Storage</td><td>Cloudflare R2</td>
-        <td>Two buckets: <code>veritas-uploads</code> (raw captures, 30-day lifecycle delete) and <code>veritas-evidence</code> (ID crops, portrait, selfie frames, extraction JSON). No public access; V4 signed URLs both directions.</td></tr>
+        <td>Two buckets: <code>veritas-uploads</code> (raw captures, 30-day lifecycle delete) and <code>veritas-evidence</code> (ID crops, portrait, selfie frames, extraction JSON). Neither bucket is publicly readable; access in both directions is through V4 signed URLs.</td></tr>
       <tr><td>Cloud SQL PostgreSQL</td><td>Supabase Postgres</td>
         <td>Sessions, applicants, extraction results, decisions, hashed API keys, level configs, audit events. Being replaced by Cloud SQL (G0); the dashboard reads via the <code>/d</code> API with a light poll — client rules deny all access.</td></tr>
       <tr><td>Cloud SQL (PostgreSQL 16)</td><td>Document store (G0 migration, complete)</td>
@@ -369,7 +370,7 @@
       <li>
         <div>
           <h3>Document captured in the browser</h3>
-          <p>Applicant opens the link. The SPA runs the existing client-side auto-capture (document bounding box, blur and glare gating) and produces a clean ID photo, front and back where the doc type needs it. No ML server round-trip for framing.</p>
+          <p>Applicant opens the link. The SPA runs the existing client-side auto-capture (document bounding box, blur and glare gating) and produces a clean ID photo, front and back where the doc type needs it, without a round-trip to an ML server for framing.</p>
           <span class="tag gcp">Firebase Hosting</span>
         </div>
       </li>
@@ -903,7 +904,7 @@ veritas-evidence/           # per-customer retention
     <ol class="flow">
       <li><div><h3>Enable + create processors</h3><p>Enable <code>documentai.googleapis.com</code>. Create three processors: <span class="mono-note">ocr</span> (Enterprise Document OCR), <span class="mono-note">passport</span> (passport parser), <span class="mono-note">dl</span> (driver-license parser). Store processor IDs in terraform outputs, injected into the API as env vars.</p></div></li>
       <li><div><h3>Endpoint region</h3><p>Document AI serves only <code>us</code> and <code>eu</code> multiregions. Compute can live anywhere; the API calls the chosen multiregion endpoint. Pick <code>eu</code> if EU customers show up, else <code>us</code>. This is the one component that cannot be co-located with the rest of the stack; see <a href="#decisions">open decisions</a>.</p></div></li>
-      <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit). Pass language hints (<span class="mono-note">bn</span> + <span class="mono-note">en</span> for BD NID: Bangla visual zone, English MRZ and Latin fields). No batch pipeline needed. Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
+      <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit, so there is nothing to batch). Pass language hints (<span class="mono-note">bn</span> + <span class="mono-note">en</span> for BD NID: Bangla visual zone, English MRZ and Latin fields). Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
       <li><div><h3>Extraction ladder</h3><p>Three tiers, cheapest first, each with a hard gate. <b>Tier 1</b>: Document OCR + deterministic parsers (MRZ + checksums, field regexes), $0.003/applicant; handles MRZ docs, which are self-validating. Gate: no MRZ for an MRZ doc type, checksum failure, or mean field confidence below <code>ocrConfMin</code> (start 0.85). <b>Tier 2</b>: Gemini Flash (currently 3.6) on Vertex AI with a constrained JSON schema, temperature 0, and a "null if unreadable, never guess" rule; ~$0.005/doc; natively multilingual, so it reads the Bangla visual zone of a BD NID as well as any Latin-script license, and it is doc-type agnostic. Gate: any required field null, or cross-zone disagreement with tier 1 output. <b>Tier 3</b>: the matching Document AI identity processor at $0.10/doc as final arbiter, exactly once. Record <span class="mono-note">extraction.path</span> per session so the dashboard charts tier rates; phase 3 shadow data decides whether tier 3 stays or Gemini alone closes the gap.</p></div></li>
       <li><div><h3>Hallucination and injection guards on tier 2</h3><p>An LLM's failure modes are a plausible wrong value and instruction-following of adversarial text printed on the document itself. So tier 2 output is never trusted bare: MRZ checksums re-validate anything MRZ-derived, the cross-zone consistency check compares Gemini's visual-zone fields against tier 1's OCR text, schema-constrained output prevents format drift, and any field the two sources disagree on drops to tier 3 or the review queue instead of auto-approving. Character-exact fidelity is the one place dedicated OCR still beats LLMs, which is why tier 1 stays primary rather than Gemini-first.</p></div></li>
     </ol>
@@ -913,7 +914,7 @@ veritas-evidence/           # per-customer retention
     <h2>CI/CD and environments</h2>
     <p>Two GCP projects, <code>veritas-dev</code> and <code>veritas-prod</code>, identical Terraform with different tfvars. No shared infra between them; dev uses fake webhook receivers and a test Document AI quota.</p>
     <ol class="flow">
-      <li><div><h3>PR</h3><p>Cloud Build trigger runs lint + unit tests + a docker build of both services. No deploy.</p></div></li>
+      <li><div><h3>PR</h3><p>Cloud Build trigger runs lint + unit tests + a docker build of both services, stopping short of a deploy.</p></div></li>
       <li><div><h3>Merge to main</h3><p>Build images, push to Artifact Registry tagged with the commit SHA, <span class="mono-note">terraform apply</span> on dev, deploy both Cloud Run services, run the e2e smoke (create session, upload fixture NID, assert extraction fields + face scores + webhook received).</p></div></li>
       <li><div><h3>Promote to prod</h3><p>Manual approval step. Deploy with <span class="mono-note">--no-traffic</span>, then shift traffic 10 → 50 → 100 with <span class="mono-note">gcloud run services update-traffic</span>, watching error rate between steps. Rollback is retargeting the previous revision, instant.</p></div></li>
       <li><div><h3>Frontend</h3><p><span class="mono-note">firebase deploy --only hosting</span> from the same pipeline; preview channels per PR replace the old debug harness hosting.</p></div></li>
@@ -1000,7 +1001,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>API_KEY_PEPPER · WEBHOOK_SECRET_*</td><td>Secret Manager</td><td>Secrets, mounted at boot; never in env files or state</td></tr>
     </table>
     </div>
-    <p class="sub">Rule of thumb: identifiers and wiring live in env vars set by Terraform; behavioral thresholds live in level config in the primary store; secrets live in Secret Manager. Nothing configurable is baked into images.</p>
+    <p class="sub">Rule of thumb: identifiers and wiring live in env vars set by Terraform; behavioral thresholds live in level config in the primary store; secrets live in Secret Manager, so nothing configurable is baked into an image.</p>
 
     <h3>Face image notes</h3>
     <p class="sub">Bake the ONNX weights into the image (no download at cold start); pin <code>onnxruntime</code> and <code>insightface</code> versions together (compiled ABI must match, same constraint as the current <code>requirements.docker.txt</code>); load models in a startup probe so Cloud Run never routes to a cold instance; set <code>OMP_NUM_THREADS=4</code> to match the vCPU allocation. The GPU variant is the same image deployed with <code>--gpu 1</code>; onnxruntime-gpu picks up CUDA at runtime.</p>

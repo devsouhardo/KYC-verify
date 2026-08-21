@@ -1,4 +1,4 @@
-"""G5.3: GET /v1/watchlists/check, and screening as a pipeline step.
+"""G5.3: POST /v1/watchlists/check, and screening as a pipeline step.
 
 Uses its own customer so the seeded hit never leaks into another module's
 journey, and its own list key so it never collides with the ingestion tests."""
@@ -17,6 +17,7 @@ from app.compliance.names import normalize
 from app.db import store
 from app.main import app
 from app.screening import FLAG, STEP
+from app.screening import required_by as screening_required
 
 client = TestClient(app)
 
@@ -56,8 +57,8 @@ def keys() -> dict:
     }
 
 
-def _check(key: str, **params):
-    return client.get("/v1/watchlists/check", params=params, headers={"Authorization": f"Bearer {key}"})
+def _check(key: str, **body):
+    return client.post("/v1/watchlists/check", json=body, headers={"Authorization": f"Bearer {key}"})
 
 
 # ---------- the endpoint ----------
@@ -69,7 +70,7 @@ def test_a_key_without_the_compliance_scope_is_refused(keys):
 
 
 def test_no_key_at_all_is_unauthorized():
-    assert client.get("/v1/watchlists/check", params={"name": "x"}).status_code == 401
+    assert client.post("/v1/watchlists/check", json={"name": "x"}).status_code == 401
 
 
 def test_a_scoped_key_gets_candidates_with_scores_and_provenance(keys):
@@ -217,3 +218,116 @@ def test_the_pipeline_outcome_carries_the_same_flag(keys):
 def test_a_name_is_length_capped(keys, length, expected):
     r = _check(keys["compliance"], name="A" * length)
     assert r.status_code == expected
+
+
+def test_the_screened_name_never_travels_in_the_url(keys):
+    """The reason this endpoint is a POST. A query string is copied verbatim
+    into uvicorn's access log and Cloud Run's request log, and those are the
+    one store the erasure path cannot reach — a name and a date of birth in
+    the URL would outlive the deletion we promise."""
+    assert client.get(
+        "/v1/watchlists/check", params={"name": "Vladimir Petrov"},
+        headers={"Authorization": f"Bearer {keys['compliance']}"},
+    ).status_code == 405
+
+
+def test_a_replayed_check_is_not_kept_in_the_store(keys):
+    """An Idempotency-Key would otherwise park the response — the screened name
+    and date of birth included — in the primary store for a day, which is the
+    durable copy this endpoint exists to avoid. Nothing is created here, so
+    there is nothing for a replay to protect.
+
+    Sending two different names under one key is how that shows: a cached
+    response answers the second with 409 idempotency_conflict, an uncached one
+    just screens the second name."""
+    headers = {"Authorization": f"Bearer {keys['compliance']}", "Idempotency-Key": "check-once"}
+    first = client.post("/v1/watchlists/check", json={"name": "Vladimir Petrov"}, headers=headers)
+    second = client.post("/v1/watchlists/check", json={"name": "Zzyzx Nobody"}, headers=headers)
+
+    assert first.status_code == 200 and second.status_code == 200
+    assert second.json()["name"] == "Zzyzx Nobody"
+
+
+# ---------- a review nobody screened ----------
+
+def _fail_extraction(key: str, level: str, reference: str) -> str:
+    """Burn every extraction attempt on a fixture that never reads, so the
+    session reaches review before the pipeline ever gets to the face step —
+    and therefore before it ever gets to screening."""
+    from app.config import settings
+
+    r = client.post("/v1/sessions", json={"level": level, "reference": reference},
+                    headers={"Authorization": f"Bearer {key}"})
+    sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    client.post("/j/consent", json={"token": token})
+    for _ in range(settings().max_attempts_per_stage):
+        client.post("/j/extract", json={"token": token})
+    return sid
+
+
+def test_a_review_that_never_reached_screening_says_which_it_is(keys):
+    """Extraction is what failed, so there is no name to screen and never will
+    be. The level asked for a screening all the same, and an absent record
+    would claim it never did — the export would then read exactly like a level
+    that owes nothing."""
+    sid = _fail_extraction(keys["full"], "lv_chk", "wrongdoc-screened")
+    doc = store().get("sessions", sid)
+
+    assert doc["status"] == "review"
+    assert doc["screening"]["checked"] is False, "an unscreened session looks screened"
+    assert doc["screening"]["hits"] == []
+    assert screening_required(doc) is True
+
+
+def test_a_review_out_of_attempts_records_why_it_is_in_the_queue(keys):
+    """Nothing downstream will ever write this: the session stops here. Left
+    blank, the reviewer's own resolution copies an empty reasons list forward
+    and the audit export shows a review with no grounds at all."""
+    sid = _fail_extraction(keys["full"], "lv_chk_off", "wrongdoc-grounds")
+    doc = store().get("sessions", sid)
+
+    assert doc["decision"]["reasons"] == ["wrong_document"]
+    assert doc["decision"]["outcome"] == "review" and doc["decision"]["decided_by"] == "auto"
+    assert "screening" not in doc, "a level that never asked for screening filed a record"
+
+
+def test_the_reviewer_is_given_the_matched_name_and_the_list(keys):
+    """The compliance doc promises the person resolving a hit sees the matched
+    name, the list it came from and the score. None of that reaches them if the
+    record never leaves the store."""
+    sid, _ = _run(keys["full"], "lv_chk", "screen-for-reviewer")
+
+    detail = client.get(f"/d/sessions/{sid}", headers={"X-Dev-Customer": "cus_chk"}).json()
+
+    assert detail["screening"]["required"] is True and detail["screening"]["checked"] is True
+    hit = detail["screening"]["hits"][0]
+    assert hit["name"] and hit["list"] and hit["score"] > 0
+
+
+def test_a_swept_session_no_longer_carries_the_name_it_screened(keys):
+    """check() echoes the name and date of birth it searched back into the
+    record the pipeline files. The retention sweep marks a session erased and
+    clears its extracted fields — leaving those two behind would mark it erased
+    over a copy of the name, and the reviewer surface would keep serving them.
+
+    Drives the real shape: a hit goes to review, a reviewer resolves it, and
+    the sweep reaches it once retention has run out."""
+    sid, _ = _run(keys["full"], "lv_chk", "screen-then-sweep")
+    client.post(f"/d/sessions/{sid}/decision", json={"outcome": "approved", "note": "cleared by hand"},
+                headers={"X-Dev-Customer": "cus_chk"})
+    customer = store().get("customers", "cus_chk")
+    store().put("customers", "cus_chk", {**customer, "retentionDays": 0})
+    store().update_session(sid, lambda d: {**d, "expires_at_epoch": 0.0})
+    try:
+        assert client.post("/internal/cron/retention").json()["swept"] >= 1
+    finally:
+        store().put("customers", "cus_chk", customer)
+
+    doc = store().get("sessions", sid)
+    assert doc["erased"] is True
+    assert "name" not in doc["screening"] and "dob" not in doc["screening"]
+    assert doc["screening"]["checked"] is True, "the proof of screening was swept away with the name"
+
+    detail = client.get(f"/d/sessions/{sid}", headers={"X-Dev-Customer": "cus_chk"}).json()
+    assert "name" not in detail["screening"] and "dob" not in detail["screening"]
+    assert detail["screening"]["hits"], "the matched entry is not the applicant's data and must survive"

@@ -25,6 +25,14 @@ RATE_BURST = 50.0
 RATE_WINDOW_S = 10  # shared-counter granularity: 100 requests / 10 s
 IDEMPOTENCY_TTL_S = 24 * 3600
 
+# POSTs whose response is never replayed from the store. The replay cache keeps
+# a copy of the response body for a day, and /v1/watchlists/check answers with
+# the screened name and date of birth — the same data that is in the body
+# rather than the URL precisely so it does not outlive the request. Nothing is
+# created here either, so a retry is free: there is nothing for a replay to
+# protect against.
+NO_REPLAY = ("/v1/watchlists/check",)
+
 
 class _Bucket:
     __slots__ = ("tokens", "at")
@@ -88,7 +96,7 @@ class ApiGuards(BaseHTTPMiddleware):
             resp.headers["Retry-After"] = str(reset)
         else:
             idem = request.headers.get("idempotency-key")
-            if idem and request.method == "POST":
+            if idem and request.method == "POST" and request.url.path not in NO_REPLAY:
                 resp = await self._idempotent(request, idem, rate_key, call_next)
             else:
                 resp = await call_next(request)

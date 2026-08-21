@@ -18,6 +18,7 @@ from datetime import datetime
 
 from app.csvsafe import cell
 from app.db import store
+from app.screening import required_by
 
 # One page in flight at a time. Big enough that a 10k export is 20 queries, not
 # 10k; small enough that a page is never the thing that fills the container.
@@ -28,7 +29,7 @@ REDACTED = "REDACTED"
 COLUMNS = (
     "session_id", "reference", "environment", "level", "created_at", "status", "erased",
     "outcome", "reasons", "decided_by", "decided_at", "reviewer_note",
-    "screening_checked", "screening_provider", "screening_lists", "screening_hits",
+    "screening_required", "screening_checked", "screening_provider", "screening_lists", "screening_hits",
     "doc_type", "full_name", "date_of_birth", "id_number",
     "risk_score", "risk_flags",
 )
@@ -79,6 +80,12 @@ def _row(doc: dict) -> dict:
         "decided_by": decision.get("decided_by", ""),
         "decided_at": decision.get("decided_at", ""),
         "reviewer_note": decision.get("reviewer_note", ""),
+        # Required and checked are two different questions, and screening_checked
+        # alone answers neither: false reads the same for a level that never
+        # asked for screening and for one that asked and did not get it — a
+        # session that ran out of extraction attempts, or a screening the
+        # provider was down for. Only the pair distinguishes them.
+        "screening_required": required_by(doc),
         "screening_checked": bool(screening.get("checked")),
         "screening_provider": screening.get("provider", ""),
         "screening_lists": " ".join(entry["list"] for entry in screening.get("lists", [])),
@@ -96,20 +103,23 @@ def _row(doc: dict) -> dict:
 def rows(customer_id: str, *, live: bool, start: str, end: str) -> Iterator[dict]:
     """Every session in [start, end], newest first, a page at a time.
 
-    Paged on created_at, which the API mints with microsecond precision exactly
-    so it can double as an unambiguous cursor. Ordering is newest-first, so
-    falling below `start` means the range is finished and there is nothing left
-    to fetch."""
-    cursor = end
+    Paged on (created_at, id): the id half is what keeps two sessions minted in
+    the same microsecond from straddling a page boundary, where the one that
+    did not set the cursor would be skipped and never appear in the filing.
+    Ordering is newest-first, so falling below `start` means the range is
+    finished and there is nothing left to fetch."""
+    cursor, cursor_id = end, None
     while True:
-        page = store().list_sessions(customer_id, None, PAGE, live=live, before_created=cursor)
+        page = store().list_sessions(
+            customer_id, None, PAGE, live=live, before_created=cursor, before_id=cursor_id,
+        )
         if not page:
             return
         for doc in page:
             if doc["created_at"] < start:
                 return
             yield _row(doc)
-        cursor = page[-1]["created_at"]
+        cursor, cursor_id = page[-1]["created_at"], page[-1]["id"]
 
 
 def csv_stream(rows_iter: Iterator[dict]) -> Iterator[str]:

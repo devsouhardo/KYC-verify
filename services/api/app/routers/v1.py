@@ -25,15 +25,22 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _cursor(v: str) -> str:
-    return base64.urlsafe_b64encode(v.encode()).decode().rstrip("=")
+def _cursor(row: dict) -> str:
+    """The opaque next-page token: the row's whole ordering key.
+
+    created_at alone leaves two rows minted in the same microsecond fighting
+    over one cursor position, and the loser is skipped (db.py _before). The id
+    settles it. A cursor issued before this carried no id and still pages, one
+    row of slack at the seam."""
+    return base64.urlsafe_b64encode(f"{row['created_at']}|{row['id']}".encode()).decode().rstrip("=")
 
 
-def _uncursor(c: str) -> str:
+def _uncursor(c: str) -> tuple[str, str | None]:
     try:
-        return base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode()
+        created, sep, row_id = base64.urlsafe_b64decode(c + "=" * (-len(c) % 4)).decode().partition("|")
     except Exception:
         raise HTTPException(400, {"error": {"code": "invalid_cursor", "message": "Malformed cursor."}})
+    return created, (row_id if sep else None)
 
 
 class CreateSession(BaseModel):
@@ -357,11 +364,12 @@ def report_key():
 @router.get("/sessions")
 def list_sessions(status: str | None = None, created_after: str | None = None, limit: int = 50, cursor: str | None = None, key=Depends(scoped("sessions"))):
     limit = min(limit, 100)
+    before_created, before_id = _uncursor(cursor) if cursor else (None, None)
     rows = store().list_sessions(
         key["customer_id"], status, limit,
-        live=key["live"], before_created=_uncursor(cursor) if cursor else None,
+        live=key["live"], before_created=before_created, before_id=before_id,
     )
-    next_cursor = _cursor(rows[-1]["created_at"]) if len(rows) == limit else None
+    next_cursor = _cursor(rows[-1]) if len(rows) == limit else None
     if created_after:
         rows = [s for s in rows if s["created_at"] > created_after]
     return {"data": [{k: s[k] for k in ("id", "status", "reference", "level", "created_at")} for s in rows], "next_cursor": next_cursor}
@@ -488,11 +496,12 @@ def webhook_test(key=Depends(scoped("webhooks"))):
 @router.get("/events")
 def list_events(limit: int = 50, cursor: str | None = None, key=Depends(scoped("events"))):
     limit = min(limit, 100)
+    before_created, before_id = _uncursor(cursor) if cursor else (None, None)
     rows = store().list_events(
         key["customer_id"], key["live"], limit,
-        before_created=_uncursor(cursor) if cursor else None,
+        before_created=before_created, before_id=before_id,
     )
-    next_cursor = _cursor(rows[-1]["created_at"]) if len(rows) == limit else None
+    next_cursor = _cursor(rows[-1]) if len(rows) == limit else None
     return {"data": [{k: v for k, v in e.items() if k != "customer_id"} for e in rows], "next_cursor": next_cursor}
 
 
@@ -525,11 +534,24 @@ def get_file(file_id: str, key=Depends(scoped("files"))):
 MAX_SCREEN_NAME = 300
 
 
-@router.get("/watchlists/check")
-def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance"))):
+class WatchlistCheck(BaseModel):
+    name: str
+    dob: str = ""
+
+
+@router.post("/watchlists/check")
+def watchlist_check(body: WatchlistCheck, key=Depends(scoped("compliance"))):
     """Screen a name against the loaded sanctions lists without opening a
     session (G5.3): the door for a customer's own onboarding checks and for
     re-screening an existing book against today's lists.
+
+    POST, not GET, although nothing is created. A query string is copied into
+    every access log along the path — uvicorn's own, Cloud Run's request log —
+    and those logs are the one place erasure cannot reach (privacy doc: the
+    erasure guarantee covers the store and the buckets). A name and a date of
+    birth in the URL would outlive the very deletion we promise, in a system
+    whose whole subject matter is that data. In a body they are read, matched
+    and dropped.
 
     The lists that were consulted come back even when nothing matched — "no
     hits" is only meaningful next to what was actually searched, and a
@@ -537,14 +559,15 @@ def watchlist_check(name: str, dob: str = "", key=Depends(scoped("compliance")))
     to be in the response, not inferred."""
     from app.compliance.screen import check
 
-    if not name.strip():
+    name, dob = body.name.strip(), body.dob.strip()
+    if not name:
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "A name is required."}})
     # A person's name is not 60 KB. Unbounded here means every token is
     # tokenized, keyed and scored against every candidate the retrieval returns,
     # which is work a caller should not be able to ask for by the megabyte.
     if len(name) > MAX_SCREEN_NAME:
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"name must be at most {MAX_SCREEN_NAME} characters."}})
-    return check(name.strip(), dob.strip())
+    return check(name, dob)
 
 
 @router.get("/compliance/rules")

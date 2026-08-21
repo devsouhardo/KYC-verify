@@ -55,3 +55,37 @@ def test_events_paginate_and_stay_in_env(key):
     got = page1["data"] + page2["data"]
     assert len(page1["data"]) == 2 and len(got) >= 3
     assert all(e["live"] is False for e in got)  # test key never sees live events
+
+
+def test_a_tied_created_at_does_not_swallow_a_session():
+    """Two sessions minted in the same microsecond, split across a page
+    boundary. Paged on created_at alone, the second one is unreachable: the
+    first sets the cursor and `created_at < cursor` then excludes them both.
+
+    Written straight into the store because the API mints created_at itself —
+    a tie is a burst away in production and impossible to arrange through the
+    front door. Its own tenant, so the walk below is only ever these rows."""
+    store().put("customers", "cus_pgtie", {"name": "Tied", "retentionDays": 90})
+    h = {"Authorization": f"Bearer {mint_key('cus_pgtie', live=False)}"}
+    tied = "2026-05-01T08:00:00.000001Z"
+    made = []
+    for i, created in enumerate((tied, tied, "2026-05-01T07:59:59.000001Z")):
+        sid = f"vs_pgtie{i}"
+        store().put("sessions", sid, {
+            "id": sid, "customer_id": "cus_pgtie", "live": False, "level": "lv_pg",
+            "reference": f"tie-{i}", "redirect_url": "", "locale": "en",
+            "status": "pending", "erased": False, "attempts": {},
+            "created_at": created, "expires_at_epoch": 1_800_000_000.0,
+        })
+        made.append(sid)
+
+    seen, cursor = [], None
+    while True:
+        page = client.get(f"/v1/sessions?limit=1{f'&cursor={cursor}' if cursor else ''}", headers=h).json()
+        seen += [s["id"] for s in page["data"]]
+        cursor = page["next_cursor"]
+        if not cursor:
+            break
+
+    assert sorted(seen) == sorted(made), "a session at the page boundary was skipped"
+    assert len(seen) == len(set(seen)), "a session was returned on two pages"

@@ -7,7 +7,7 @@ from app.storage import objects
 from app.webhooks import emit
 
 
-def _screening_record(screening: dict) -> dict:
+def screening_record(screening: dict) -> dict:
     """The screening outcome, minus who was screened.
 
     Two obligations meet here. An AML regime wants proof that the check happened
@@ -19,7 +19,13 @@ def _screening_record(screening: dict) -> dict:
 
     Without this the audit export told a regulator that a screened session had
     never been screened, which is the opposite of what erasure is supposed to
-    cost."""
+    cost.
+
+    Shared rather than private to this module: the query is the applicant's own
+    name, so every path that clears a session's personal data owes the same
+    strip (the retention sweep does it too), and every path that serves the
+    record to a human reads through here rather than trusting what is at
+    rest."""
     return {
         "checked": screening.get("checked", False),
         "provider": screening.get("provider", ""),
@@ -59,7 +65,14 @@ def erase_session(session_id: str, actor: str, notify: bool = True) -> bool:
                 "decided_by": decision.get("decided_by", ""),
                 "decided_at": decision.get("decided_at", ""),
             },
-            **({"screening": _screening_record(screening)} if screening else {}),
+            **({"screening": screening_record(screening)} if screening else {}),
+            # Tenant configuration, not applicant data: which documents this
+            # level accepted, which steps it required, which thresholds it
+            # decided on. It stays because it is what still answers "was this
+            # session required to be screened" once the answer can no longer be
+            # reconstructed from a name — the export reads screening_required
+            # from it, and a level edited since would otherwise rewrite history.
+            **({"level_snapshot": d["level_snapshot"]} if d.get("level_snapshot") else {}),
             "erased": True,
         }
 

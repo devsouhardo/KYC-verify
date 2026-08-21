@@ -132,6 +132,48 @@ def test_list_sessions_filters_and_cursor(sql_store):
     assert [d["id"] for d in page] == ["vs_l1", "vs_l0"]
 
 
+def test_a_tied_created_at_still_pages_through_every_row(sql_store):
+    """Postgres has no more of a tiebreak than the memory store does: ordering
+    on created_at alone leaves two rows sharing a timestamp in arbitrary order,
+    and `created_at < cursor` then excludes the one that did not set the cursor
+    along with the one that did. Paged a row at a time, every row has to appear
+    exactly once."""
+    s = sql_store
+    tied = "2026-08-19T12:00:00.000001Z"
+    for sid, created in (("vs_t0", tied), ("vs_t1", tied), ("vs_t2", "2026-08-19T11:59:59.000001Z")):
+        s.put("sessions", sid, _session(sid, created=created))
+
+    seen: list[str] = []
+    cursor: tuple[str, str] | None = None
+    while True:
+        page = s.list_sessions(
+            "cus_t", None, 1,
+            before_created=cursor[0] if cursor else None, before_id=cursor[1] if cursor else None,
+        )
+        if not page:
+            break
+        seen.append(page[0]["id"])
+        cursor = (page[0]["created_at"], page[0]["id"])
+
+    assert sorted(seen) == ["vs_t0", "vs_t1", "vs_t2"]
+    assert len(seen) == len(set(seen))
+
+
+def test_events_page_on_the_same_cursor(sql_store):
+    """/v1/events pages through the identical primitive, so it carries the
+    identical defect until the id half is part of the cursor."""
+    s = sql_store
+    tied = "2026-08-19T13:00:00.000001Z"
+    for eid, created in (("ev_0", tied), ("ev_1", tied)):
+        s.put("events", eid, {"id": eid, "customer_id": "cus_t", "type": "verification.started",
+                              "live": False, "created_at": created, "data": {}})
+
+    first = s.list_events("cus_t", False, 1)
+    rest = s.list_events("cus_t", False, 10, first[0]["created_at"], before_id=first[0]["id"])
+
+    assert [first[0]["id"]] + [e["id"] for e in rest] == sorted(["ev_0", "ev_1"], reverse=True)
+
+
 def test_risk_labels_append_and_round_trip(sql_store):
     """G3.6's training rows on real Postgres: arrays, JSONB and the timestamp
     all survive, and a second label appends rather than replacing the first."""

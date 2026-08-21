@@ -9,6 +9,7 @@ from fastapi import APIRouter, Header, HTTPException
 from app import state
 from app.config import settings
 from app.db import store
+from app.erasure import screening_record
 from app.storage import objects
 from app.webhooks import emit
 
@@ -75,7 +76,16 @@ def retention_sweep(authorization: str = Header(default="")):
         if time.time() - doc["expires_at_epoch"] > retention_s:
             sid = doc["id"]
             objects().delete_prefix(settings().evidence_bucket, f"{sid}/")
-            store().update_session(sid, lambda d: {**d, "extraction": {}, "face": {}, "signals": {}, "erased": True})
+            # The screening record is kept but stripped, exactly as the
+            # erasure path strips it: what it proves (that we screened, against
+            # which lists, and what came back) is the AML obligation, while the
+            # name and date of birth we searched are the applicant's own and go
+            # with the rest of their data. Clearing extraction and leaving them
+            # here would mark the session erased over a copy of the name.
+            store().update_session(sid, lambda d: {
+                **d, "extraction": {}, "face": {}, "signals": {}, "erased": True,
+                **({"screening": screening_record(d["screening"])} if d.get("screening") else {}),
+            })
             store().append_event(sid, {"type": "erasure", "actor": "retention_sweep"})
             swept += 1
     return {"swept": swept}
