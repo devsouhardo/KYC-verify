@@ -18,7 +18,9 @@ client = TestClient(app)
 
 @pytest.fixture(scope="module")
 def key() -> str:
-    store().put("customers", "cus_batch", {"name": "Bulk"})
+    # Enterprise, i.e. uncapped: this tenant's whole point is thousand-row
+    # back-office batches, and a starter plan's default ceiling is 500 (G7.3).
+    store().put("customers", "cus_batch", {"name": "Bulk", "plan": "enterprise"})
     store().put("levels", "lv_batch", {
         "id": "lv_batch", "customer_id": "cus_batch", "documents": ["bd_nid_smart"],
         "steps": ["document", "face"], "thresholds": {}, "auto_approve": True,
@@ -67,7 +69,7 @@ def test_a_batch_cannot_walk_past_the_monthly_cap(key):
     # Exactly filling the remaining room still works: the check is not off by one.
     ok = _post(key, [{"level": "lv_batch", "reference": f"fit-{i}"} for i in range(2)])
     assert ok.status_code == 200 and ok.json()["created"] == 2
-    store().put("customers", "cus_batch", {"name": "Bulk"})
+    store().put("customers", "cus_batch", {"name": "Bulk", "plan": "enterprise"})
 
 
 def test_batch_is_capped_at_a_thousand_rows(key):

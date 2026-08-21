@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field, field_validator
 
-from app import state
+from app import billing, state
 from app.auth import scoped
 from app.config import settings
 from app.db import store
@@ -92,10 +92,11 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         if not body.redirect_url.startswith("https://") or not domain_ok:
             raise HTTPException(400, {"error": {"code": "redirect_domain_not_allowed", "message": "redirect_url must be https and its domain pre-registered in your dashboard allowlist."}})
 
-    # Per-customer monthly cap (hardening: a leaked key cannot run unbounded spend).
+    # Per-customer monthly cap (hardening: a leaked key cannot run unbounded
+    # spend). The plan sets it; customers.monthly_cap overrides it (G7.3).
     customer = store().get("customers", key["customer_id"]) or {}
-    cap = customer.get("monthly_cap")
-    if cap:
+    cap = billing.cap_for(customer)
+    if cap is not None:
         usage = store().get("usage", f"{key['customer_id']}_{time.strftime('%Y%m')}") or {}
         if usage.get("sessions_created", 0) >= cap:
             raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "Monthly verification cap reached; raise it in the dashboard."}})
@@ -189,8 +190,8 @@ def create_sessions_batch(body: BatchBody, key=Depends(scoped("sessions"))):
     # per-row checks would let a batch walk past the limit one row at a time,
     # and a half-created batch is worse than a rejected one.
     customer = store().get("customers", key["customer_id"]) or {}
-    cap = customer.get("monthly_cap")
-    if cap:
+    cap = billing.cap_for(customer)
+    if cap is not None:
         usage = store().get("usage", f"{key['customer_id']}_{time.strftime('%Y%m')}") or {}
         if usage.get("sessions_created", 0) + len(body.sessions) > cap:
             raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "This batch would exceed your monthly verification cap; raise it in the dashboard or send fewer."}})

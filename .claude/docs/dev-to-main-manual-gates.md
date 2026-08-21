@@ -51,5 +51,34 @@ after the first apply that has produced both `issued` and `approved` points**, a
 returns a series rather than an error or an empty join. The sibling policies use
 `condition_threshold` and are not at risk; this is the only MQL policy.
 
+## 4. Every live tenant needs a plan before G7.3 deploys
+
+`tenants.plan` defaults to `starter`, and since G7.3 a tenant with no explicit
+`monthly_cap` gets its plan's ceiling — 500 verifications a month. Every tenant that
+existed before G7.1 is `starter` by default, so **any of them doing more than 500 a
+month starts getting `429 usage_cap_exceeded` the moment the revision serves.**
+
+Before the `dev → main` PR merges, set each live tenant to the plan it actually pays
+for, or give it an explicit `monthly_cap` override (which beats the plan in both
+directions):
+
+```sql
+-- what would break, at current volumes
+SELECT t.id, t.name, t.plan, t.monthly_cap, u.n AS sessions_this_month
+FROM tenants t
+LEFT JOIN usage u ON u.customer_id = t.id AND u.month = to_char(now(), 'YYYYMM')
+                 AND u.metric = 'sessions_created'
+WHERE t.monthly_cap IS NULL AND coalesce(u.n, 0) > 400;
+
+UPDATE tenants SET plan = 'growth' WHERE id = '...';
+```
+
+Also new in G7.2, and not a gate but worth knowing on the first billing month: the
+nightly usage report only reaches tenants whose Stripe subscription carries prices
+with the `veritas_verification` / `veritas_fast_pass` lookup keys, and those prices
+must aggregate by `last_during_period`. The job's reconciliation pass warns in the
+logs if they don't.
+
 ## Timeline
 2026-08-21 | G6 merged to dev — all three gates open, none blocking dev itself.
+2026-08-21 | G7.3 added the fourth: plan ceilings now apply to every tenant.

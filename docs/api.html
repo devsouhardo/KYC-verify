@@ -418,7 +418,8 @@ screening_hits,doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags<
       <tr><td>export_in_progress</td><td>429</td><td>A compliance export is already running for this account; wait for it to finish</td></tr>
       <tr><td>jurisdiction_rule</td><td>400</td><td>A level (or a retention setting) breaks a rule of a jurisdiction the tenant operates in; the message names the rule and the fix</td></tr>
       <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
-      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached; raise it in dashboard settings</td></tr>
+      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached. The cap comes from your plan (starter 500, growth 5,000, enterprise uncapped) unless dashboard settings carry an explicit override, which wins in both directions. Volume, not entitlement: the same call succeeds next month, or sooner if the cap is raised</td></tr>
+      <tr><td>plan_upgrade_required</td><td>402</td><td>Your plan does not include this feature. Entitlement, not volume: retrying will not help and waiting will not either — the fix is a plan change. Distinct from <code>403 insufficient_scope</code>, which is a key minted without a scope your plan already includes</td></tr>
       <tr><td>rate_limited</td><td>429</td><td>Over per-key limits (enforced account-wide, not per server); honor Retry-After</td></tr>
       <tr><td>internal</td><td>500</td><td>Our fault; safe to retry with the same Idempotency-Key</td></tr>
     </table>

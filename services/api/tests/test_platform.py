@@ -210,7 +210,12 @@ def test_monthly_cap_blocks(key):
     r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
     assert r.status_code == 429
     assert r.json()["error"]["code"] == "usage_cap_exceeded"
-    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})  # reset for other tests
+    # Reset for other tests — the counter too, not just the cap. Since G7.3 a
+    # tenant with no explicit monthly_cap gets its plan's default (starter =
+    # 500), so leaving 999 sessions on the clock 429s every later test.
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})
+    usage["sessions_created"] = 0
+    store().put("usage", usage_key, usage)
 
 
 def test_abandon_fires_webhook(key):
