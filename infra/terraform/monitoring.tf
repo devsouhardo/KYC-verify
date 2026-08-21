@@ -157,3 +157,62 @@ resource "google_monitoring_alert_policy" "watchlist_staleness" {
     }
   }
 }
+
+# status-list availability (G6.T3). The published revocation list is the only
+# way an outside verifier learns a credential was revoked, and the policy we
+# publish tells them to fall back on a cached copy for up to 24h and then
+# refuse. That promise is only honest if we know when the endpoint is down, so
+# this is measured from outside rather than from our own request log: an
+# uptime check reaches the same URL a verifier does, and catches the failures a
+# 5xx counter cannot see because the request never arrived.
+#
+# Pointed at the Cloud Run host rather than the hosting origin: the rewrite is
+# one more thing that can break, and an alert that goes quiet when its own
+# probe path breaks is worse than none. The list is public and unauthenticated,
+# so the probe needs no credential.
+resource "google_monitoring_uptime_check_config" "status_list" {
+  display_name = "status-list"
+  timeout      = "10s"
+  period       = "300s"
+  http_check {
+    path         = "/v1/credentials/status/0"
+    port         = 443
+    use_ssl      = true
+    validate_ssl = true
+  }
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project
+      host       = trimprefix(google_cloud_run_v2_service.api.uri, "https://")
+    }
+  }
+}
+
+resource "google_monitoring_alert_policy" "status_list_down" {
+  display_name          = "status-list-down: the published revocation list is unreachable (10m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "uptime checks failing"
+    condition_threshold {
+      filter = join(" AND ", [
+        "metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\"",
+        "resource.type = \"uptime_url\"",
+        "metric.label.check_id = \"${google_monitoring_uptime_check_config.status_list.uptime_check_id}\"",
+      ])
+      aggregations {
+        # Fraction of probes that passed, across every probing region. A single
+        # region failing is the internet, not an outage; the alert wants the
+        # case where most of them cannot reach it.
+        alignment_period     = "600s"
+        per_series_aligner   = "ALIGN_FRACTION_TRUE"
+        cross_series_reducer = "REDUCE_MEAN"
+      }
+      comparison      = "COMPARISON_LT"
+      threshold_value = 0.5
+      duration        = "600s"
+      trigger { count = 1 }
+    }
+  }
+}

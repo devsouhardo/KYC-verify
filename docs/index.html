@@ -970,7 +970,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>tasks</td><td>Webhook and notification queues: rate limits, seven-attempt exponential retry, provider delivery outside the decision request</td></tr>
       <tr><td>scheduler</td><td>Cron jobs hitting <code>/internal/cron/*</code> with OIDC as <code>sa-scheduler</code></td></tr>
       <tr><td>secrets</td><td>Secret shells (values set out-of-band, never in state), including API-key pepper, SendGrid key and optional Twilio token; accessor bindings</td></tr>
-      <tr><td>monitoring</td><td>The five alert policies &mdash; face 5xx, journey latency, Document AI failures, webhook DLQ, watchlist staleness &mdash; and the email notification channel</td></tr>
+      <tr><td>monitoring</td><td>The six alert policies &mdash; face 5xx, journey latency, Document AI failures, webhook DLQ, watchlist staleness, status-list availability &mdash; the uptime check behind the last of them, and the email notification channel</td></tr>
     </table>
     </div>
 
@@ -1209,6 +1209,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>fallback-spike</td><td>ID-processor fallback rate &gt; 40% over 1 h</td><td>Cost regression or capture-quality regression</td></tr>
       <tr><td>journey-latency</td><td>p95 of /j/extract or /j/face &gt; 8 s over 15 min</td><td>Abandonment risk; possibly needs the GPU</td></tr>
       <tr><td>docai-failures</td><td>Document AI error rate &gt; 5% over 10 min</td><td>Upstream outage; runbook queues extraction</td></tr>
+      <tr><td>status-list-down</td><td>Uptime checks for the published revocation list failing from most regions over 10 min</td><td>Outside verifiers cannot learn what has been revoked; the published policy gives them 24 h of grace and then they refuse</td></tr>
       <tr><td>budget</td><td>Monthly spend &gt; forecast + 30%</td><td>Catches fallback-rate and abuse surprises</td></tr>
     </table>
     </div>
