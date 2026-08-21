@@ -58,6 +58,10 @@ export function Wallet() {
     wallet
       .open(proof)
       .then((credential) => land(credential, proof))
+      // One message for both refusals. The API separates "wrong" from
+      // "expired" so an operator can tell them apart in a log; the holder's
+      // next step is the same either way, and naming which one it was tells
+      // whoever holds a stale link whether a wallet is there.
       .catch(() => setError("This link is no longer valid. Ask for a new one."));
   }, [link, vcId, land]);
 

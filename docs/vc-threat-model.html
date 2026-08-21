@@ -143,13 +143,13 @@
       </tr>
       <tr>
         <td class="id">T-HR-2</td>
-        <td><b>Unlimited attempts against the wallet doors.</b> The rate limiter returns early for anything outside <code>/v1</code> (<code>app/middleware.py</code> &middot; <code>ApiGuards</code>), and every wallet door is outside it.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>. Not a credential-compromise path &mdash; a link is 192 bits and an assertion is signature-hard &mdash; but an unauthenticated endpoint set with no ceiling is resource exhaustion and an unbounded oracle.</td>
+        <td><b>Unlimited attempts against the wallet doors.</b> They are unauthenticated and public, so there is no API key to count against and nothing making a caller stop.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>. <code>/w/*</code> and <code>/j/credential/*</code> go through the same two gates as the customer API, keyed on the client address instead of an API key and in their own namespace, so neither surface can starve the other (<code>app/middleware.py</code> &middot; <code>ApiGuards</code>). Closing it also fixed a wider hole the same code had: this middleware runs outside the hosting-prefix strip, so it was matching <code>/api/v1/&hellip;</code> against <code>/v1</code> and letting every hosting-routed request through unlimited. Tested by flooding both prefixes, through the rewrite and without it, and asserting a second address still gets in.</td>
       </tr>
       <tr>
         <td class="id">T-HR-3</td>
         <td><b>The emailed link never expires.</b> A link in an old inbox is a permanent bearer credential for that wallet, and an inbox is not a vault.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>. Partly reduced today: the token is stored only as a sha256 so a database copy does not open a wallet (<code>app/vc/wallet.py</code> &middot; <code>issue_link</code>), it rides in the URL path rather than the query so it stays out of referrer headers and access logs, and issuing a new link replaces the old hash so only the newest works.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a>: a link now carries a thirty-day expiry and an expired one is refused with its own code (<code>app/vc/wallet.py</code> &middot; <code>open_with_link</code>) &mdash; after the hash compare, so an expiry cannot be used to confirm a wallet is there. Already true before: the token is stored only as a sha256 so a database copy does not open a wallet (<code>app/vc/wallet.py</code> &middot; <code>issue_link</code>), it rides in the URL path rather than the query so it stays out of referrer headers and access logs, and issuing a new link replaces the old hash so only the newest works. All three are tested, the replacement one newly so.</td>
       </tr>
       <tr>
         <td class="id">T-HR-4</td>
@@ -209,7 +209,7 @@
       <tr>
         <td class="id">T-RV-2</td>
         <td><b>Nobody knows what to do when the list is unreachable.</b> Fail-open accepts revoked credentials during an outage; fail-closed breaks every credential during one. We state neither.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a>. Invisible from inside precisely because our own verify path never fetches the list.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a>, which is a decision rather than a code change: serve from the last good copy for up to twenty-four hours, then refuse with a retryable error rather than a decline. The credentials doc states it, names the exposure that grace buys (a credential revoked at the start of an outage is accepted for up to a day), and says what to do with an applicant mid-flow. Availability of the endpoint is alerted on from outside (<code>infra/terraform/monitoring.tf</code>, <code>status_list_down</code>). Invisible from inside precisely because our own verify path computes the bitstring in-process and never fetches it (<code>app/vc/status.py</code> &middot; <code>revoked_bits</code>), which is also the wording the doc test pins.</td>
       </tr>
       <tr>
         <td class="id">T-RV-3</td>
@@ -320,8 +320,6 @@
     <div class="scroll">
     <table>
       <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
-      <tr><td class="id">P1</td><td>T-HR-2, T-HR-3 &mdash; wallet doors unthrottled, retrieval links never expire</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/190">#190</a></td></tr>
-      <tr><td class="id">P2</td><td>T-RV-2 &mdash; no stated policy for an unreachable status list</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/191">#191</a></td></tr>
       <tr><td class="id">P2</td><td>T-KC-2 &mdash; a key compromise would not be noticed</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a></td></tr>
       <tr><td class="id">P2</td><td>T-FP-1 &mdash; no recorded subject consent for the cross-tenant biometric read</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a></td></tr>
       <tr><td class="id">P3</td><td>T-KC-1 &mdash; credential and report signing keys are the same key</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a></td></tr>

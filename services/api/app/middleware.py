@@ -5,7 +5,21 @@ Rate limiting is two gates: a per-instance token bucket (free, absorbs bursts)
 plus, in the cloud, a shared fixed-window counter in the primary store so
 the documented 10 req/s sustained ceiling holds across all Cloud Run
 instances. The shared gate fails open — a store blip must not take the API
-down with it."""
+down with it.
+
+The holder's wallet doors (G6.6) go through the same two gates, keyed on the
+client address because they carry no API key to key on. They are
+unauthenticated and public, so without a ceiling they are free CPU and an
+oracle nobody is counting (docs/vc-threat-model.html, T-HR-2). The same ceiling
+rather than a tighter one on purpose: a wallet session is three or four
+requests, so the documented allowance is already generous for a holder and
+still leaves room for a carrier NAT with many of them behind it.
+ponytail: one ceiling for both surfaces — split it the day holder traffic
+warrants its own number, rather than guessing one now.
+
+Everything else about the customer API — the body cap, the Idempotency-Key
+replay — stays on /v1, because those are customer-API semantics and a wallet
+body is tiny."""
 
 import hashlib
 import json
@@ -24,6 +38,11 @@ RATE_SUSTAINED = 10.0  # tokens/s
 RATE_BURST = 50.0
 RATE_WINDOW_S = 10  # shared-counter granularity: 100 requests / 10 s
 IDEMPOTENCY_TTL_S = 24 * 3600
+
+# The unauthenticated holder doors (G6.6). `/j/credential` has no trailing
+# slash because the bare path is a route; the rest of `/j` stays out — the
+# capture endpoints are far chattier and are behind a session token.
+HOLDER_PATHS = ("/w", "/j/credential")
 
 # POSTs whose response is never replayed from the store. The replay cache keeps
 # a copy of the response body for a day, and /v1/watchlists/check answers with
@@ -74,20 +93,28 @@ def _take_shared(key: str, local_remaining: int) -> tuple[bool, int, int]:
 
 class ApiGuards(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if not request.url.path.startswith("/v1"):
+        # This middleware sits outside main.py's hosting-prefix strip, so the
+        # path it sees is the one Firebase Hosting forwarded — `/api/v1/…`, not
+        # `/v1/…`. Matching the raw path left every hosting-routed request
+        # unlimited, which through the rewrite is all of them.
+        path = request.url.path
+        if path.startswith("/api/"):
+            path = path[4:]
+        holder = path.startswith(HOLDER_PATHS)
+        if not path.startswith("/v1") and not holder:
             return await call_next(request)
 
-        # Body cap: browser uploads never pass through here (they PUT straight
-        # to GCS), so 1 MB is generous for JSON. The one exception is the
-        # API-only upload routes (G4.1/G4.2), which carry image bytes — the
-        # endpoints cap each side and each frame themselves.
-        limit = 2 * settings().upload_max_bytes if request.url.path.endswith(("/documents", "/liveness")) else BODY_LIMIT
-        length = request.headers.get("content-length")
-        if length and int(length) > limit:
-            return _err(413, "invalid_request", f"Request body exceeds {limit // (1024 * 1024)} MB.")
+        if not holder:
+            # Body cap: browser uploads never pass through here (they PUT
+            # straight to GCS), so 1 MB is generous for JSON. The one exception
+            # is the API-only upload routes (G4.1/G4.2), which carry image
+            # bytes — the endpoints cap each side and each frame themselves.
+            limit = 2 * settings().upload_max_bytes if path.endswith(("/documents", "/liveness")) else BODY_LIMIT
+            length = request.headers.get("content-length")
+            if length and int(length) > limit:
+                return _err(413, "invalid_request", f"Request body exceeds {limit // (1024 * 1024)} MB.")
 
-        auth = request.headers.get("authorization", "")
-        rate_key = auth[7:23] if auth.startswith("Bearer ") else (request.client.host if request.client else "anon")
+        rate_key = _rate_key(request, holder)
         allowed, remaining, reset = _take(rate_key)
         if allowed and not settings().local:
             allowed, remaining, reset = _take_shared(rate_key, remaining)
@@ -96,7 +123,7 @@ class ApiGuards(BaseHTTPMiddleware):
             resp.headers["Retry-After"] = str(reset)
         else:
             idem = request.headers.get("idempotency-key")
-            if idem and request.method == "POST" and request.url.path not in NO_REPLAY:
+            if not holder and idem and request.method == "POST" and path not in NO_REPLAY:
                 resp = await self._idempotent(request, idem, rate_key, call_next)
             else:
                 resp = await call_next(request)
@@ -123,6 +150,27 @@ class ApiGuards(BaseHTTPMiddleware):
                 "body_hash": body_hash, "response": raw.decode(), "status": response.status_code, "at": time.time(),
             })
         return Response(raw, status_code=response.status_code, headers=dict(response.headers), media_type=response.media_type)
+
+
+def _rate_key(request: Request, holder: bool) -> str:
+    """What the ceiling is counted against.
+
+    The customer API keys on the API key prefix — one tenant's flood is their
+    own problem. The holder doors carry no key, so they key on the client
+    address, in their own namespace so a wallet flood cannot eat a customer's
+    budget or the reverse.
+
+    `client_ip` prefers the first X-Forwarded-For hop, which is spoofable — an
+    attacker can spread themselves across addresses. That ceiling is inherent
+    to limiting an unauthenticated public door and is why this is the cheap
+    gate rather than the defence; nothing here is ever *exempted* on it.
+    """
+    from app.risk import client_ip
+
+    if holder:
+        return "w:" + (client_ip(request) or "anon")
+    auth = request.headers.get("authorization", "")
+    return auth[7:23] if auth.startswith("Bearer ") else (request.client.host if request.client else "anon")
 
 
 def _hashable(body: bytes, content_type: str) -> bytes:

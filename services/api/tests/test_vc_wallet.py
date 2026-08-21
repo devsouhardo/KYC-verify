@@ -264,6 +264,56 @@ def test_the_link_opens_the_wallet_and_is_stored_hashed(key):
     assert raw not in held and len(held) == 64
 
 
+def test_a_link_expires(key):
+    """T-HR-3. A link in an old inbox was a permanent bearer credential for
+    that wallet, and an inbox is not a vault."""
+    import time
+
+    token = _approved(key, "wallet-link-expiry", email="holder@example.com")
+    issued = client.post("/j/credential/link", json={"token": token}).json()
+    raw = issued["url"].split("/w/")[1].split("?")[0]
+    vc_id = issued["url"].split("vc=")[1]
+    assert client.post("/w/open", json={"vc_id": vc_id, "link": raw}).status_code == 200
+
+    record = store().get("credentials", vc_id)
+    assert record["holder"]["link_expires_at"] > time.time()
+    record["holder"]["link_expires_at"] = time.time() - 1
+    store().put("credentials", vc_id, record)
+
+    r = client.post("/w/open", json={"vc_id": vc_id, "link": raw})
+    assert r.status_code == 401
+    assert r.json()["error"]["code"] == "link_expired"
+    assert "new one" in r.json()["error"]["message"]
+
+
+def test_a_wrong_token_never_says_expired(key):
+    """Answering "expired" to a token that was never issued would confirm a
+    wallet is there, which the generic refusal exists to withhold."""
+    import time
+
+    token = _approved(key, "wallet-link-oracle", email="holder@example.com")
+    issued = client.post("/j/credential/link", json={"token": token}).json()
+    vc_id = issued["url"].split("vc=")[1]
+    record = store().get("credentials", vc_id)
+    record["holder"]["link_expires_at"] = time.time() - 1
+    store().put("credentials", vc_id, record)
+
+    r = client.post("/w/open", json={"vc_id": vc_id, "link": "wl_wrong"})
+    assert r.json()["error"]["code"] == "link_invalid"
+
+
+def test_issuing_a_second_link_retires_the_first(key):
+    """Pinned because it is what keeps the expiry a ceiling on one link rather
+    than on a growing set of them."""
+    token = _approved(key, "wallet-link-replace", email="holder@example.com")
+    first = client.post("/j/credential/link", json={"token": token}).json()["url"]
+    second = client.post("/j/credential/link", json={"token": token}).json()["url"]
+    vc_id = first.split("vc=")[1]
+
+    assert client.post("/w/open", json={"vc_id": vc_id, "link": first.split("/w/")[1].split("?")[0]}).status_code == 401
+    assert client.post("/w/open", json={"vc_id": vc_id, "link": second.split("/w/")[1].split("?")[0]}).status_code == 200
+
+
 # ---- what a holder can do with it ----
 
 def _ask(key: str) -> str:

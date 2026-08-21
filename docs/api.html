@@ -313,6 +313,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
     <pre><code>$ curl -s https://verify.example.com/api/v1/credentials/status/0
 eyJhbGciOiJFZERTQSIsImtpZCI6&hellip;   # a compact JWS, typ statuslist+jwt</code></pre>
     <p class="sub">Cached for five minutes, which is also the window in which a fresh revocation reaches a verifier still holding an old copy.</p>
+    <p class="sub">When a fetch fails, keep verifying against your last good copy for up to twenty-four hours, then stop treating it as an answer and refuse with a retryable error rather than a decline. The reasoning, and what to do with an applicant mid-flow, is in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>.</p>
   </section>
 
   <section>
