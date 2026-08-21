@@ -1,0 +1,19 @@
+{
+  "id": "passport",
+  "name": "Passport (MRZ bio-data page)",
+  "country": "generic",
+  "class": "passport",
+  "sides": ["front"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": ["required"]},
+    {"name": "nationality", "type": "string", "validators": []}
+  ],
+  "mrz_format": "td3",
+  "extraction_hints": {
+    "markers": ["passport", "<<"],
+    "mrz_side": "front"
+  }
+}
