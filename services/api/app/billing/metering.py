@@ -7,6 +7,10 @@ fast passes are separate metrics because they are separate prices — a fast pas
 is a credential presentation and a face match, not a document pipeline, and
 billing them at one rate would charge for work nobody did.
 
+Two prices only works because the counters behind them are **disjoint**: a
+session bumps `sessions_created` or `fast_pass_sessions`, never both
+(`routers/v1.py`, #215). Every line here bills exactly once.
+
 **What is sent is the month-to-date total, with `action=set`**, not the day's
 delta. That makes a re-run — the same numbers, set again — arrive at the same
 answer, so the job has no memory to keep in step and no window it can miss.

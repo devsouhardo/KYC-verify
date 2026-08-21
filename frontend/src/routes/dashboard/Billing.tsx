@@ -6,10 +6,11 @@ import { Bento, Cell, SegmentBar, SkeletonTiles, type Segment } from "../../comp
 import { api, isApiError, type PlanSettings } from "../../lib/api";
 import s from "./Billing.module.css";
 
-/** The counters that cost money, in the order they are explained. `sessions_created`
-    is every verification; `fast_pass_sessions` is the subset that came in on a
-    credential and bills on its own rate (G7.2), so it is listed beside rather
-    than inside the total. */
+/** The counters that cost money, in the order they are explained. A session bumps
+    `sessions_created` or `fast_pass_sessions` and never both (#215), so the two are
+    disjoint: a fast pass is listed beside verifications rather than inside them
+    because it bills on its own rate (G7.2), and adding them is the month's real
+    total — the same sum the server caps on. */
 const METERED: { key: string; label: string }[] = [
   { key: "sessions_created", label: "Verifications" },
   { key: "fast_pass_sessions", label: "Fast passes" },

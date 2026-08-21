@@ -370,11 +370,15 @@ def test_the_withheld_claims_are_on_the_audit_trail(keys, credential):
 # ---- metering and webhooks ----
 
 def test_a_fast_pass_is_metered_apart_and_only_when_live(keys, credential):
-    """Its own counter, its own price — on live traffic only.
+    """Its own counter, its own price — on live traffic only, and only once.
 
     The sandbox half is the point of the second assertion: those two counters
     are exactly what the nightly job reports to Stripe, so a test-key fast pass
     moving them is an invoice line for work nobody did.
+
+    `sessions_created` staying still is #215: each counter carries its own
+    Stripe price, so a fast pass that moved both would be billed as a fast pass
+    *and* as the full verification it exists to be cheaper than.
 
     A live credential cannot be earned here (a live journey needs the real face
     service), so the registry row is flipped for the live half and put back:
@@ -398,7 +402,7 @@ def test_a_fast_pass_is_metered_apart_and_only_when_live(keys, credential):
         store().put("credentials", credential["vc_id"], record)
     after = store().get("usage", f"{PRESENTER}_{month}")
     assert after["fast_pass_sessions"] == before.get("fast_pass_sessions", 0) + 1
-    assert after["sessions_created"] == before.get("sessions_created", 0) + 1
+    assert after.get("sessions_created", 0) == before.get("sessions_created", 0)
 
 
 def test_the_webhook_payload_marks_the_mode(keys, credential):

@@ -60,3 +60,16 @@ their test traffic reached the invoice. Fixed live-only; a fast pass counted twi
 guessed at.
 Refs: PR #216; issue #149 closed, #215 filed; .claude/docs/dev-to-main-manual-gates.md (updated,
 gates 1 and 4).
+
+## 2026-08-21 · A fast pass bills once · #ops #revenue
+What: The two metered session counters were overlapping — every fast pass bumped
+`sessions_created` *and* `fast_pass_sessions`, while the nightly job maps each to its own Stripe
+price, so a fast pass would have invoiced as a full verification plus a fast pass. Made them
+disjoint at the single place they are written: a session bumps one or the other. The cap now reads
+their sum, which is what the dashboard's usage bar already showed, so the "left" figure and the
+number that actually 429s finally agree. Nothing was billed — `stripe_api_key` is unset everywhere
+— so this lands before the first live subscription rather than after a wrong invoice. The spec had
+it right all along (`docs/credentials.html`: metered "rather than folded into the general count");
+the code had drifted from it.
+Refs: issue #215; stacked on PR #216; .claude/docs/dev-to-main-manual-gates.md (gate 4 query now
+sums both counters).

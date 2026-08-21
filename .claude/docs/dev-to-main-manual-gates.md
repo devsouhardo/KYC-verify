@@ -82,13 +82,21 @@ what a tenant actually sells and the e2e gate's own sandbox journeys no longer e
 allowance. On a store that predates #216 the numbers still include historical sandbox runs;
 treat a tenant just over the line as worth checking rather than as certain to break.
 
+It sums **both** session counters, because #215 made them disjoint — a fast pass bumps
+`fast_pass_sessions` instead of `sessions_created`, not as well as — and the cap the API
+enforces is against the sum. Reading one metric would miss a fast-pass-heavy tenant
+entirely. Rows written before #215 double-count their fast passes, which errs high: a
+tenant this query flags is worth checking either way.
+
 ```sql
 -- what would break, at current volumes
-SELECT t.id, t.name, t.plan, t.monthly_cap, u.n AS sessions_this_month
+SELECT t.id, t.name, t.plan, t.monthly_cap, coalesce(sum(u.n), 0) AS sessions_this_month
 FROM tenants t
 LEFT JOIN usage u ON u.customer_id = t.id AND u.month = to_char(now(), 'YYYYMM')
-                 AND u.metric = 'sessions_created'
-WHERE t.monthly_cap IS NULL AND coalesce(u.n, 0) > 400;
+                 AND u.metric IN ('sessions_created', 'fast_pass_sessions')
+WHERE t.monthly_cap IS NULL
+GROUP BY t.id, t.name, t.plan, t.monthly_cap
+HAVING coalesce(sum(u.n), 0) > 400;
 
 UPDATE tenants SET plan = 'growth' WHERE id = '...';
 ```
