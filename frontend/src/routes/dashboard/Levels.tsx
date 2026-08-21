@@ -37,6 +37,7 @@ const THRESHOLD_SLIDERS: [key: string, label: string, fallback: number][] = [
   ["tamper_max", "Tamper score — decline at or above", 0.8],
   ["risk_review", "Risk score — send to review at or above", 0.5],
   ["risk_decline", "Risk score — decline at or above", 1],
+  ["fast_pass_challenge_risk", "Fast pass — add a turn prompt at or above", 0.3],
 ];
 
 interface Draft {

@@ -96,8 +96,15 @@ export type ExtractResult =
 
 export type ChallengePrompt = "turn_left" | "turn_right";
 
-/** Why the previous challenge burst didn't pass (drives on-screen guidance). */
-export type ChallengeIssue = "wrong_direction" | "no_turn" | "no_face" | "multiple_faces";
+/** Why the previous challenge burst didn't pass (drives on-screen guidance),
+    or "fast_pass_risk" when there was no previous burst at all and the prompt
+    was issued because the risk aggregator flagged the attempt (G6.T7). */
+export type ChallengeIssue =
+  | "wrong_direction"
+  | "no_turn"
+  | "no_face"
+  | "multiple_faces"
+  | "fast_pass_risk";
 
 /** POST /j/face — a randomized active-liveness challenge (with guidance when a
     previous attempt failed), or the verdict. */

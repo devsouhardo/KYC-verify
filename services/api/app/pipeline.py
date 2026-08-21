@@ -15,11 +15,11 @@ from fastapi import HTTPException
 from app import state
 from app.config import settings
 from app.db import store
-from app.decisions import decide
+from app.decisions import DEFAULT_THRESHOLDS, decide
 from app.extraction import ExtractionFailed, WrongDocument, extractor, gate
 from app.face import face_client
 from app.ids import new_id
-from app.risk.aggregate import aggregate, vector as risk_vector
+from app.risk.aggregate import FACE_EVIDENCE_FLAGS, aggregate, score_excluding, vector as risk_vector
 from app.risk.velocity import features as risk_features
 from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
 from app.webhooks import emit
@@ -342,6 +342,40 @@ def _issue_challenge(doc: dict, previous: str | None = None, issue: str | None =
     return out
 
 
+def _score_under_prompt(doc: dict, frame_count: int, prompt: str) -> dict:
+    """Score a guided burst against the prompt it was captured under, with the
+    turn verdict already folded into `liveness`.
+
+    Shared by the full journey and an escalated fast pass. One copy on purpose:
+    the retry cap, the decline floor when the attempts run out, and the floor a
+    verified turn earns are the same rules through either door, and the
+    runtime-pipeline doc describes one ladder, not two.
+    """
+    try:
+        scores = face_client().liveness_match(doc["id"], frame_count, challenge=prompt)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 422:
+            raise
+        # No usable frames (no face at all): same retry path as a bad turn.
+        scores = {"liveness": 0.0, "match": 0.0, "liveness_mode": "active",
+                  "challenge": {"ok": False, "observed": "none", "issue": "no_face"}}
+    verdict = scores.get("challenge") or {}
+    if not verdict.get("ok"):
+        if attempt(doc, "face_challenge") < settings().max_attempts_per_stage:
+            return _issue_challenge(doc, previous=prompt, issue=verdict.get("issue") or "no_turn", observed=verdict.get("observed"))
+        # Out of attempts: cap liveness at the decline floor so decide()
+        # routes to human review (or decline on a clear mismatch) — a
+        # failed active check must never silently approve.
+        from app.decisions import LIVENESS_DECLINE_FLOOR as _floor
+
+        scores["liveness"] = min(scores["liveness"], _floor)
+    else:
+        # A verified head turn is stronger anti-spoof evidence than a
+        # passive score over moving frames; floor it above liveness_min.
+        scores["liveness"] = max(scores["liveness"], 0.95)
+    return scores
+
+
 def _bucket(v: float) -> int:
     return min(9, max(0, int(v * 10)))
 
@@ -421,7 +455,12 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
 
         ref = doc.get("reference", "")
         embed = SANDBOX_OTHER_EMBED if "decline" in ref else SANDBOX_EMBED
-        scores = {"liveness": 0.95 if "decline" in ref else 0.97, "liveness_mode": "passive", "embed": embed}
+        liveness = 0.95 if "decline" in ref else 0.97
+        # Same fixture vocabulary the full journey uses, so an escalated fast
+        # pass is rehearsable without a face service (G6.T7).
+        if "challenge" in ref and not doc.get("face_challenge"):
+            liveness = 0.65
+        scores = {"liveness": liveness, "liveness_mode": "passive", "embed": embed}
         sim = _cosine(embed, anchor_embedding(doc))
         scores["match"] = round(sim, 4) if sim is not None else 0.0
         scores["fast_pass_match"] = scores["match"]
@@ -433,12 +472,26 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
         # has no document portrait for the face service to score against, so
         # the passive path would otherwise match a selfie against nothing.
         #
-        # No turn challenge either: the anchor is a stronger claim than a
-        # prompt, and a second hurdle on a flow whose whole point is being
-        # short buys nothing.
+        # Normally one passive pass and no prompt: the anchor is a stronger
+        # claim than a prompt, and a second hurdle on a flow whose whole point
+        # is being short buys nothing. The exception is an escalation — the
+        # gate below issues a prompt when the passive score is borderline or
+        # the risk aggregator says something is off, and a burst captured
+        # under one has to be scored against it or the prompt was theatre
+        # (G6.T7).
         from app.vc.fastpass import anchor_embedding
 
-        scores = face_client().liveness_match(doc["id"], frame_count)
+        challenge = doc.get("face_challenge")
+        # A prompt is only scoreable within its TTL: stale ones re-mint so a
+        # leaked prompt can't be answered with prepared footage at leisure.
+        if challenge and time.time() - challenge.get("issued_at", 0) > CHALLENGE_TTL_S:
+            return _issue_challenge(doc, previous=challenge["prompt"], issue="expired")
+        if challenge:
+            scores = _score_under_prompt(doc, frame_count, challenge["prompt"])
+            if "status" in scores:
+                return scores  # a re-issued prompt, not a score
+        else:
+            scores = face_client().liveness_match(doc["id"], frame_count)
         sim = _cosine(scores.get("embed"), anchor_embedding(doc))
         # No usable similarity is a failed match, never a pass: absence of
         # evidence cannot be evidence here, because this match is the only
@@ -480,28 +533,9 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
                 # only mints the turn prompt; scoring happens on the guided burst.
                 return _issue_challenge(doc)
         else:
-            try:
-                scores = face_client().liveness_match(doc["id"], frame_count, challenge=challenge["prompt"])
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code != 422:
-                    raise
-                # No usable frames (no face at all): same retry path as a bad turn.
-                scores = {"liveness": 0.0, "match": 0.0, "liveness_mode": "active",
-                          "challenge": {"ok": False, "observed": "none", "issue": "no_face"}}
-            verdict = scores.get("challenge") or {}
-            if not verdict.get("ok"):
-                if attempt(doc, "face_challenge") < settings().max_attempts_per_stage:
-                    return _issue_challenge(doc, previous=challenge["prompt"], issue=verdict.get("issue") or "no_turn", observed=verdict.get("observed"))
-                # Out of attempts: cap liveness at the decline floor so decide()
-                # routes to human review (or decline on a clear mismatch) — a
-                # failed active check must never silently approve.
-                from app.decisions import LIVENESS_DECLINE_FLOOR as _floor
-
-                scores["liveness"] = min(scores["liveness"], _floor)
-            else:
-                # A verified head turn is stronger anti-spoof evidence than a
-                # passive score over moving frames; floor it above liveness_min.
-                scores["liveness"] = max(scores["liveness"], 0.95)
+            scores = _score_under_prompt(doc, frame_count, challenge["prompt"])
+            if "status" in scores:
+                return scores  # a re-issued prompt, not a score
     else:
         # Sandbox: canned scores, no face-service call (API doc: fixtures).
         scores = {"liveness": 0.97, "match": 0.90, "liveness_mode": "passive", "embed": SANDBOX_EMBED}
@@ -517,34 +551,21 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
         if "slow" in ref:
             time.sleep(min(30, 5))  # ponytail: 5 s locally; enough to exercise pending UI
 
-    # Borderline passive liveness -> one randomized active challenge (UX flow
-    # S7): a fresh burst under an unpredictable prompt, then decide regardless.
-    # Not available server-to-server: there the same score goes to the table,
-    # which routes it to a human rather than silently approving.
-    level_t = session_level(doc).get("thresholds", {})
-    liveness_min = level_t.get("liveness_min", 0.90)
-    from app.decisions import LIVENESS_DECLINE_FLOOR
-
-    if (
-        active
-        and LIVENESS_DECLINE_FLOOR <= scores["liveness"] < liveness_min
-        and not doc.get("face_challenge")
-    ):
-        import secrets as _secrets
-
-        prompt = _secrets.choice(CHALLENGE_PROMPTS)
-        store().update_session(doc["id"], lambda d: {**d, "face_challenge": {"prompt": prompt, "issued_at": time.time()}})
-        store().append_event(doc["id"], {"type": "liveness_challenge", "prompt": prompt})
-        doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.DECIDING)
-        return {"status": "challenge", "prompt": prompt}
     embed = scores.pop("embed", None)
     level = session_level(doc)
+    level_t = level.get("thresholds", {})
     edited = sum(1 for f in doc["extraction"]["fields"].values() if f.get("edited"))
 
     # Risk is scored BEFORE the decision, because the decision table reads it
     # (G3.5). Frozen here rather than recomputed on read: the velocity counts
     # keep moving, and the decision has to stay auditable against the numbers
     # it was actually made on (G3.3).
+    #
+    # Ahead of the challenge gate below, because a fast pass escalates on this
+    # score. ponytail: that means the reuse scan and the velocity query also
+    # run on the session that then gets a prompt instead of a decision — once,
+    # on a rare path, which is cheaper than a second partial risk path to keep
+    # in step with this one.
     reused = doc.get("live", True) and bool(embed) and _face_reuse(doc, embed)
     fresh = store().get("sessions", doc["id"]) or doc
     velocity = risk_features(fresh, face_reuse=reused, returning="returning_match" in scores)
@@ -555,12 +576,39 @@ def _face_run(doc: dict, frame_count: int, active: bool) -> dict:
                 extraction=doc["extraction"], face=scores, tamper=doc.get("tamper", {}),
                 signals=fresh.get("signals", {}), velocity=velocity,
             ),
-            level.get("thresholds", {}),
+            level_t,
             level.get("risk_weights", {}),
         ),
     }
 
-    outcome, reasons = decide(doc["extraction"], scores, level.get("thresholds", {}), edited, doc.get("tamper", {}), risk)
+    # One randomized active challenge, then decide regardless (UX flow S7).
+    # Two ways in. A borderline passive liveness score, on any journey; and,
+    # for a fast pass only, a risk score the aggregator put above the level's
+    # threshold — a new device, an odd network, anything it weighs (G6.T7).
+    #
+    # The risk arm is fast-pass only because a first-time face on a full
+    # journey is challenged unconditionally already, and widening it would put
+    # a second prompt on the returning-applicant path, which is a different
+    # mechanism and a different question.
+    #
+    # Not available server-to-server: there the same score goes to the table,
+    # which routes it to a human rather than silently approving.
+    from app.decisions import LIVENESS_DECLINE_FLOOR
+
+    borderline = LIVENESS_DECLINE_FLOOR <= scores["liveness"] < level_t.get("liveness_min", 0.90)
+    # Risk about the circumstances rather than about the face: the device, the
+    # network, the velocity. The face-derived flags are excluded because a
+    # prompt gathers that same evidence again, so escalating on them would be
+    # circular — a mismatched selfie has to decline, not earn a retry.
+    circumstantial = score_excluding(risk["risk_flags"], FACE_EVIDENCE_FLAGS, level.get("risk_weights"))
+    risky_pass = bool(doc.get("fast_pass")) and circumstantial >= level_t.get(
+        "fast_pass_challenge_risk", DEFAULT_THRESHOLDS["fast_pass_challenge_risk"]
+    )
+    if active and not doc.get("face_challenge") and (borderline or risky_pass):
+        scores["embed"] = embed  # put it back; this burst is not the one we score
+        return _issue_challenge(doc, issue="fast_pass_risk" if risky_pass and not borderline else None)
+
+    outcome, reasons = decide(doc["extraction"], scores, level_t, edited, doc.get("tamper", {}), risk)
     if not level.get("auto_approve", True) and outcome == "approved":
         outcome, reasons = "review", ["auto_approve_disabled"]
     # Gates outside the decision table because they can only ever demote.
