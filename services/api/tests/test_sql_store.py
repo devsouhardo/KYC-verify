@@ -33,7 +33,7 @@ def sql_store():
         conn.execute(sa.text(
             "TRUNCATE tenants, api_keys, levels, sessions, extracted_fields, session_events, "
             "tokens, webhook_configs, events, files, usage, idempotency, rate_windows, audit, outbox, "
-            "risk_labels, watchlist_entries, jurisdiction_rules, verifiable_credentials, subjects CASCADE"
+            "risk_labels, watchlist_entries, jurisdiction_rules, verifiable_credentials CASCADE"
         ))
     store.put("customers", "cus_t", {"name": "T", "retentionDays": 90})
     store.put("levels", "lv_t", {"id": "lv_t", "customer_id": "cus_t", "name": "default",
@@ -509,7 +509,6 @@ def test_credential_registry_round_trips(sql_store):
     store accepts anything; JSONB claims, a SMALLINT trust level and the unique
     status-list index are only enforced here."""
     s = sql_store
-    s.put("subjects", "sub_1", {"id": "sub_1", "created_at": _iso(datetime.now(timezone.utc))})
     doc = {
         "vc_id": "vc_1", "subject_id": "sub_1", "customer_id": "cus_t", "session_id": "vs_1",
         "live": False, "issuer_did": "did:web:example.com", "payload_jwt": "ey.ey.sig",

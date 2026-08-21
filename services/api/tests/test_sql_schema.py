@@ -30,7 +30,6 @@ COLLECTION_TABLES = {
     "watchlistEntries": "watchlist_entries",
     "jurisdictionRules": "jurisdiction_rules",
     "levelRevisions": "level_revisions",
-    "subjects": "subjects",
     "credentials": "verifiable_credentials",
 }
 

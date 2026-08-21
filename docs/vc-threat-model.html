@@ -309,7 +309,7 @@
       <tr>
         <td class="id">T-SL-1</td>
         <td><b>Nothing links a person&rsquo;s credentials,</b> so there is no per-person revocation and no lifecycle view.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a>. A product decision left open on purpose: linkage decides whether two tenants can tell they verified the same person, which is not something to inherit from an issuance hook.</td>
+        <td><span class="sev acc">accepted</span> Decided by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a> and written up in the credentials doc. Linkage would have to stay invisible to the tenants using it &mdash; a customer must never be able to observe that two of their own applicants are one person &mdash; and a single stable subject id in the token&rsquo;s <code>sub</code> is exactly what makes that observable. Real linkage therefore needs pairwise identifiers derived from a person id matched on something, and there is nothing on a session we would be willing to key a person on. So the id stays per credential and the <code>subjects</code> table, which held one row per credential and was read by nothing, is gone. The two costs are accepted on the record: no per-person revocation, no lifecycle view. Reopened by a holder-side wallet needing to enumerate what someone holds, or a contractual "revoke everything for this person".</td>
       </tr>
     </table>
     </div>
@@ -317,18 +317,19 @@
 
   <section>
     <h2>Summary</h2>
+    <p class="sub"><b>Nothing on this page is open.</b> The eight findings this model filed &mdash; <a href="https://github.com/ledgercross-team/veritas-serverless/issues/189">#189</a> to <a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a> &mdash; are all resolved: six held by code, one decided and accepted on the record (T-SL-1), one answered by a published policy (T-RV-2). When a finding is opened again, it is listed here by issue number and the build enforces that.</p>
     <div class="scroll">
     <table>
       <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
-      <tr><td class="id">P3</td><td>T-SL-1 &mdash; subject linkage across credentials undecided</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a></td></tr>
+      <tr><td class="id">&mdash;</td><td>No open findings.</td><td>&mdash;</td></tr>
     </table>
     </div>
-    <p class="sub">Nothing here blocks G6 shipping to sandbox. <b>T-PR-1, the one finding that had to close before a customer relied on presentations in production, is closed</b> &mdash; a replayable presentation is a credential that authenticates the wrong person, and that is the failure this whole layer exists to prevent.</p>
+    <p class="sub">T-PR-1 was the one that had to close before a customer relied on presentations in production, and it is closed: a replayable presentation is a credential that authenticates the wrong person, which is the failure this whole layer exists to prevent.</p>
     <div class="callout">
       <b>Three of the entries above were found by review, not by writing this page.</b> T-HR-6, T-HR-7 and T-HR-8 were live holes in the wallet&rsquo;s passkey ceremony when G6.6 was first pushed, and are recorded as threats that were open rather than quietly absorbed into the code. Two of them &mdash; the counterless authenticator and the client-supplied user-verification hint &mdash; had passing tests over them, which is the useful lesson: a test written by the same person who wrote the assumption tests the assumption.
     </div>
     <div class="callout">
-      <b>Review.</b> This model was written against the code as merged in G6.1 to G6.6 and is reviewed by Siam on the PR that adds it. It is revisited when G12.4 does the platform-wide pass, and whenever any of the eight issues above closes.
+      <b>Review.</b> This model was written against the code as merged in G6.1 to G6.6 and is reviewed by Siam on the PR that adds it. It is revisited when G12.4 does the platform-wide pass, and it was revisited as each of the eight issues it filed closed &mdash; the code pointers on this page are checked by a test on every build, so a claim here that stops being true fails the build rather than aging quietly.
     </div>
   </section>
 </main>

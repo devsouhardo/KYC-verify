@@ -12,6 +12,12 @@ retroactively mint credentials for verifications already in flight.
 that is what a holder can later disclose selectively. A nested blob discloses
 all or nothing.
 
+**A subject is per credential.** Two credentials for the same person share no
+identifier, so nothing links them — which is the privacy-positive choice and
+also the only one compatible with the rule that a tenant must never be able to
+tell two of their applicants are one person. It costs per-person revocation and
+a lifecycle view; both are written down as accepted in docs/credentials.html.
+
 **Only what the level configured.** The claim subset comes from
 `credential_claims`; a field the level did not ask for never reaches the token,
 even though the session holds it. The token travels, so what is in it is the
@@ -80,10 +86,16 @@ def issue_for_session(session: dict, level: dict) -> dict | None:
     if not claims:
         return None
 
+    # A fresh subject per credential, decided rather than inherited (G6.T8):
+    # two credentials for the same person share nothing, so nothing in the
+    # registry links them and no tenant can observe that two of their
+    # applicants are one. It is an identifier, not a row — there is no subject
+    # record, because there is nothing true about a subject that the credential
+    # does not already hold. The reasoning and what it costs are in
+    # docs/credentials.html.
     subject_id = new_id("sub")
     now = datetime.now(timezone.utc)
     expires = now + timedelta(days=DEFAULT_LIFETIME_DAYS)
-    store().put("subjects", subject_id, {"id": subject_id, "created_at": _iso(now)})
 
     vc_id = new_id("vc")
     record = {

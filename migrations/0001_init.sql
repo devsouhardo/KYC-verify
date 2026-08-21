@@ -310,14 +310,6 @@ CREATE TABLE level_revisions (
 );
 CREATE INDEX level_revisions_by_level ON level_revisions (level_id, created_at DESC);
 
--- subjects/{id} — the person a credential is about (G6.1), stable across the
--- sessions and tenants that verify them. Deliberately empty of personal data:
--- it is an identity to hang credentials off, not a profile.
-CREATE TABLE subjects (
-  id         TEXT PRIMARY KEY,                    -- 'sub_…'
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
 -- credentials/{vc_id} — the issuer's own copy of every W3C VC we sign (G6.1).
 -- trust_level: 1 doc-only, 2 doc+liveness, 3 doc+liveness+biometric binding —
 -- a ladder, not a score (services/api/app/vc/__init__.py, docs/credentials.html).
@@ -325,7 +317,13 @@ CREATE TABLE subjects (
 -- earned it, exactly like risk_labels.
 CREATE TABLE verifiable_credentials (
   vc_id             TEXT PRIMARY KEY,             -- 'vc_…'
-  subject_id        TEXT NOT NULL REFERENCES subjects(id),
+  -- Who the credential is about, minted fresh per credential and linking to
+  -- nothing (G6.T8) — which is why there is no subjects table for it to
+  -- reference. Two credentials for the same person share no identifier, so
+  -- the registry can say a credential is revoked without ever being able to
+  -- say two of them are one person. docs/credentials.html has the reasoning
+  -- and what it costs.
+  subject_id        TEXT NOT NULL,                -- 'sub_…
   customer_id       TEXT NOT NULL REFERENCES tenants(id),
   session_id        TEXT,                         -- the verification it attests, when there was one
   live              BOOLEAN NOT NULL DEFAULT TRUE,
@@ -348,7 +346,6 @@ CREATE TABLE verifiable_credentials (
   holder            JSONB NOT NULL DEFAULT '{}'
 );
 CREATE INDEX credentials_by_customer ON verifiable_credentials (customer_id, live, issued_at DESC);
-CREATE INDEX credentials_by_subject ON verifiable_credentials (subject_id, issued_at DESC);
 CREATE INDEX credentials_by_session ON verifiable_credentials (session_id) WHERE session_id IS NOT NULL;
 
 -- The bit each credential owns in the published Bitstring Status List (G6.3).

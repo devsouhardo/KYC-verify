@@ -520,14 +520,6 @@ def _level_revision_doc(r: dict) -> dict:
     }
 
 
-def _subject_row(doc_id: str, doc: dict) -> dict:
-    return {"id": doc_id, "created_at": _ts(doc["created_at"])}
-
-
-def _subject_doc(r: dict) -> dict:
-    return {"id": r["id"], "created_at": _iso(r["created_at"])}
-
-
 def _credential_row(doc_id: str, doc: dict) -> dict:
     return {
         "vc_id": doc_id, "subject_id": doc["subject_id"], "customer_id": doc["customer_id"],
@@ -596,7 +588,10 @@ _SIMPLE = {
     # The credential registry (G6.1). Updated in place, unlike the append-only
     # pair above: revoking sets a flag on the row a verifier already holds the
     # id of, so a revocation has to land on that row and not beside it.
-    "subjects": ("subjects", _subject_row, _subject_doc),
+    #
+    # One table, not two. `subject_id` is minted per credential and links to
+    # nothing (G6.T8), so a subjects table would hold one row per credential
+    # carrying an id the credential already has.
     "credentials": ("verifiable_credentials", _credential_row, _credential_doc),
 }
 

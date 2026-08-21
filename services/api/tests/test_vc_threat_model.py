@@ -64,11 +64,15 @@ def test_every_held_risk_points_at_code_or_a_test():
 
 def test_the_summary_lists_every_open_finding():
     """The summary is what gets read. A finding that is open in the body and
-    absent from the summary is one nobody prioritises."""
-    body, _, summary = DOC.partition("<h2>Summary</h2>")
+    absent from the summary is one nobody prioritises.
+
+    Nothing is open today, which is the one state this check cannot confirm by
+    finding something — so it confirms the split still works instead. Asserting
+    an open finding exists would make closing the last one fail the build."""
+    body, marker, summary = DOC.partition("<h2>Summary</h2>")
+    assert marker and summary.strip(), "the Summary section is gone — did the markup change?"
     open_issues = {n for rid, row in ROW.findall(body) if 'class="sev open"' in row
                    for n in re.findall(r"/issues/(\d+)", row)}
-    assert open_issues, "no open findings parsed — did the markup change?"
     listed = set(re.findall(r"/issues/(\d+)", summary))
     assert open_issues <= listed, f"open but missing from the summary: {sorted(open_issues - listed)}"
 

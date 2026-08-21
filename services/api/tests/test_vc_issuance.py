@@ -60,7 +60,19 @@ def test_an_approved_session_on_an_issuing_level_gets_a_credential(issuing_level
     # match: trust level 3, not 2.
     assert stored["trust_level"] == 3
     assert store().get("sessions", "vs_issue_1")["credential_issued"] == record["vc_id"]
-    assert store().get("subjects", record["subject_id"]) is not None
+    assert record["subject_id"].startswith("sub_")
+
+
+def test_two_credentials_for_the_same_person_share_no_subject(issuing_level):
+    """G6.T8, the decision made concrete. Linking a returning applicant to an
+    earlier subject would let a tenant observe that two of their applicants are
+    one person, which they must never be able to do — so the id is fresh every
+    time and links to nothing."""
+    first = issue.on_approved(_session("vs_subject_1", issuing_level))
+    second = issue.on_approved(_session("vs_subject_2", issuing_level))
+    assert first["subject_id"] != second["subject_id"]
+    # Same person, same name and date of birth, in both credentials.
+    assert first["claims"] == second["claims"]
 
 
 def test_a_level_that_does_not_issue_produces_nothing():
