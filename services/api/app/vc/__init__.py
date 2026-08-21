@@ -44,3 +44,26 @@ def trust_level(session: dict) -> int:
     if not face.get("liveness"):
         return DOC_ONLY
     return BIOMETRIC_BOUND if session.get("face_embed") else DOC_LIVENESS
+
+
+def volume(event: str, *, live: bool) -> None:
+    """One structured line per credential-lifecycle event (G6.T4).
+
+    A stolen issuer key mints credentials indistinguishable from ours, so
+    nothing about a single credential gives a compromise away. Volume does:
+    every credential comes from an approval, so issuance should track approvals
+    almost exactly, and a divergence means either a bug or a key being used
+    somewhere we are not. Mass revocation is the other shape a compromise takes.
+
+    Written to stdout as JSON because Cloud Run turns that into `jsonPayload`,
+    which is what a log-based metric can extract — the same route the watchlist
+    freshness gauge takes (app/routers/internal.py). The monthly `usage`
+    counters cannot serve an hourly alert and Cloud Monitoring cannot read them.
+
+    Carries no id, no tenant and no claim. The alert is a platform-level "is
+    the key being used" signal, and a per-tenant label would buy cardinality
+    rather than information.
+    """
+    import json
+
+    print(json.dumps({"event": "vc_volume", "vc_event": event, "live": live}), flush=True)

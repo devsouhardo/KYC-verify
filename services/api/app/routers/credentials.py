@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from app import state
 from app.auth import scoped
 from app.db import store
-from app.vc import status, wallet
+from app.vc import status, volume, wallet
 from app.vc.issue import TYP, issue_for_session
 from app.vc.keys import verify as verify_token
 
@@ -86,6 +86,7 @@ def issue(body: IssueBody, key=Depends(scoped(SCOPE))):
     store().update_session(session["id"], lambda d: {**d, "credential_issued": record["vc_id"]})
     store().append_event(session["id"], {"type": "credential_issued", "vc_id": record["vc_id"], "via": "api"})
     store().bump_usage(key["customer_id"], "credentials_issued")
+    volume("issued", live=key["live"])
     return _public(record)
 
 
@@ -242,6 +243,9 @@ def revoke(vc_id: str, key=Depends(scoped(SCOPE))):
     if not record["revoked"]:
         record = {**record, "revoked": True, "revoked_at": _now()}
         store().put("credentials", vc_id, record)
+        # Inside the guard: this endpoint is idempotent, and counting a retry
+        # would let an honest client fake the mass-revocation alert.
+        volume("revoked", live=key["live"])
         if record["session_id"]:
             store().append_event(record["session_id"], {"type": "credential_revoked", "vc_id": vc_id})
     return {"vc_id": vc_id, "revoked": True, "revoked_at": record["revoked_at"]}

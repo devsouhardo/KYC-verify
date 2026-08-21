@@ -244,7 +244,7 @@
       <tr>
         <td class="id">T-KC-2</td>
         <td><b>A compromise is never noticed.</b> Credentials minted with a stolen key are valid by construction; only volume gives it away, and nothing watches volume.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a>. The signal already exists &mdash; <code>credentials_issued</code> is counted per tenant &mdash; and issuance should track approvals almost exactly, because every credential comes from one. Nobody is looking.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a>. Every lifecycle event now leaves a structured line (<code>app/vc/__init__.py</code> &middot; <code>volume</code>), counted by a log metric and watched by two policies: issuance outrunning approvals over an hour, which cannot happen honestly because every credential comes from an approval, and a revocation rate far above normal, which is the other shape a compromise takes. A difference rather than a ratio, because the case worth catching hardest is credentials minted with no approvals at all behind them. The per-tenant <code>credentials_issued</code> counter is monthly and unreadable by Cloud Monitoring, which is why the signal is a log line and not that. Tested for both approval doors, for the non-issuing level, for the idempotent revoke counting once, and for carrying nothing about the applicant.</td>
       </tr>
       <tr>
         <td class="id">T-KC-3</td>
@@ -320,7 +320,6 @@
     <div class="scroll">
     <table>
       <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
-      <tr><td class="id">P2</td><td>T-KC-2 &mdash; a key compromise would not be noticed</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/192">#192</a></td></tr>
       <tr><td class="id">P2</td><td>T-FP-1 &mdash; no recorded subject consent for the cross-tenant biometric read</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a></td></tr>
       <tr><td class="id">P3</td><td>T-KC-1 &mdash; credential and report signing keys are the same key</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a></td></tr>
       <tr><td class="id">P3</td><td>T-FP-2 &mdash; fast pass runs passive liveness only</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/195">#195</a></td></tr>
