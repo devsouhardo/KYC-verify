@@ -50,3 +50,13 @@ before `main`: Stripe secret versions, and putting live tenants on the right pla
 starter cap binds them.
 Refs: PR #212; issues #64 and #102 closed; mocks + shipped screenshots pp.tuiber.com/9eq915st8bln;
 .claude/docs/dev-to-main-manual-gates.md.
+
+## 2026-08-21 · The deploy gate stops poisoning itself, twice · #ops #revenue
+What: #149 verified closed on the container path — four e2e gate runs on one accumulating compose
+stack all PASS, and a fresh sandbox journey on 46 sessions sharing 25 stub ID numbers still scores
+0.0. Verifying it turned up the same failure one counter along: sandbox sessions counted toward the
+monthly cap and the Stripe metered totals, so the gate spent eight of a tenant's 500 per deploy and
+their test traffic reached the invoice. Fixed live-only; a fast pass counted twice is filed, not
+guessed at.
+Refs: PR #216; issue #149 closed, #215 filed; .claude/docs/dev-to-main-manual-gates.md (updated,
+gates 1 and 4).
