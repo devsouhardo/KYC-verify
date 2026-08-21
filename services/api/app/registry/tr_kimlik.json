@@ -1,0 +1,22 @@
+{
+  "id": "tr_kimlik",
+  "name": "Türkiye Kimlik Kartı",
+  "country": "TR",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": ["turkiye cumhuriyeti", "kimlik karti"],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [77, 94, 129]
+  }
+}

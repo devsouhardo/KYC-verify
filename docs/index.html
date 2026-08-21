@@ -914,9 +914,14 @@ veritas-evidence/           # per-customer retention
       <tr><td>eg_nid</td><td>front + back</td><td>none</td><td>name, DOB, national no., expiry</td><td>"Arab Republic of Egypt", "بطاقة تحقيق الشخصية"</td></tr>
       <tr><td>mx_ine</td><td>front + back</td><td>none</td><td>name, DOB, clave de elector, expiry</td><td>"Instituto Nacional Electoral", "Credencial para Votar"</td></tr>
       <tr><td>br_rg</td><td>front + back</td><td>none</td><td>name, DOB, RG no.</td><td>"Registro Geral", "República Federativa do Brasil"</td></tr>
+      <tr><td>co_cedula</td><td>front + back</td><td>none</td><td>name, DOB, cédula no.</td><td>"Cédula de Ciudadanía", "República de Colombia"</td></tr>
+      <tr><td>tr_kimlik</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, T.C. kimlik no., expiry</td><td>"Türkiye Cumhuriyeti", "Kimlik Kartı"</td></tr>
+      <tr><td>sa_nid</td><td>front + back</td><td>none</td><td>name, DOB, national ID no., expiry</td><td>"Kingdom of Saudi Arabia", "National Identity"</td></tr>
+      <tr><td>ae_eid</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, Emirates ID no., expiry</td><td>"United Arab Emirates", "Identity Card"</td></tr>
+      <tr><td>my_mykad</td><td>front + back</td><td>none</td><td>name, DOB, MyKad no.</td><td>"MyKad", "Kad Pengenalan"</td></tr>
     </table>
     </div>
-    <p class="sub">Country coverage (G11): wave&nbsp;1 is the twenty target markets &mdash; BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET &mdash; landing five countries per batch. Enabled today: BD (smart NID, laminated NID, BRTA licence) plus national IDs for PH, ID, VN, IN, PK, NG, KE, EG, MX and BR, and passports for all eleven.</p>
+    <p class="sub">Country coverage (G11): wave&nbsp;1 is the twenty target markets &mdash; BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET &mdash; landing five countries per batch. Enabled today: BD (smart NID, laminated NID, BRTA licence) plus national IDs for PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE and MY, and passports for all sixteen.</p>
 
     <h3>Eval bar</h3>
     <p class="sub">A document type is enabled only once the offline classification eval clears <b>95% doc-type accuracy and 95% side accuracy</b> over its fixture set &mdash; sixteen synthetic specimens per document spanning four capture-quality tiers (clean, blur, glare, crop). The bar matches the 0.95 precision floor the screening name-matcher already ships under. Run it, and gate on it, with:</p>

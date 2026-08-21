@@ -1,0 +1,19 @@
+{
+  "id": "co_cedula",
+  "name": "Colombia Cédula de Ciudadanía",
+  "country": "CO",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]}
+  ],
+  "extraction_hints": {
+    "markers": ["cedula de ciudadania", "republica de colombia"]
+  },
+  "classify_hints": {
+    "accent": [70, 112, 119]
+  }
+}

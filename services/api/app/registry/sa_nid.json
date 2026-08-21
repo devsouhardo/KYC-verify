@@ -1,0 +1,20 @@
+{
+  "id": "sa_nid",
+  "name": "Saudi Arabia National Identity Card",
+  "country": "SA",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "extraction_hints": {
+    "markers": ["kingdom of saudi arabia", "national identity"]
+  },
+  "classify_hints": {
+    "accent": [85, 84, 131]
+  }
+}

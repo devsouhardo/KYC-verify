@@ -26,7 +26,8 @@ client = TestClient(app)
 
 WAVE_1_BATCH_1 = ("ph_philid", "id_ktp", "vn_cccd", "in_aadhaar", "pk_cnic")
 WAVE_1_BATCH_2 = ("ng_nin", "ke_nid", "eg_nid", "mx_ine", "br_rg")
-WAVE_1 = WAVE_1_BATCH_1 + WAVE_1_BATCH_2
+WAVE_1_BATCH_3 = ("co_cedula", "tr_kimlik", "sa_nid", "ae_eid", "my_mykad")
+WAVE_1 = WAVE_1_BATCH_1 + WAVE_1_BATCH_2 + WAVE_1_BATCH_3
 
 
 # ---------- the flag ----------
@@ -97,7 +98,8 @@ def test_passport_covers_wave_one_countries_through_one_generic_entry():
     """One ICAO TD3 parser, one entry; the country comes off the MRZ. Coverage
     is the allowlist, not twenty copies of the same document."""
     covered = registry.countries("passport")
-    assert set(covered) >= {"BD", "PH", "ID", "VN", "IN", "PK", "NG", "KE", "EG", "MX", "BR"}
+    assert set(covered) >= {"BD", "PH", "ID", "VN", "IN", "PK", "NG", "KE", "EG", "MX", "BR",
+                            "CO", "TR", "SA", "AE", "MY"}
     assert registry.get("passport")["country"] == "generic"
 
 
