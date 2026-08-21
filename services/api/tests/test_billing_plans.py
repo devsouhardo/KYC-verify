@@ -19,7 +19,11 @@ client = TestClient(app)
 
 @pytest.fixture()
 def tenant():
-    """A fresh tenant per test — the in-memory store outlives each one."""
+    """A fresh tenant per test — the in-memory store outlives each one.
+
+    Live keys: the cap counts live verifications only, so the sandbox is where
+    this feature is *absent* (see the sandbox test at the end of the cap block).
+    """
     made = []
 
     def make(cid: str, **doc) -> str:
@@ -29,7 +33,7 @@ def tenant():
             "steps": ["document", "face"], "thresholds": {}, "auto_approve": True,
         })
         made.append(cid)
-        return mint_key(cid, live=False)
+        return mint_key(cid, live=True)
 
     yield make
     for cid in made:
@@ -38,6 +42,10 @@ def tenant():
 
 def _used(cid: str, n: int) -> None:
     store().put("usage", f"{cid}_{time.strftime('%Y%m')}", {"sessions_created": n})
+
+
+def _counters(cid: str) -> dict:
+    return store().get("usage", f"{cid}_{time.strftime('%Y%m')}") or {}
 
 
 def _create(key: str, cid: str):
@@ -116,6 +124,30 @@ def test_the_batch_check_reads_the_plan_too(tenant):
                     json={"sessions": [{"level": f"lv_{cid}"} for _ in range(5)]},
                     headers={"Authorization": f"Bearer {key}"})
     assert r.status_code == 429 and r.json()["error"]["code"] == "usage_cap_exceeded"
+
+
+def test_sandbox_traffic_is_neither_capped_nor_counted(tenant):
+    """The deploy gate must not close the door behind itself.
+
+    `e2e/run.sh` replays sandbox journeys on every deploy, so counting them
+    walks a tenant into a 429 that fails every later deploy — #149's shape, one
+    counter along — and puts test traffic on their invoice besides. A test-key
+    verification is stub extraction and canned face scores: no spend to bound.
+    """
+    cid = "cus_plan_sandbox"
+    tenant(cid)
+    sandbox = mint_key(cid, live=False)
+    over = billing.PLAN_DEFAULTS["starter"]["monthly_cap"] + 100
+    _used(cid, over)
+
+    assert _create(sandbox, cid).status_code == 201
+    # The batch door is the second call site and has to agree with the first.
+    batch = client.post("/v1/sessions/batch",
+                        json={"sessions": [{"level": f"lv_{cid}"} for _ in range(5)]},
+                        headers={"Authorization": f"Bearer {sandbox}"})
+    assert batch.status_code == 200 and batch.json()["created"] == 5
+    # Six sandbox sessions later the metered counters have not moved.
+    assert _counters(cid) == {"sessions_created": over}
 
 
 # ---------- the features ----------
