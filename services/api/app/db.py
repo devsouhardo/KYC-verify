@@ -32,6 +32,7 @@ class Store(Protocol):
     ) -> list[dict]: ...
     def list_by_customer(self, collection: str, customer_id: str) -> list[dict]: ...
     def bump_usage(self, customer_id: str, field: str, n: int = 1) -> None: ...
+    def billing_tenants(self) -> list[dict]: ...
     def sweep_sessions(
         self, *, before_epoch: float, statuses: list[str] | None = None,
         live: bool | None = None, unerased: bool = False, limit: int = 500,
@@ -146,6 +147,14 @@ class MemoryStore:
         with self._lock:
             doc = self._data.setdefault("usage", {}).setdefault(key, {})
             doc[field] = doc.get(field, 0) + n
+
+    def billing_tenants(self) -> list[dict]:
+        with self._lock:
+            return [
+                {"id": cid, "stripe_customer_id": doc["stripe_customer_id"], "plan": doc.get("plan", "starter")}
+                for cid, doc in self._data.get("customers", {}).items()
+                if doc.get("stripe_customer_id")
+            ]
 
     def sweep_sessions(
         self, *, before_epoch: float, statuses: list[str] | None = None,
@@ -850,6 +859,20 @@ class SQLStore:
             conn.execute(stmt.on_conflict_do_update(
                 index_elements=["customer_id", "month", "metric"], set_={"n": t.c.n + stmt.excluded.n}
             ))
+
+    def billing_tenants(self) -> list[dict]:
+        """Only the tenants a billing run has anything to say about.
+
+        Filtered in SQL rather than in the caller: the metering job runs over
+        every tenant on the platform, and most of them in a sandbox have never
+        reached a billing action."""
+        t = self._t["tenants"]
+        with self._engine.begin() as conn:
+            rows = conn.execute(
+                t.select().with_only_columns(t.c.id, t.c.stripe_customer_id, t.c.plan)
+                .where(t.c.stripe_customer_id.isnot(None)).order_by(t.c.id)
+            ).mappings().all()
+        return [dict(r) for r in rows]
 
     def sweep_sessions(
         self, *, before_epoch: float, statuses: list[str] | None = None,
