@@ -909,9 +909,14 @@ veritas-evidence/           # per-customer retention
       <tr><td>vn_cccd</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, CCCD no., expiry</td><td>"Căn cước công dân", "Socialist Republic of Viet Nam"</td></tr>
       <tr><td>in_aadhaar</td><td>front + back</td><td>none</td><td>name, DOB, Aadhaar no. (12 digit)</td><td>"Aadhaar", "भारत सरकार"</td></tr>
       <tr><td>pk_cnic</td><td>front + back</td><td>none</td><td>name, DOB, CNIC no., expiry</td><td>"National Identity Card", "NADRA"</td></tr>
+      <tr><td>ng_nin</td><td>front + back</td><td>none</td><td>name, DOB, NIN</td><td>"National Identity", "NIMC"</td></tr>
+      <tr><td>ke_nid</td><td>front + back</td><td>none</td><td>name, DOB, ID no.</td><td>"Republic of Kenya", "Serial Number"</td></tr>
+      <tr><td>eg_nid</td><td>front + back</td><td>none</td><td>name, DOB, national no., expiry</td><td>"Arab Republic of Egypt", "بطاقة تحقيق الشخصية"</td></tr>
+      <tr><td>mx_ine</td><td>front + back</td><td>none</td><td>name, DOB, clave de elector, expiry</td><td>"Instituto Nacional Electoral", "Credencial para Votar"</td></tr>
+      <tr><td>br_rg</td><td>front + back</td><td>none</td><td>name, DOB, RG no.</td><td>"Registro Geral", "República Federativa do Brasil"</td></tr>
     </table>
     </div>
-    <p class="sub">Country coverage (G11): wave&nbsp;1 is the twenty target markets &mdash; BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET &mdash; landing five countries per batch. Enabled today: BD (smart NID, laminated NID, BRTA licence) plus PH, ID, VN, IN and PK national IDs, and passports for all six.</p>
+    <p class="sub">Country coverage (G11): wave&nbsp;1 is the twenty target markets &mdash; BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET &mdash; landing five countries per batch. Enabled today: BD (smart NID, laminated NID, BRTA licence) plus national IDs for PH, ID, VN, IN, PK, NG, KE, EG, MX and BR, and passports for all eleven.</p>
 
     <h3>Eval bar</h3>
     <p class="sub">A document type is enabled only once the offline classification eval clears <b>95% doc-type accuracy and 95% side accuracy</b> over its fixture set &mdash; sixteen synthetic specimens per document spanning four capture-quality tiers (clean, blur, glare, crop). The bar matches the 0.95 precision floor the screening name-matcher already ships under. Run it, and gate on it, with:</p>

@@ -1,0 +1,19 @@
+{
+  "id": "ng_nin",
+  "name": "Nigeria National Identity Card (NIMC)",
+  "country": "NG",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]}
+  ],
+  "extraction_hints": {
+    "markers": ["national identity", "nimc"]
+  },
+  "classify_hints": {
+    "accent": [123, 105, 71]
+  }
+}

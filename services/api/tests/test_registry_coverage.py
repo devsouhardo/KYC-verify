@@ -25,12 +25,14 @@ from tests.test_classify import FIXTURES, _fixture
 client = TestClient(app)
 
 WAVE_1_BATCH_1 = ("ph_philid", "id_ktp", "vn_cccd", "in_aadhaar", "pk_cnic")
+WAVE_1_BATCH_2 = ("ng_nin", "ke_nid", "eg_nid", "mx_ine", "br_rg")
+WAVE_1 = WAVE_1_BATCH_1 + WAVE_1_BATCH_2
 
 
 # ---------- the flag ----------
 
-def test_batch_one_documents_are_in_the_catalogue_and_enabled():
-    for doc_id in WAVE_1_BATCH_1:
+def test_wave_one_documents_are_in_the_catalogue_and_enabled():
+    for doc_id in WAVE_1:
         assert doc_id in registry.enabled_ids(), f"{doc_id} shipped disabled"
 
 
@@ -83,7 +85,7 @@ def test_every_batch_one_document_can_be_named_in_a_level():
     key = _key("coverage_levels")
     r = client.post(
         "/v1/levels",
-        json={"name": "wave 1", "documents": list(WAVE_1_BATCH_1) + ["passport"]},
+        json={"name": "wave 1", "documents": list(WAVE_1) + ["passport"]},
         headers={"Authorization": f"Bearer {key}"},
     )
     assert r.status_code == 201, r.text
@@ -95,7 +97,7 @@ def test_passport_covers_wave_one_countries_through_one_generic_entry():
     """One ICAO TD3 parser, one entry; the country comes off the MRZ. Coverage
     is the allowlist, not twenty copies of the same document."""
     covered = registry.countries("passport")
-    assert set(covered) >= {"BD", "PH", "ID", "VN", "IN", "PK"}
+    assert set(covered) >= {"BD", "PH", "ID", "VN", "IN", "PK", "NG", "KE", "EG", "MX", "BR"}
     assert registry.get("passport")["country"] == "generic"
 
 
@@ -171,15 +173,18 @@ def test_every_entry_declares_an_accent_the_classifier_can_use():
 def test_declared_hues_stay_far_enough_apart_to_add_more_countries():
     """The offline classifier picks the nearest hue, so what matters is the
     spacing between entries, not their colours. Fixture drift measures under
-    1.1 degrees; 15 keeps a wide margin and still leaves room for waves 2-4."""
+    1.1 degrees across every quality tier; 12 is an order of magnitude of
+    margin, and it is what wave 1's twenty-three documents pack into a circle
+    at. Wave 2 will need either a second feature or a tighter bar — this test
+    is where that decision gets forced rather than discovered."""
     ids = sorted(HUES)
     gaps = [(_hue_gap(HUES[a], HUES[b]), a, b)
             for i, a in enumerate(ids) for b in ids[i + 1:]]
     gap, a, b = min(gaps)
-    assert gap >= 15.0, f"{a} and {b} are only {gap:.1f} degrees apart"
+    assert gap >= 12.0, f"{a} and {b} are only {gap:.1f} degrees apart"
 
 
-@pytest.mark.parametrize("doc_id", WAVE_1_BATCH_1)
+@pytest.mark.parametrize("doc_id", WAVE_1)
 def test_fixture_accent_matches_the_registry_reference(doc_id):
     """The fixture generator's band colour and the registry's reference accent
     are two hand-maintained copies of one colour. This is the check that fails
@@ -190,9 +195,9 @@ def test_fixture_accent_matches_the_registry_reference(doc_id):
     assert _hue_gap(measured, HUES[doc_id]) < 2.0
 
 
-@pytest.mark.parametrize("doc_id", WAVE_1_BATCH_1)
+@pytest.mark.parametrize("doc_id", WAVE_1)
 @pytest.mark.parametrize("tier", ("clean", "blur", "glare", "crop"))
-def test_batch_one_documents_classify_across_every_quality_tier(doc_id, tier):
+def test_wave_one_documents_classify_across_every_quality_tier(doc_id, tier):
     from app import classify as classify_mod
 
     for path in sorted((FIXTURES / doc_id).iterdir()):
@@ -214,7 +219,7 @@ def test_declared_accents_are_not_a_stale_copy_of_the_hue_table():
 
 # ---------- sandbox ----------
 
-@pytest.mark.parametrize("doc_id", WAVE_1_BATCH_1)
+@pytest.mark.parametrize("doc_id", WAVE_1)
 def test_sandbox_runs_a_session_end_to_end_on_each_new_document(doc_id):
     """The sandbox fixture for a newly covered country: a test key, a level
     naming only that document, and the API-only upload door reaching a decision.

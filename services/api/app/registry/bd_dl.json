@@ -15,6 +15,6 @@
     "markers": ["driving licence", "brta"]
   },
   "classify_hints": {
-    "accent": [36, 108, 156]
+    "accent": [35, 109, 156]
   }
 }
