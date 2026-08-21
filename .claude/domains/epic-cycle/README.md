@@ -17,17 +17,17 @@ Anything the pipeline can't do for itself lands in [[dev-to-main-manual-gates]] 
 being silently skipped.
 
 ## Current focus
-**G7 Billing and metering** ([#102](https://github.com/ledgercross-team/veritas-serverless/issues/102)) —
-4 children, strictly sequential: #61 → (#62, #63) → #64.
+**G7 Billing and metering** ([#102](https://github.com/ledgercross-team/veritas-serverless/issues/102))
+— three of four children merged into `dev`. #64 is waiting on Siam picking a mock; nothing else blocks.
 
 ## Backlog
-- [ ] #61 G7.1 Stripe customer + plan model per tenant — unblocked (#25 closed)
-- [ ] #62 G7.2 Metered usage reporting — blocked by #61
-- [ ] #63 G7.3 Plan gates + enforcement — blocked by #61
-- [ ] #64 G7.4 Dashboard billing page — blocked by #62; **needs Siam's pick on mocks before any implementation** (house rule + the issue's own Verify checkbox)
-- [ ] Close #102 once all four are merged into `dev`
-- [ ] Carry the three open gates in [[dev-to-main-manual-gates]] to whoever runs the next `dev → main`
-- [ ] `e2e/run.sh` has not run since G6 merged — needs crabbox (`bash cbx.sh up demo && bash cbx.sh e2e demo`)
+- [x] #61 G7.1 Stripe customer + plan model per tenant — [#208](https://github.com/ledgercross-team/veritas-serverless/pull/208), merged
+- [x] #62 G7.2 Metered usage reporting — [#209](https://github.com/ledgercross-team/veritas-serverless/pull/209), merged
+- [x] #63 G7.3 Plan gates + enforcement — [#210](https://github.com/ledgercross-team/veritas-serverless/pull/210), merged
+- [ ] #64 G7.4 Dashboard billing page — **waiting on a pick**: three mocks at pp.tuiber.com/9eq915st8bln, B recommended. Also needs `POST /d/billing/portal`, which is outside the issue's stated frontend path.
+- [ ] Close #102 once #64 is merged
+- [ ] Hand [[dev-to-main-manual-gates]] (now four) to whoever runs the next `dev → main`. Gate 4 is new and the sharpest: every pre-G7.1 tenant is `starter`, so 500/month now binds them.
+- [ ] `e2e/run.sh` runs green locally against `dev-local` every cycle; the compose/container path still has not run since G6 and needs crabbox (`bash cbx.sh up demo && bash cbx.sh e2e demo`)
 
 ## Rules this loop runs by
 - `CONTRIBUTING.md` is the protocol; `CLAUDE.md` + `DEVIATIONS.md` are read first, every run.
@@ -41,7 +41,9 @@ being silently skipped.
 
 ## Metrics
 None yet. If this ever needs numbers, the honest one is *issues merged per epic without a
-repair pass* — the G6 run scored 8/8 merged but 0/8 clean.
+repair pass* — the G6 run scored 8/8 merged but 0/8 clean, the G7 run 3/3 clean so far.
 
 ## Timeline
 2026-08-21 | test run — loop created; substrate under `.claude/`. G6 retro filed as two docs. Started G7 at #61.
+2026-08-21 | G7 #61 #62 #63 — merged one at a time into `dev` (#208, #209, #210), each green on CI before the next branched. No stack, so nothing to break: [[stacked-pr-merge-protocol]] held by being unnecessary. Turned up a fourth deploy gate, filed in [[dev-to-main-manual-gates]].
+2026-08-21 | G7 #64 — three mocks published, stopped for a pick. Not implemented.
