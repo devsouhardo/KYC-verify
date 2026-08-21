@@ -114,6 +114,25 @@ def test_enterprise_is_uncapped(tenant):
     assert _create(key, cid).status_code == 201
 
 
+def test_a_fast_pass_counts_against_the_cap_too(tenant):
+    """The ceiling is the sum of both metered counters, not `sessions_created`.
+
+    They are disjoint since #215, so a tenant running entirely on fast passes
+    would otherwise get an unbounded month — a fast pass skips extraction but
+    still costs a face call — and the dashboard's "left" figure, which adds
+    them, would disagree with the number that actually 429s.
+    """
+    cid = "cus_plan_fastpass"
+    key = tenant(cid)
+    cap = billing.PLAN_DEFAULTS["starter"]["monthly_cap"]
+    # One short of the cap on the sum; reading either counter alone lets this
+    # session through.
+    store().put("usage", f"{cid}_{time.strftime('%Y%m')}",
+                {"sessions_created": cap - 1, "fast_pass_sessions": 1})
+    r = _create(key, cid)
+    assert r.status_code == 429 and r.json()["error"]["code"] == "usage_cap_exceeded"
+
+
 def test_the_batch_check_reads_the_plan_too(tenant):
     """The batch gate is a second call site; a plan that only bound one of them
     would be a cap a bulk caller walks straight past."""
