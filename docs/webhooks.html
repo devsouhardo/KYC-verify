@@ -72,6 +72,7 @@
       <tr><td>verification.review.resolved</td><td>A reviewer decided: <code>outcome</code> is <code>approved</code> or <code>declined</code>, <code>decided_by: "reviewer"</code></td><td>yes</td></tr>
       <tr><td>verification.expired</td><td>Session passed <code>expires_at</code> without completing</td><td>yes</td></tr>
       <tr><td>verification.abandoned</td><td>Applicant declined consent or explicitly exited</td><td>yes</td></tr>
+      <tr><td>credential.issued</td><td>An approved session on a credential-issuing level produced a verifiable credential (<a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>). Carries <code>vc_id</code>, <code>subject_id</code>, <code>trust_level</code>, <code>expires_at</code> &mdash; never the claims, which go to the holder and not to your endpoint</td><td>&mdash;</td></tr>
       <tr><td>verification.data_deleted</td><td>PII erasure for a session completed (<code>DELETE /v1/sessions/{id}/data</code> or dashboard/retention deletion)</td><td>—</td></tr>
       <tr><td>test.ping</td><td><code>POST /v1/webhook/test</code></td><td>—</td></tr>
     </table>

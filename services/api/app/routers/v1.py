@@ -400,6 +400,11 @@ class LevelBody(BaseModel):
     steps: list[str] = ["document", "face"]
     thresholds: dict = {}
     auto_approve: bool = True
+    # G6.3. Off unless asked for: a credential is a durable statement about a
+    # person, so minting them is a decision a customer makes, not a default
+    # they discover. An empty claim list means the issuer's default subset.
+    issue_credential: bool = False
+    credential_claims: list[str] = []
 
 
 def _enforce_jurisdictions(customer_id: str, level: dict) -> None:
@@ -440,7 +445,7 @@ def patch_level(level_id: str, body: dict, key=Depends(scoped("levels"))):
     doc = store().get("levels", level_id)
     if not doc or doc["customer_id"] != key["customer_id"]:
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such level."}})
-    allowed = {"name", "documents", "steps", "thresholds", "auto_approve"}
+    allowed = {"name", "documents", "steps", "thresholds", "auto_approve", "issue_credential", "credential_claims"}
     doc.update({k: v for k, v in body.items() if k in allowed})
     _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", level_id, doc)
