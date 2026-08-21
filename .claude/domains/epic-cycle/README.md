@@ -17,17 +17,22 @@ Anything the pipeline can't do for itself lands in [[dev-to-main-manual-gates]] 
 being silently skipped.
 
 ## Current focus
-**G7 Billing and metering** ([#102](https://github.com/ledgercross-team/veritas-serverless/issues/102))
-— three of four children merged into `dev`. #64 is waiting on Siam picking a mock; nothing else blocks.
+**Idle.** G7 closed [#102](https://github.com/ledgercross-team/veritas-serverless/issues/102) with all
+four children in `dev`. Next epic is Siam's call: #97 (G2, tampering and forgery) is the only other
+epic whose children are not blocked wholesale; #103–#107 (G8 native, G9 resilience, G10 enterprise
+dashboard, G11 coverage, G12 security) are mostly `blocked` or `phase:4/5`.
 
 ## Backlog
-- [x] #61 G7.1 Stripe customer + plan model per tenant — [#208](https://github.com/ledgercross-team/veritas-serverless/pull/208), merged
-- [x] #62 G7.2 Metered usage reporting — [#209](https://github.com/ledgercross-team/veritas-serverless/pull/209), merged
-- [x] #63 G7.3 Plan gates + enforcement — [#210](https://github.com/ledgercross-team/veritas-serverless/pull/210), merged
-- [ ] #64 G7.4 Dashboard billing page — **waiting on a pick**: three mocks at pp.tuiber.com/9eq915st8bln, B recommended. Also needs `POST /d/billing/portal`, which is outside the issue's stated frontend path.
-- [ ] Close #102 once #64 is merged
-- [ ] Hand [[dev-to-main-manual-gates]] (now four) to whoever runs the next `dev → main`. Gate 4 is new and the sharpest: every pre-G7.1 tenant is `starter`, so 500/month now binds them.
-- [ ] `e2e/run.sh` runs green locally against `dev-local` every cycle; the compose/container path still has not run since G6 and needs crabbox (`bash cbx.sh up demo && bash cbx.sh e2e demo`)
+- [x] **G7 done** — #61/[#208](https://github.com/ledgercross-team/veritas-serverless/pull/208),
+  #62/[#209](https://github.com/ledgercross-team/veritas-serverless/pull/209),
+  #63/[#210](https://github.com/ledgercross-team/veritas-serverless/pull/210),
+  #64/[#212](https://github.com/ledgercross-team/veritas-serverless/pull/212). Epic #102 closed.
+- [ ] Hand [[dev-to-main-manual-gates]] (now four) to whoever runs the next `dev → main`. Gate 4 is
+  the sharpest: every pre-G7.1 tenant is `starter`, so 500/month now binds them, and a live tenant
+  above that 429s on the first revision.
+- [ ] Pick the next epic. #97 (G2) is the unblocked one.
+- [ ] `e2e/run.sh` runs green locally against `dev-local` every cycle; the compose/container path
+  still has not run since G6 and needs crabbox (`bash cbx.sh up demo && bash cbx.sh e2e demo`)
 
 ## Rules this loop runs by
 - `CONTRIBUTING.md` is the protocol; `CLAUDE.md` + `DEVIATIONS.md` are read first, every run.
@@ -41,9 +46,10 @@ being silently skipped.
 
 ## Metrics
 None yet. If this ever needs numbers, the honest one is *issues merged per epic without a
-repair pass* — the G6 run scored 8/8 merged but 0/8 clean, the G7 run 3/3 clean so far.
+repair pass* — the G6 run scored 8/8 merged but 0/8 clean, the G7 run 4/4 clean.
 
 ## Timeline
 2026-08-21 | test run — loop created; substrate under `.claude/`. G6 retro filed as two docs. Started G7 at #61.
 2026-08-21 | G7 #61 #62 #63 — merged one at a time into `dev` (#208, #209, #210), each green on CI before the next branched. No stack, so nothing to break: [[stacked-pr-merge-protocol]] held by being unnecessary. Turned up a fourth deploy gate, filed in [[dev-to-main-manual-gates]].
 2026-08-21 | G7 #64 — three mocks published, stopped for a pick. Not implemented.
+2026-08-21 | G7 #64 — B picked, built and merged (#212). Epic #102 closed. `check.sh` and `e2e/run.sh` both green on merged `dev`. Four PRs, four clean merges into `dev`, no repair pass.
