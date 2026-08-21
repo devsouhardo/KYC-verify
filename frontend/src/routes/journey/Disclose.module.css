@@ -1,0 +1,109 @@
+.lede {
+  color: var(--body);
+  margin-top: var(--space-sm);
+}
+
+.claims {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.claim {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--forest-wash);
+  cursor: pointer;
+}
+
+.claims li:last-child .claim {
+  border-bottom: none;
+}
+
+.claimText {
+  display: grid;
+  gap: var(--space-xxs);
+}
+
+.claimNote {
+  color: var(--mute);
+}
+
+/* A real checkbox does the work; the track and knob are its skin, so keyboard
+   focus, screen readers and form semantics come for free. */
+.control {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 26px;
+}
+
+.input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.track {
+  pointer-events: none;
+  width: 44px;
+  height: 26px;
+  border-radius: var(--r-pill);
+  background: rgba(14, 15, 12, 0.18);
+  transition: background var(--dur) var(--ease-out);
+}
+
+.knob {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 3px;
+  border-radius: var(--r-full);
+  background: var(--canvas);
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.input:checked + .track {
+  background: var(--forest);
+}
+
+.input:checked + .track .knob {
+  transform: translateX(18px);
+}
+
+.input:focus-visible + .track {
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .knob {
+    transition: none;
+  }
+}
+
+.note,
+.withheld {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  /* Capped so the row stays a tight group: uncapped, the text takes the full
+     column and the icon ends up stranded at the far edge of a centred line. */
+  max-width: 40ch;
+  margin-inline: auto;
+  color: var(--mute);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.note svg {
+  flex: none;
+}

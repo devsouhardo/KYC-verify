@@ -109,6 +109,7 @@ CREATE TABLE sessions (
   evidence_paths JSONB,                            -- {name: {bucket, path, file_id}}
   face_embed     BYTEA,                            -- biometric template, opaque (envelope-ready)
   face_embed_key_version SMALLINT,                 -- NULL = plaintext
+  fast_pass      JSONB,                            -- presented-credential anchor (G6.5): {vc_id, subject_id, anchor_session, claims}. Set = this session is a fast pass; the anchor id never leaves the server
   credential_issued TEXT,                          -- the vc_id issued on approval (G6.3); NULL = none. The id, not a flag: "which credential came out of this session" is the question actually asked
   metadata       JSONB NOT NULL DEFAULT '{}'       -- customer-supplied metadata (PDF port)
 );

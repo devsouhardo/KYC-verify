@@ -179,6 +179,12 @@ export const api = {
     return post<{ status: SessionStatus }>("/j/consent", signals ? { signals } : {});
   },
 
+  /** Fast pass (G6.5): the holder's selective-disclosure choice. Only the
+      claims named here reach the business that sent them. */
+  disclose(claims: string[]): Promise<{ status: SessionStatus; shared: string[] }> {
+    return post<{ status: SessionStatus; shared: string[] }>("/j/disclose", { claims });
+  },
+
   abandon(): Promise<{ status: SessionStatus }> {
     return post<{ status: SessionStatus }>("/j/abandon");
   },

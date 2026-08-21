@@ -14,6 +14,7 @@ from app.db import store
 from app.ids import new_id, new_session_token
 from app.pipeline import MAX_SELFIE_FRAMES, expire_if_due, is_jpeg, run_extraction, run_face, thin
 from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
+from app.vc.fastpass import mode_of
 from app.webhooks import emit
 
 router = APIRouter(prefix="/v1")
@@ -50,6 +51,11 @@ class CreateSession(BaseModel):
     locale: str = "en"
     expires_in: int = Field(default=0, ge=0)
     cancel_existing: bool = False
+    # G6.5. "fast_pass" abbreviates the journey to a single selfie, scored
+    # against the biometric binding behind the presented credential. The
+    # document leg is what the credential replaces; the live human is not.
+    mode: str = "full"
+    credential: str = ""
     applicant_email: str = Field(default="", max_length=254)
     applicant_phone: str = Field(default="", max_length=16)
 
@@ -99,6 +105,20 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
             if s["reference"] == body.reference and s["status"] not in state.TERMINAL:
                 state.transition(store(), s["id"], state.CANCELED)
 
+    if body.mode not in ("full", "fast_pass"):
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "mode must be full or fast_pass."}})
+    fast_pass = None
+    if body.mode == "fast_pass":
+        from app.vc.fastpass import present
+
+        if not body.credential:
+            raise HTTPException(400, {"error": {"code": "invalid_request", "message": "fast_pass needs the applicant's credential."}})
+        # Validated at creation, not at the selfie: a tenant integrating this
+        # deserves to find out their applicant's credential is expired while
+        # they are still in a server-to-server call, not after the applicant
+        # has opened the link and pointed a camera at their face.
+        fast_pass = present(body.credential, live=key["live"])
+
     expires_in = min(body.expires_in or settings().session_expiry_default_s, settings().session_expiry_max_s)
     if not key["live"] and "expire" in body.reference:
         expires_in = 60  # sandbox fixture: forced fast expiry
@@ -121,6 +141,7 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         # the rules an in-flight applicant is judged by. `level` above is
         # already loaded and validated, so this costs no extra read.
         "level_snapshot": level,
+        **({"fast_pass": fast_pass} if fast_pass else {}),
         "metadata": {
             "notifications": {
                 **({"email": body.applicant_email} if body.applicant_email else {}),
@@ -131,8 +152,14 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
     store().put("sessions", sid, doc)
     store().put("tokens", token, {"session_id": sid})
     store().bump_usage(key["customer_id"], "sessions_created")
+    if fast_pass:
+        # Metered apart from the rest for G7: a fast pass costs us one face
+        # call and no extraction, and it should not be priced as if it cost
+        # a full verification.
+        store().bump_usage(key["customer_id"], "fast_pass_sessions")
     return {
         "id": sid,
+        **({"mode": "fast_pass"} if fast_pass else {}),
         "status": doc["status"],
         "url": f"{settings().verify_base_url}/s/{token}",
         "reference": doc["reference"],
@@ -312,6 +339,7 @@ def get_result(session_id: str, key=Depends(scoped("sessions"))):
         "tamper": doc.get("tamper", {}),
         "risk": {k: risk[k] for k in ("risk_score", "risk_flags", "fraud_category") if k in risk},
         "reference": doc["reference"],
+        "mode": mode_of(doc),
         "evidence": evidence,
     }
 

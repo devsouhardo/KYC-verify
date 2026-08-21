@@ -19,6 +19,7 @@ from app.pipeline import MAX_SELFIE_FRAMES, expire_if_due, run_extraction, run_f
 from app.risk import client_ip, network_facts
 from app.risk.velocity import device_hash
 from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
+from app.vc.fastpass import disclosed_extraction, mode_of
 from app.webhooks import emit
 
 router = APIRouter(prefix="/j")
@@ -37,11 +38,19 @@ def bootstrap(token: str):
     doc = _session(token)
     level = store().get("levels", doc["level"]) or {}
     t = {**DEFAULT_THRESHOLDS, **level.get("thresholds", {})}
+    mode = mode_of(doc)
+    fast = doc.get("fast_pass") or {}
     return {
         "status": doc["status"],
         "locale": doc["locale"],
         "documents": level.get("documents", []),
-        "steps": level.get("steps", ["document", "face"]),
+        # A fast pass replaces the document leg, so its steps are the two the
+        # applicant actually walks: choose what to share, then the selfie.
+        "steps": ["disclose", "face"] if mode == "fast_pass" else level.get("steps", ["document", "face"]),
+        "mode": mode,
+        # The menu the holder chooses from — their own claims, read back to
+        # them. Only what they tick reaches the tenant.
+        "disclosure": sorted(fast.get("offered") or {}) if fast else [],
         "redirect_url": doc["redirect_url"],
         # The client-side capture gate, from level config rather than baked
         # into each SDK build (golden rule: thresholds are never in code or
@@ -109,6 +118,52 @@ def consent(body: ConsentBody, request: Request):
         _merge_signals(doc["id"], **parts)
     emit(doc["customer_id"], "verification.started", _thin(doc), live=doc.get("live", True))
     return {"status": doc["status"]}
+
+
+class DiscloseBody(TokenBody):
+    claims: list[str] = []
+
+
+@router.post("/disclose")
+def disclose(body: DiscloseBody):
+    """The holder's selective-disclosure choice, and the only place a fast
+    pass decides what the tenant is told.
+
+    Withholding everything is allowed and means something: the tenant still
+    learns that a real, previously verified person is on the other end, which
+    is sometimes the entire question. Refusing that choice would make the
+    consent theatre.
+
+    A claim the credential does not carry is refused rather than ignored — a
+    client sending one has a bug, and silently dropping it would let a tenant
+    believe they asked for a field and were given nothing.
+    """
+    doc = _session(body.token)
+    fast = doc.get("fast_pass")
+    if not fast:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": "This session is not a fast pass."}})
+    if doc["status"] != state.DOC_CAPTURED:
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": f"Cannot choose what to share from {doc['status']}."}})
+    offered = fast.get("offered") or {}
+    unknown = [c for c in body.claims if c not in offered]
+    if unknown:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"Not in this credential: {', '.join(sorted(unknown))}."}})
+
+    disclosed = {name: offered[name] for name in body.claims}
+    store().update_session(doc["id"], lambda d: {
+        **d,
+        "fast_pass": {**d["fast_pass"], "disclosed": sorted(disclosed)},
+        # The credential is this session's document evidence, so the disclosed
+        # claims are its extraction. Everything downstream — the decision
+        # table, the report, the audit export — then works unchanged.
+        "extraction": disclosed_extraction(disclosed),
+    })
+    store().append_event(doc["id"], {"type": "disclosure", "claims": sorted(disclosed), "withheld": sorted(set(offered) - set(disclosed))})
+    # Straight through the extraction leg, which the credential has already
+    # done: nothing is read off a photograph here.
+    state.transition(store(), doc["id"], state.EXTRACTING, expect=state.DOC_CAPTURED)
+    doc = state.transition(store(), doc["id"], state.FACE_PENDING, expect=state.EXTRACTING)
+    return {"status": doc["status"], "shared": sorted(disclosed)}
 
 
 @router.post("/abandon")

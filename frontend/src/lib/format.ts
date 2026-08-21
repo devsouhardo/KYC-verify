@@ -46,3 +46,21 @@ export function statusToPill(s: SessionStatus): "approved" | "rejected" | "revie
   if (s === "review") return "review";
   return "processing";
 }
+
+/** Human labels for the fields a document or a credential carries. An unmapped
+    key is de-slugged rather than hidden: the applicant should see every value
+    that is being read off their document or handed to a company. */
+const FIELD_LABELS: Record<string, string> = {
+  full_name: "Full name",
+  name_bn: "নাম",
+  date_of_birth: "Date of birth",
+  id_number: "ID number",
+  expires: "Expires",
+  nationality: "Nationality",
+  sex: "Sex",
+  place_of_birth: "Place of birth",
+};
+
+export function fieldLabel(key: string): string {
+  return FIELD_LABELS[key] ?? key.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+}
