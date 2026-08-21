@@ -264,7 +264,7 @@
       <tr>
         <td class="id">T-FP-1</td>
         <td><b>A biometric is read across a tenant boundary without a recorded consent from its subject.</b> The holder consents to which claims are shared; nobody asks about, or records, the comparison against a template from an earlier verification.</td>
-        <td><span class="sev open">open</span> <a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a>. Compliance rather than security: the comparison is legitimate and the template never moves. But "we did it and can prove they agreed" is what an audit asks for, and only the first half is true today.</td>
+        <td><span class="sev held">held</span> Closed by <a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a>. The disclosure screen names the comparison in its own words rather than as a line in the claims list, and continuing writes a <code>biometric_consent</code> record to the session's event log beside the consent and disclosure records (<code>app/routers/journey.py</code> &middot; <code>disclose</code>). The record names nothing about the anchor, because the presenting tenant reads that stream &mdash; tested for both, including the case where every claim is withheld and the comparison still happens. The privacy doc sets out what is compared, against what, and where it stays.</td>
       </tr>
       <tr>
         <td class="id">T-FP-2</td>
@@ -320,7 +320,6 @@
     <div class="scroll">
     <table>
       <tr><th>Priority</th><th>Finding</th><th>Issue</th></tr>
-      <tr><td class="id">P2</td><td>T-FP-1 &mdash; no recorded subject consent for the cross-tenant biometric read</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/193">#193</a></td></tr>
       <tr><td class="id">P3</td><td>T-KC-1 &mdash; credential and report signing keys are the same key</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/194">#194</a></td></tr>
       <tr><td class="id">P3</td><td>T-FP-2 &mdash; fast pass runs passive liveness only</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/195">#195</a></td></tr>
       <tr><td class="id">P3</td><td>T-SL-1 &mdash; subject linkage across credentials undecided</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/196">#196</a></td></tr>

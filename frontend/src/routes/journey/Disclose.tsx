@@ -17,7 +17,13 @@ import s from "./Disclose.module.css";
     holder who wants to withhold something has to be able to, not be made to
     opt in to their own verification. Sharing nothing is allowed and means
     something real: the company still learns a previously verified person is
-    on the other end. */
+    on the other end.
+
+    The biometric comparison gets its own block rather than a line in the claims
+    list, because it is a different consent about a different kind of data and
+    the claims choice cannot stand in for it (G6.T5). It is stated plainly and
+    not offered as a toggle: a fast pass *is* that comparison, and a switch that
+    cannot be turned off is worse than a sentence that says so. */
 export function Disclose() {
   const navigate = useNavigate();
   const offered = journey.bootstrap?.disclosure ?? [];
@@ -96,6 +102,19 @@ export function Disclose() {
               );
             })}
           </ul>
+        </Card>
+
+        <Card>
+          <p className={`t-caption ${s.heading}`}>The selfie you are about to take</p>
+          <p className="t-body">
+            We will compare it with the face from the ID check you already passed, to be sure it
+            is you. That comparison happens on our servers. The business that sent you here is
+            told whether it matched, and nothing about where your earlier check was done.
+          </p>
+          <p className={`t-small ${s.match}`}>
+            Continuing means you agree to that. It is the whole of this short check, so there is
+            no way to skip it and carry on. You can leave instead.
+          </p>
         </Card>
 
         <p className={`t-small ${s.note}`}>

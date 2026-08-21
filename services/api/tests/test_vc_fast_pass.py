@@ -219,6 +219,38 @@ def test_a_claim_the_credential_does_not_carry_is_refused(keys, credential):
     assert bad.status_code == 400 and "salary" in bad.json()["error"]["message"]
 
 
+def test_the_biometric_comparison_leaves_its_own_consent_record(keys, credential):
+    """T-FP-1. The holder consents to which claims travel; nobody was asking
+    about, or recording, the comparison against a face template from an earlier
+    verification. Under a biometric regime that is the reading that matters
+    more, and "we did it and can prove they agreed" needs both halves."""
+    r = _fast_pass(keys["presenter"], credential["credential"], "fastpass-bioconsent")
+    sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    client.post("/j/consent", json={"token": token})
+    client.post("/j/disclose", json={"token": token, "claims": []})
+
+    event = next(e for e in store().events(sid) if e.get("type") == "biometric_consent")
+    assert event["text_version"] == "v1"
+    # Withholding every claim must not withhold this: the comparison happens
+    # either way, so the record of agreeing to it has to exist either way.
+    assert any(e.get("type") == "disclosure" and e["claims"] == [] for e in store().events(sid))
+
+
+def test_the_biometric_consent_record_names_nothing_about_the_anchor(keys, credential):
+    """T-FP-4 is the trap here. The presenting tenant reads this event stream,
+    and the session the template came from is a commercial relationship the
+    holder never disclosed to them."""
+    r = _fast_pass(keys["presenter"], credential["credential"], "fastpass-bioconsent-2")
+    sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
+    client.post("/j/consent", json={"token": token})
+    client.post("/j/disclose", json={"token": token, "claims": ["full_name"]})
+
+    fast = store().get("sessions", sid)["fast_pass"]
+    event = next(e for e in store().events(sid) if e.get("type") == "biometric_consent")
+    assert fast["anchor_session"] not in str(event)
+    assert fast["subject_id"] not in str(event)
+
+
 def test_the_withheld_claims_are_on_the_audit_trail(keys, credential):
     r = _fast_pass(keys["presenter"], credential["credential"], "fastpass-trail")
     sid, token = r.json()["id"], r.json()["url"].rsplit("/s/", 1)[1]
