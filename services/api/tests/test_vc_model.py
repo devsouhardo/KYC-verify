@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app import vc
-from app.db import _SIMPLE, _credential_doc, _credential_row, _subject_doc, _subject_row
+from app.db import _SIMPLE, _credential_doc, _credential_row
 
 ROOT = Path(__file__).parents[3]
 INIT = (ROOT / "migrations" / "0001_init.sql").read_text()
@@ -26,7 +26,6 @@ CREDENTIAL_COLUMNS = {
     "revoked", "revoked_at", "status_list_index",
     "holder",  # G6.6
 }
-SUBJECT_COLUMNS = {"id", "created_at"}
 
 
 def _columns(sql: str, table: str) -> set[str]:
@@ -46,7 +45,6 @@ def _columns(sql: str, table: str) -> set[str]:
 
 @pytest.mark.parametrize("table,expected", [
     ("verifiable_credentials", CREDENTIAL_COLUMNS),
-    ("subjects", SUBJECT_COLUMNS),
 ])
 def test_init_sql_matches_the_agreed_schema(table, expected):
     assert _columns(INIT, table) == expected
@@ -68,7 +66,7 @@ def _migrated_columns(table: str) -> set[str]:
     return columns
 
 
-@pytest.mark.parametrize("table", ["verifiable_credentials", "subjects", "sessions", "levels"])
+@pytest.mark.parametrize("table", ["verifiable_credentials", "sessions", "levels"])
 def test_a_migrated_database_matches_a_freshly_bootstrapped_one(table):
     """A fresh database is bootstrapped off 0001_init.sql and an existing one
     is upgraded through versions/ — a column in one and not the other makes the
@@ -92,7 +90,11 @@ def test_status_list_index_is_unique():
 
 def test_collections_are_registered_for_the_sql_store():
     assert _SIMPLE["credentials"][0] == "verifiable_credentials"
-    assert _SIMPLE["subjects"][0] == "subjects"
+    # And there is no subjects collection: a subject id is minted per
+    # credential and links to nothing, so a table of them would hold one row
+    # per credential carrying an id the credential already has (G6.T8).
+    assert "subjects" not in _SIMPLE
+    assert "CREATE TABLE subjects" not in INIT
 
 
 def test_credential_round_trips_through_the_mapping():
@@ -115,10 +117,13 @@ def test_credential_round_trips_through_the_mapping():
     assert _credential_doc(_credential_row("vc_abc", rich)) == rich
 
 
-def test_subject_round_trips_through_the_mapping():
-    doc = {"id": "sub_1", "created_at": "2026-08-21T10:00:00.000001Z"}
-    assert set(_subject_row("sub_1", doc)) == SUBJECT_COLUMNS
-    assert _subject_doc(_subject_row("sub_1", doc)) == doc
+def test_the_per_credential_subject_decision_is_written_down():
+    """G6.T8 was a product decision, not a defect: linkage decides whether two
+    tenants can tell they verified the same person. A decision nobody can find
+    gets remade by whoever touches the issuance hook next."""
+    assert "A subject is minted per credential" in DOCS
+    # Both halves: the choice, and the two things it costs.
+    assert "per-person revocation" in DOCS
 
 
 def test_trust_level_reads_the_evidence_not_the_intent():

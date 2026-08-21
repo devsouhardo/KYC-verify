@@ -3,8 +3,12 @@
 A credential is what a finished verification leaves behind that outlives the
 session — a signed statement that this subject was verified to this standard,
 that a relying party can check without calling us. The registry rows are the
-issuer's own copy: what was issued, to whom, on what evidence, and whether it
-still stands.
+issuer's own copy: what was issued, on what evidence, and whether it still
+stands.
+
+"To whom" is deliberately not among them. A subject id is minted per credential
+and links to nothing (G6.T8), so the registry can say a credential is revoked
+without ever being able to say two credentials are the same person.
 
 **Trust levels** are the one number a relying party has to understand, so they
 say what evidence is behind the credential and nothing else:
