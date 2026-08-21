@@ -303,3 +303,39 @@ CREATE TABLE level_revisions (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX level_revisions_by_level ON level_revisions (level_id, created_at DESC);
+
+-- subjects/{id} — the person a credential is about (G6.1), stable across the
+-- sessions and tenants that verify them. Deliberately empty of personal data:
+-- it is an identity to hang credentials off, not a profile.
+CREATE TABLE subjects (
+  id         TEXT PRIMARY KEY,                    -- 'sub_…'
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- credentials/{vc_id} — the issuer's own copy of every W3C VC we sign (G6.1).
+-- trust_level: 1 doc-only, 2 doc+liveness, 3 doc+liveness+biometric binding —
+-- a ladder, not a score (services/api/app/vc/__init__.py, docs/credentials.html).
+-- No FK to sessions: a credential must outlive erasure of the session that
+-- earned it, exactly like risk_labels.
+CREATE TABLE verifiable_credentials (
+  vc_id             TEXT PRIMARY KEY,             -- 'vc_…'
+  subject_id        TEXT NOT NULL REFERENCES subjects(id),
+  customer_id       TEXT NOT NULL REFERENCES tenants(id),
+  session_id        TEXT,                         -- the verification it attests, when there was one
+  live              BOOLEAN NOT NULL DEFAULT TRUE,
+  issuer_did        TEXT NOT NULL,                -- did:web:<domain> that signed it
+  payload_jwt       TEXT NOT NULL DEFAULT '',     -- the signed VC-JWT, cleared by erasure
+  claims            JSONB NOT NULL DEFAULT '{}',  -- the disclosed subset, cleared by erasure
+  trust_level       SMALLINT NOT NULL CHECK (trust_level BETWEEN 1 AND 3),
+  issued_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at        TIMESTAMPTZ NOT NULL,
+  revoked           BOOLEAN NOT NULL DEFAULT FALSE,
+  revoked_at        TIMESTAMPTZ,
+  -- The bit this credential owns in the published Bitstring Status List
+  -- (G6.4). Unique per issuer: two credentials sharing a bit means revoking
+  -- one revokes both.
+  status_list_index INTEGER NOT NULL UNIQUE
+);
+CREATE INDEX credentials_by_customer ON verifiable_credentials (customer_id, live, issued_at DESC);
+CREATE INDEX credentials_by_subject ON verifiable_credentials (subject_id, issued_at DESC);
+CREATE INDEX credentials_by_session ON verifiable_credentials (session_id) WHERE session_id IS NOT NULL;

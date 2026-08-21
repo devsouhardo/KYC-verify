@@ -1,0 +1,117 @@
+"""G6.1 — the credential registry's shape, from three angles that drift apart
+independently: the DDL a fresh database is bootstrapped from, the migration an
+existing one is upgraded through, and the doc<->row mapping the Store reads
+them with. Hermetic — parses the SQL text, no database."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from app import vc
+from app.db import _SIMPLE, _credential_doc, _credential_row, _subject_doc, _subject_row
+
+ROOT = Path(__file__).parents[3]
+INIT = (ROOT / "migrations" / "0001_init.sql").read_text()
+MIGRATION = (ROOT / "migrations" / "versions" / "0012_credentials.py").read_text()
+DOCS = (ROOT / "docs" / "credentials.html").read_text()
+
+# The agreed schema (issue G6.1, source doc p12-13) plus the tenancy columns
+# every table in this repo carries. Written out rather than derived so that
+# changing a column has to be a deliberate edit here too.
+CREDENTIAL_COLUMNS = {
+    "vc_id", "subject_id", "customer_id", "session_id", "live", "issuer_did",
+    "payload_jwt", "claims", "trust_level", "issued_at", "expires_at",
+    "revoked", "revoked_at", "status_list_index",
+}
+SUBJECT_COLUMNS = {"id", "created_at"}
+
+
+def _columns(sql: str, table: str) -> set[str]:
+    """Column names out of a CREATE TABLE body: the first word of every line
+    that isn't a table-level constraint."""
+    # The migration's heredoc closes on `        )` and the DDL file on `);`,
+    # so the terminator is the first line that is only a closing paren.
+    body = re.search(rf"CREATE TABLE (?:IF NOT EXISTS )?{table} \((.*?)\n *\)", sql, re.DOTALL)
+    assert body, f"no CREATE TABLE {table}"
+    names = set()
+    for line in body.group(1).splitlines():
+        word = line.strip().split(" ")[0]
+        if word and not word.startswith("--") and word.upper() not in ("PRIMARY", "UNIQUE", "CHECK", "FOREIGN", "CONSTRAINT"):
+            names.add(word)
+    return names
+
+
+@pytest.mark.parametrize("table,expected", [
+    ("verifiable_credentials", CREDENTIAL_COLUMNS),
+    ("subjects", SUBJECT_COLUMNS),
+])
+def test_init_sql_matches_the_agreed_schema(table, expected):
+    assert _columns(INIT, table) == expected
+
+
+@pytest.mark.parametrize("table", ["verifiable_credentials", "subjects"])
+def test_migration_and_init_sql_agree(table):
+    """A fresh database is bootstrapped off 0001_init.sql and an existing one
+    is upgraded through versions/ — a column in one and not the other makes the
+    two quietly different databases running the same code."""
+    assert _columns(MIGRATION, table) == _columns(INIT, table)
+
+
+def test_trust_level_is_constrained_to_the_ladder():
+    for sql in (INIT, MIGRATION):
+        assert "trust_level       SMALLINT NOT NULL CHECK (trust_level BETWEEN 1 AND 3)" in sql
+
+
+def test_status_list_index_is_unique():
+    """Two credentials sharing a bit in the published status list means
+    revoking either one revokes both."""
+    for sql in (INIT, MIGRATION):
+        assert re.search(r"status_list_index INTEGER NOT NULL UNIQUE", sql)
+
+
+def test_collections_are_registered_for_the_sql_store():
+    assert _SIMPLE["credentials"][0] == "verifiable_credentials"
+    assert _SIMPLE["subjects"][0] == "subjects"
+
+
+def test_credential_round_trips_through_the_mapping():
+    doc = {
+        "vc_id": "vc_abc", "subject_id": "sub_1", "customer_id": "cus_local",
+        "session_id": "vs_1", "live": False, "issuer_did": "did:web:example.com",
+        "payload_jwt": "ey.ey.sig", "claims": {"full_name": "A B"}, "trust_level": vc.DOC_LIVENESS,
+        "issued_at": "2026-08-21T10:00:00.000001Z", "expires_at": "2028-08-21T10:00:00.000001Z",
+        "revoked": False, "status_list_index": 7,
+    }
+    row = _credential_row("vc_abc", doc)
+    assert row["revoked_at"] is None
+    assert set(row) == CREDENTIAL_COLUMNS
+    assert _credential_doc(row) == doc
+
+    revoked = {**doc, "revoked": True, "revoked_at": "2026-09-01T00:00:00.000000Z"}
+    assert _credential_doc(_credential_row("vc_abc", revoked)) == revoked
+
+
+def test_subject_round_trips_through_the_mapping():
+    doc = {"id": "sub_1", "created_at": "2026-08-21T10:00:00.000001Z"}
+    assert set(_subject_row("sub_1", doc)) == SUBJECT_COLUMNS
+    assert _subject_doc(_subject_row("sub_1", doc)) == doc
+
+
+def test_trust_level_reads_the_evidence_not_the_intent():
+    assert vc.trust_level({}) == vc.DOC_ONLY
+    # A level that asked for a face step but decided without one is still 1.
+    assert vc.trust_level({"face": {"match": 0.7, "liveness": 0.0}}) == vc.DOC_ONLY
+    assert vc.trust_level({"face": {"match": 0.7, "liveness": 0.95}}) == vc.DOC_LIVENESS
+    # The stored template — not the liveness score — is what makes a later
+    # match possible, so it is what separates 3 from 2.
+    assert vc.trust_level({"face": {"liveness": 0.95}, "face_embed": [0.1, 0.2]}) == vc.BIOMETRIC_BOUND
+
+
+def test_trust_level_semantics_are_documented():
+    """The one number a relying party reads has to be written down where they
+    can find it — the migration docstring and the credentials doc page."""
+    for text in (MIGRATION, DOCS):
+        assert "doc-only" in text
+        assert "biometric binding" in text
+    assert set(vc.TRUST_LEVELS) == {vc.DOC_ONLY, vc.DOC_LIVENESS, vc.BIOMETRIC_BOUND}
