@@ -179,6 +179,44 @@ export interface Diagnosis {
   face_challenge: { prompt: string } | null;
 }
 
+/** One watchlist entry the matcher scored against this applicant. The shape is
+    the local matcher's; the yente provider fills the same keys and leaves
+    aliases, dob and programs empty, so treat those as optional. */
+export interface WatchlistHit {
+  list: string;
+  entry_id: string;
+  score: number;
+  name: string;
+  aliases?: string[];
+  dob?: string;
+  type?: string;
+  programs?: string[];
+}
+
+/** A list as it stood when we searched it. This is the provenance of the
+    search itself rather than of any hit, and it is what makes "no matches"
+    falsifiable: a clean result nobody can check is not a result. */
+export interface WatchlistList {
+  list: string;
+  version: string;
+  loaded_at: string;
+}
+
+export interface Screening {
+  /** Whether this session's level asked for a screening at all. Most levels
+      do not, and those sessions show no screening panel. */
+  required: boolean;
+  /** Whether one actually ran. Required and unchecked is the case a reviewer
+      has to be shown rather than left to infer from an absence. */
+  checked: boolean;
+  /** "watchlist" | "yente", or "" when the step never reached a provider. */
+  provider: string;
+  checked_at?: string;
+  lists: WatchlistList[];
+  hits: WatchlistHit[];
+  flags?: string[];
+}
+
 export interface SessionDetail extends SessionRow {
   extraction: { fields: ExtractedFields; path?: string } | null;
   face: FaceScores | null;
@@ -192,6 +230,9 @@ export interface SessionDetail extends SessionRow {
     }>;
   };
   erased?: boolean;
+  /** Optional because hosting and the API deploy as separate steps: a browser
+      holding the newer bundle can reach an API that predates the field. */
+  screening?: Screening;
   /** Signed, time-limited evidence URLs keyed by artifact name. */
   evidence: Record<string, string>;
   events?: SessionEvent[];
