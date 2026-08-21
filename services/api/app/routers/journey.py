@@ -7,7 +7,7 @@ decision, webhook — lives in app/pipeline.py, shared with the API-only door
 (POST /v1/sessions/{id}/documents and .../liveness)."""
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import state
 from app.auth import require_session_token
@@ -56,6 +56,12 @@ def bootstrap(token: str):
         # into each SDK build (golden rule: thresholds are never in code or
         # images). Native SDKs have no other way to read the level.
         "quality": {"blur_min": t["capture_blur_min"], "glare_max": t["capture_glare_max"]},
+        # G9.2: lets the slow-wait screens tell a resuming applicant they can
+        # safely close the tab. True whether the email came from the tenant at
+        # session creation (POST /v1/sessions) or from the applicant's own
+        # opt-in at consent below — notify_session (app/notify) treats both
+        # the same way.
+        "notify_opt_in": bool((doc.get("metadata") or {}).get("notifications", {}).get("email")),
     }
 
 
@@ -84,6 +90,19 @@ class Signals(BaseModel):
 
 class ConsentBody(TokenBody):
     signals: Signals | None = None
+    # G9.2: the applicant's own opt-in for a result email, for the hosted link
+    # that never carried a tenant-supplied applicant_email (POST /v1/sessions).
+    # Email only — SMS needs a phone number and no capture screen in the
+    # hosted journey collects one.
+    email: str = Field(default="", max_length=254)
+
+    @field_validator("email")
+    @classmethod
+    def valid_email(cls, value: str) -> str:
+        value = value.strip()
+        if value and (value.count("@") != 1 or "." not in value.rsplit("@", 1)[1]):
+            raise ValueError("email must be a valid email address")
+        return value
 
 
 def _merge_signals(session_id: str, **parts) -> None:
@@ -116,8 +135,16 @@ def consent(body: ConsentBody, request: Request):
         parts["network"] = facts
     if parts:
         _merge_signals(doc["id"], **parts)
+    if body.email:
+        # Merged, not replaced, so this can never clobber a contact the tenant
+        # already supplied at session creation — same shape as _merge_signals.
+        store().update_session(doc["id"], lambda d: {
+            **d,
+            "metadata": {**d.get("metadata", {}), "notifications": {**(d.get("metadata", {}).get("notifications") or {}), "email": body.email}},
+        })
     emit(doc["customer_id"], "verification.started", _thin(doc), live=doc.get("live", True))
-    return {"status": doc["status"]}
+    notify_opt_in = bool(body.email or (doc.get("metadata") or {}).get("notifications", {}).get("email"))
+    return {"status": doc["status"], "notify_opt_in": notify_opt_in}
 
 
 class DiscloseBody(TokenBody):

@@ -200,9 +200,19 @@ export const api = {
   },
 
   /** `signals` is the device-hint payload collected at the consent screen
-      (lib/signals.ts); omitting it is a supported, fully working flow. */
-  consent(signals?: Signals): Promise<{ status: SessionStatus }> {
-    return post<{ status: SessionStatus }>("/j/consent", signals ? { signals } : {});
+      (lib/signals.ts); omitting it is a supported, fully working flow.
+      `email` is the applicant's own decision-notify opt-in (G9.2); omit it
+      when they didn't check the box, or when the tenant already supplied one
+      at session creation. */
+  async consent(signals?: Signals, email?: string): Promise<{ status: SessionStatus; notify_opt_in?: boolean }> {
+    const res = await post<{ status: SessionStatus; notify_opt_in?: boolean }>("/j/consent", {
+      ...(signals ? { signals } : {}),
+      ...(email ? { email } : {}),
+    });
+    // Server truth, folded into the bootstrap the rest of the journey already
+    // reads from — no separate place to remember this.
+    if (journey.bootstrap) journey.bootstrap = { ...journey.bootstrap, notify_opt_in: res.notify_opt_in ?? journey.bootstrap.notify_opt_in };
+    return res;
   },
 
   /** Fast pass (G6.5): the holder's selective-disclosure choice. Only the

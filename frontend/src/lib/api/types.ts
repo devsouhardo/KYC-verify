@@ -66,6 +66,11 @@ export interface SessionBootstrap {
       from. Empty on a full verification. */
   disclosure?: string[];
   redirect_url: string | null;
+  /** True once a decision email is on file for this session — from the
+      tenant at creation or the applicant's own opt-in at consent (G9.2).
+      Lets the slow-wait screens tell a resuming applicant they can close
+      the tab. */
+  notify_opt_in?: boolean;
 }
 
 export interface UploadTarget {
