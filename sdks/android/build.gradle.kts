@@ -1,6 +1,11 @@
 plugins {
-    id("com.android.library") version "8.7.3"
-    kotlin("android") version "1.9.24"
+    // Versionless here so this module composes cleanly as a Gradle subproject
+    // (e.g. sdks/react-native's example host `include(':veritas-sdk')`),
+    // which resolves plugins from the including build's own classpath and
+    // conflicts if this file also pins a version. Standalone builds still get
+    // a pinned version from settings.gradle.kts's pluginManagement below.
+    id("com.android.library")
+    kotlin("android")
 }
 
 android {
