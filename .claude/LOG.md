@@ -86,3 +86,7 @@ one. No `terraform` binary in this environment, so the Terraform is hand-reviewe
 docs, not `validate`d; the live staging cert/curl check needs an actual apply with a real tenant
 domain, left for whoever runs it.
 Refs: issue #81; PR #221.
+
+## 2026-08-22 · G11.2 wave 1: 20 countries of document coverage · #ml #product
+What: Country coverage now ships behind a per-entry `enabled` flag; twenty target markets covered by fifteen national IDs plus one generic ICAO passport entry with a country allowlist, in four stacked PRs of ~5. Adding a country is one registry JSON plus fixtures — the classifier, Gemini prompt, manifest validator and fixture generator all read the registry. Eval bar defined at 95%/95% and enforced by `run_classify_eval.py --min-accuracy`; measured 100%/100% over 368 fixtures. Three latent fixture-generator bugs found on the way: glare placed off-card, glare too weak to saturate, and the reverse-side QR block thinned off the serial so some backs read as fronts.
+Refs: [#86](https://github.com/ledgercross-team/veritas-serverless/issues/86), PRs [#224](https://github.com/ledgercross-team/veritas-serverless/pull/224) [#225](https://github.com/ledgercross-team/veritas-serverless/pull/225) [#226](https://github.com/ledgercross-team/veritas-serverless/pull/226) [#227](https://github.com/ledgercross-team/veritas-serverless/pull/227), docs/index.html (updated), docs/api.html (updated).

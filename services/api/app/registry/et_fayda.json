@@ -1,0 +1,19 @@
+{
+  "id": "et_fayda",
+  "name": "Ethiopia Fayda National ID",
+  "country": "ET",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]}
+  ],
+  "extraction_hints": {
+    "markers": ["fayda", "federal democratic republic of ethiopia"]
+  },
+  "classify_hints": {
+    "accent": [131, 88, 81]
+  }
+}

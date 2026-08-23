@@ -1,0 +1,20 @@
+{
+  "id": "th_nid",
+  "name": "Thailand National ID Card",
+  "country": "TH",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "extraction_hints": {
+    "markers": ["thai national id card", "บัตรประจำตัวประชาชน"]
+  },
+  "classify_hints": {
+    "accent": [124, 72, 104]
+  }
+}

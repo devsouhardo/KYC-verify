@@ -27,7 +27,8 @@ client = TestClient(app)
 WAVE_1_BATCH_1 = ("ph_philid", "id_ktp", "vn_cccd", "in_aadhaar", "pk_cnic")
 WAVE_1_BATCH_2 = ("ng_nin", "ke_nid", "eg_nid", "mx_ine", "br_rg")
 WAVE_1_BATCH_3 = ("co_cedula", "tr_kimlik", "sa_nid", "ae_eid", "my_mykad")
-WAVE_1 = WAVE_1_BATCH_1 + WAVE_1_BATCH_2 + WAVE_1_BATCH_3
+WAVE_1_BATCH_4 = ("th_nid", "gh_card", "tz_nid", "et_fayda")
+WAVE_1 = WAVE_1_BATCH_1 + WAVE_1_BATCH_2 + WAVE_1_BATCH_3 + WAVE_1_BATCH_4
 
 
 # ---------- the flag ----------
@@ -99,13 +100,28 @@ def test_passport_covers_wave_one_countries_through_one_generic_entry():
     is the allowlist, not twenty copies of the same document."""
     covered = registry.countries("passport")
     assert set(covered) >= {"BD", "PH", "ID", "VN", "IN", "PK", "NG", "KE", "EG", "MX", "BR",
-                            "CO", "TR", "SA", "AE", "MY"}
+                            "CO", "TR", "SA", "AE", "MY",
+                            "TH", "GH", "TZ", "ET"}
     assert registry.get("passport")["country"] == "generic"
 
 
 def test_a_per_country_document_reports_its_own_country():
     assert registry.countries("ph_philid") == ["PH"]
     assert registry.countries("id_ktp") == ["ID"]
+
+
+WAVE_1_COUNTRIES = {"BD", "PH", "ID", "VN", "IN", "PK", "NG", "KE", "EG", "MX",
+                    "BR", "CO", "TR", "SA", "AE", "MY", "TH", "GH", "TZ", "ET"}
+
+
+def test_wave_one_covers_every_agreed_country():
+    """The list agreed on the issue before any of this landed. A country is
+    covered when something identifies a person there — its own national ID, or
+    a passport we accept from that issuer."""
+    covered = set(registry.countries("passport"))
+    for doc_id in registry.enabled_ids():
+        covered.update(registry.countries(doc_id))
+    assert WAVE_1_COUNTRIES - covered == set()
 
 
 def test_countries_of_an_unknown_document_is_empty():

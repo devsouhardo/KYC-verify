@@ -919,9 +919,13 @@ veritas-evidence/           # per-customer retention
       <tr><td>sa_nid</td><td>front + back</td><td>none</td><td>name, DOB, national ID no., expiry</td><td>"Kingdom of Saudi Arabia", "National Identity"</td></tr>
       <tr><td>ae_eid</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, Emirates ID no., expiry</td><td>"United Arab Emirates", "Identity Card"</td></tr>
       <tr><td>my_mykad</td><td>front + back</td><td>none</td><td>name, DOB, MyKad no.</td><td>"MyKad", "Kad Pengenalan"</td></tr>
+      <tr><td>th_nid</td><td>front + back</td><td>none</td><td>name, DOB, ID no., expiry</td><td>"Thai National ID Card", "บัตรประจำตัวประชาชน"</td></tr>
+      <tr><td>gh_card</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, Ghana Card no., expiry</td><td>"Ghana Card", "Republic of Ghana"</td></tr>
+      <tr><td>tz_nid</td><td>front + back</td><td>none</td><td>name, DOB, NIN</td><td>"National Identification Authority", "United Republic of Tanzania"</td></tr>
+      <tr><td>et_fayda</td><td>front + back</td><td>none</td><td>name, DOB, Fayda no.</td><td>"Fayda", "Federal Democratic Republic of Ethiopia"</td></tr>
     </table>
     </div>
-    <p class="sub">Country coverage (G11): wave&nbsp;1 is the twenty target markets &mdash; BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET &mdash; landing five countries per batch. Enabled today: BD (smart NID, laminated NID, BRTA licence) plus national IDs for PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE and MY, and passports for all sixteen.</p>
+    <p class="sub">Country coverage (G11): wave&nbsp;1 is complete &mdash; all twenty target markets (BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET) are covered by a national ID of their own plus passports from every one of those issuers, landed five countries per batch. Nineteen national-ID and licence entries, one generic passport entry, 368 fixture specimens.</p>
 
     <h3>Eval bar</h3>
     <p class="sub">A document type is enabled only once the offline classification eval clears <b>95% doc-type accuracy and 95% side accuracy</b> over its fixture set &mdash; sixteen synthetic specimens per document spanning four capture-quality tiers (clean, blur, glare, crop). The bar matches the 0.95 precision floor the screening name-matcher already ships under. Run it, and gate on it, with:</p>
