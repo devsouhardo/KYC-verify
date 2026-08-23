@@ -14,7 +14,7 @@ reality diverges.
 | `infra/terraform/` | All GCP resources; `envs/{dev,prod}.tfvars` |
 | `e2e/` | The gate: `run.sh` = API smoke + GUI screenshot walk |
 | `scripts/` | `dev-local.sh`, `deploy.sh` (bootstrap), `promote.sh` (prod), `mint-key.py`, `set-dashboard-claims.py` |
-| `.claude/skills/` | `dev-local`, `verify` — read these before running/shipping |
+| `.claude/skills/` | `dev-local`, `verify` — read before running/shipping; `new-loop` — spin up a domain |
 
 ## Branch rules
 
