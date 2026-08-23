@@ -1,0 +1,15 @@
+{
+  "name": "veritas-react-native-example",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@veritas/react-native": "..",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.0"
+  }
+}

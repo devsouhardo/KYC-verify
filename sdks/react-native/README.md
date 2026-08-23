@@ -1,0 +1,114 @@
+# `@veritas/react-native`
+
+React Native event bridge for the native Veritas iOS and Android SDKs. The
+bridge has no webview. The platform module owns camera permissions, native
+document/selfie capture, signed uploads, and the `/j/face` challenge loop.
+JavaScript receives the same four lifecycle events as the Web SDK.
+
+## Usage
+
+The session token is the last path segment of the URL returned by
+`POST /v1/sessions`. Pass the token and the verify origin over your app's
+authenticated channel; do not put an API key in the app.
+
+```tsx
+import { Veritas } from "@veritas/react-native";
+
+const verification = Veritas.mount({
+  token: sessionToken,
+  baseURL: "https://verify.example",
+  onEvent: (type, payload) => eventLog.push({ type, payload }),
+  onComplete: ({ status }) => showPendingState(status),
+  onError: ({ code }) => showRetry(code),
+});
+
+// On screen unmount or navigation away:
+verification.unmount();
+```
+
+When the existing Web-SDK session URL is already available, `url` is accepted
+and its origin/token are derived automatically:
+
+```ts
+const verification = Veritas.start({ url: session.url, onEvent });
+```
+
+The repository example opts into the bundled native coordinator with
+`autoCapture: true`. It presents consent, document front/back capture,
+extraction, confirmation, and selfie liveness in that order, while keeping the
+event surface above unchanged. Production hosts can omit the option and supply
+their own native navigation around the same SDK capture classes.
+
+The coordinator names its `step` events after the Web SDK's own route
+vocabulary — `consent`, `capture`, `extracting`, `confirm`, `selfie`,
+`result` — so a customer's analytics keeps working when the same journey moves
+from the web embed to this bridge. The first `step` after `ready` is the
+session's own next step from `GET /j/session` (`document` or `face`), which is
+what a host without the coordinator sees on its own.
+
+`onEvent` is called as `(type, payload)` with exactly these payload keys:
+
+| Event | Payload |
+| --- | --- |
+| `ready` | `{ status }` |
+| `step` | `{ name }` |
+| `completed` | `{ status }` |
+| `error` | `{ code }` |
+
+There is no `unsupported_browser` event on native platforms. A missing,
+expired, or unloadable session reports `{ code: "unavailable" }`.
+
+## Native installation
+
+The package registers a module named `VeritasNative` and listens on the
+`VeritasEvent` channel. Add the platform source from this package to the host
+app's native target, then link the corresponding native SDK (`sdks/ios` as a
+Swift package on iOS; `sdks/android` as the Android library). The module's
+`start` method bootstraps the session and forwards capture-coordinator events;
+the platform capture classes remain the source of camera and upload behavior.
+
+React Native's `NativeEventEmitter` requires the native module to implement
+`addListener` and `removeListeners`; both included adapters do so.
+
+Because capture is native, the host app carries the camera declarations: an
+`NSCameraUsageDescription` string in the iOS `Info.plist`, and the
+`android.permission.CAMERA` entry the bridge's own manifest already merges into
+the Android host.
+
+For a repository-local React Native example host that uses CocoaPods, the
+SwiftPM target can be exposed without adding native SPM support to the
+generated Xcode project. Add the checked-in wrapper podspec to the host's
+`Podfile` and run `pod install`:
+
+```ruby
+pod 'VeritasSDK', :path => '/path/to/veritas-serverless/sdks/react-native/example'
+```
+
+The wrapper is intentionally repository-local: its `Sources/VeritasSDK`
+entries point at the implementation in `sdks/ios/Sources/VeritasSDK`, so the
+Swift package remains the source of truth. The React Native podspec declares
+`VeritasSDK` as its native module dependency.
+
+## Example app
+
+`example/` is a small host app screen that mounts the bridge, opts into the
+native coordinator, and renders a timestamped event log. Set
+`VERITAS_SESSION_TOKEN` and `VERITAS_BASE_URL` in its native build
+configuration, then run it on a real Android emulator and an iOS Simulator to
+exercise the sandbox journey. Save the screen recording and event-log diff as
+PR evidence; when a simulator has no camera device, the native screen
+explicitly offers a local sandbox JPEG fixture while physical devices use the
+camera path.
+
+## Contract check
+
+From the repository root:
+
+```sh
+python3 sdks/scripts/check-event-contract.py
+cd sdks/react-native
+npm ci --no-audit --no-fund
+npm run build
+npm test
+npm pack --dry-run
+```

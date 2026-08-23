@@ -10,13 +10,15 @@ wrapper (G8); each SDK drives `/j/*` directly and owns its own camera UI.
 | Package | Path | What it is |
 |---|---|---|
 | iOS | `ios/` | Swift Package (`VeritasSDK`) — AVFoundation document front/back capture, edge guide, quality gate, and signed PUT |
-| Android | `android/` | Android library (`com.veritas:veritas-sdk`) — CameraX document capture with the edge guide and the quality gate ([README](android/README.md)). Selfie/liveness lands in G8.3 |
-| React Native | `react-native/` | `@veritas/react-native` — bridges the two native modules above; no capture UI of its own. Lands in G8.6 |
+| Android | `android/` | Android library (`com.veritas:veritas-sdk`) — CameraX document + selfie/liveness capture with edge guide and quality gate ([README](android/README.md)) |
+| React Native | `react-native/` | `@veritas/react-native` — bridges the two native modules above and forwards the shared lifecycle event contract; no capture UI of its own ([package guide](react-native/README.md)) |
 
-iOS and Android ship document capture; React Native remains a thin bridge
-scaffold. iOS selfie capture and liveness land in the platform-specific issues
-above. Both native document modules use the contract's Laplacian-variance /
-saturated-pixel gate and fetch its thresholds from `GET /j/session`.
+iOS and Android ship document + selfie capture; React Native is a thin bridge
+over those native modules. The RN package owns no camera UI: it starts the
+platform flow and forwards `ready`, `step`, `completed`, and `error` using the
+same payload keys as the Web SDK. Both native modules use the contract's
+Laplacian-variance / saturated-pixel gate and fetch its thresholds from
+`GET /j/session`.
 
 ## iOS document capture
 
