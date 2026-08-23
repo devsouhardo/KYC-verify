@@ -12,8 +12,8 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 # A real JPEG, drawn once and checked in as base64 so this script needs no
 # image tooling on the runner.
-FRONT=$(mktemp /tmp/veritas-front-XXXX.jpg)
-base64 -d fixtures/specimen.jpg.b64 > "$FRONT"
+FRONT=$(mktemp /tmp/veritas-front-XXXXXX.jpg)
+base64 -d < fixtures/specimen.jpg.b64 > "$FRONT"
 trap 'rm -f "$FRONT"' EXIT
 
 LEVEL=$(api "$API_URL/v1/levels" | jq -r '.data[0].id')
@@ -48,7 +48,7 @@ echo "passive-only -> $(jq -c '{status, reasons: .decision.reasons}' <<<"$ch")"
 [ "$(jq -r '.prompt // "none"' <<<"$ch")" = none ] || fail "API door issued an active challenge"
 
 # 4. Signed PDF report for the approved session, and the signature checks out.
-REPORT=$(mktemp /tmp/veritas-report-XXXX.pdf)
+REPORT=$(mktemp /tmp/veritas-report-XXXXXX.pdf)
 fid=$(curl -s -D /tmp/veritas-report-headers -H "Authorization: Bearer $TEST_KEY" \
   "$API_URL/v1/sessions/$sid/report" -o "$REPORT" -w '' ; grep -i '^x-veritas-file-id' /tmp/veritas-report-headers | tr -d '\r' | awk '{print $2}')
 head -c 4 "$REPORT" | grep -q '%PDF' || fail "report is not a PDF"
@@ -78,7 +78,7 @@ echo "batch -> $(jq -c '{created, failed, codes: [.data[] | .error.code // "ok"]
 
 # 6. Not-a-JPEG is rejected before any pipeline spend.
 out=$(new_session "api-badbytes-$RANDOM"); bad_sid=$(jq -r .id <<<"$out")
-BAD=$(mktemp /tmp/veritas-bad-XXXX.gif); printf 'GIF89a not a jpeg' > "$BAD"
+BAD=$(mktemp /tmp/veritas-bad-XXXXXX.gif); printf 'GIF89a not a jpeg' > "$BAD"
 code=$(api -o /tmp/veritas-bad-resp.json -w '%{http_code}' -X POST "$API_URL/v1/sessions/$bad_sid/documents" -F "front=@$BAD")
 rm -f "$BAD"
 [ "$code" = 400 ] || fail "non-JPEG upload returned $code, wanted 400"
@@ -89,7 +89,7 @@ echo "non-JPEG -> $code $(jq -c .error.code /tmp/veritas-bad-resp.json)"
 # is only worth it locally — against a deployed API it would cost a slow
 # upload on every deploy, and the unit suite already pins the per-side cap.
 if [[ "$API_URL" == *localhost* || "$API_URL" == *127.0.0.1* ]]; then
-  BIG=$(mktemp /tmp/veritas-big-XXXX.jpg); { printf '\xff\xd8\xff\xe0'; head -c 17000000 /dev/zero; } > "$BIG"
+  BIG=$(mktemp /tmp/veritas-big-XXXXXX.jpg); { printf '\xff\xd8\xff\xe0'; head -c 17000000 /dev/zero; } > "$BIG"
   code=$(api -o /tmp/veritas-big-resp.json -w '%{http_code}' -X POST "$API_URL/v1/sessions/$bad_sid/documents" -F "front=@$BIG")
   rm -f "$BIG"
   [ "$code" = 413 ] || fail "oversized upload returned $code, wanted 413"
