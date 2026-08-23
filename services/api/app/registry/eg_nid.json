@@ -1,0 +1,20 @@
+{
+  "id": "eg_nid",
+  "name": "Egypt National ID Card",
+  "country": "EG",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "extraction_hints": {
+    "markers": ["arab republic of egypt", "بطاقة تحقيق الشخصية"]
+  },
+  "classify_hints": {
+    "accent": [95, 129, 76]
+  }
+}

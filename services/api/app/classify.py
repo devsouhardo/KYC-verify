@@ -73,7 +73,7 @@ class Classifier(Protocol):
 # That is what lets one colour feature carry twenty-plus document types — they
 # are spread around a circle rather than crowded into a blob.
 ACCENTS = {doc_id: tuple(registry.get(doc_id)["classify_hints"]["accent"]) for doc_id in DOC_TYPES}
-SIDE_FREQ_MIN = 0.040  # fixtures: front max 0.036, back min 0.045
+SIDE_FREQ_MIN = 0.10  # fixtures: front max 0.040, back min 0.164 — sits mid-gap
 
 
 def _png_rgb(data: bytes) -> tuple[int, int, bytes] | None:

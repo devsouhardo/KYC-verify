@@ -17,6 +17,6 @@
     "mrz_side": "back"
   },
   "classify_hints": {
-    "accent": [42, 135, 123]
+    "accent": [41, 135, 123]
   }
 }

@@ -27,12 +27,44 @@ band, crop = the card shifted so an edge is cut off. Run from anywhere:
 """
 
 import json
+import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent / "docs"
 W, H = 400, 260
+
+# app.doc_quality counts pixels at or above this luminance as blown-out glare.
+GLARE_LUMA = 245
+
+
+def _luma(rgb: tuple) -> float:
+    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
+
+# Basis of the plane chromaticities live in, matching app.classify: a card's
+# identity to the offline classifier is the angle of its accent around neutral
+# grey, so a new document is placed by choosing an unused angle.
+_E1 = (2**-0.5, -(2**-0.5), 0.0)
+_E2 = (6**-0.5, 6**-0.5, -2 * 6**-0.5)
+
+
+def colours(hue: float) -> dict:
+    """(band, bg) for a card whose accent sits at `hue` degrees.
+
+    Derived rather than hand-picked, because both of the ways a hand-picked
+    pair goes wrong are silent: a band too close to a neighbour's angle only
+    shows up as an eval regression, and a background bright enough to read as
+    blown-out glare only shows up as a capture-quality failure in another
+    service. The background is a pale wash of the same hue, held well under
+    GLARE_LUMA so the clean tier stays clean."""
+    t = math.radians(hue)
+    chroma = [1 / 3 + 0.16 * (math.cos(t) * _E1[i] + math.sin(t) * _E2[i]) for i in range(3)]
+    band = tuple(max(8, min(200, round(c * 300))) for c in chroma)
+    bg = tuple(round(c + (238 - c) * 0.94) for c in band)
+    return {"band": band, "bg": bg}
+
 
 STYLE = {
     "bd_nid_smart": {"band": (10, 106, 94), "bg": (232, 244, 242), "title": "BANGLADESH NATIONAL ID", "tag": "SMART NID"},
@@ -47,15 +79,13 @@ STYLE = {
     "vn_cccd": {"band": (92, 153, 85), "bg": (232, 242, 231), "title": "SOCIALIST REPUBLIC OF VIET NAM", "tag": "CCCD"},
     "in_aadhaar": {"band": (75, 149, 105), "bg": (230, 242, 235), "title": "AADHAAR", "tag": "UIDAI"},
     "pk_cnic": {"band": (125, 67, 137), "bg": (241, 230, 243), "title": "NATIONAL IDENTITY CARD", "tag": "NADRA"},
+    # G11.2 wave 1, batch 2.
+    "ng_nin": {**colours(70), "title": "FEDERAL REPUBLIC OF NIGERIA", "tag": "NIN"},
+    "ke_nid": {**colours(99), "title": "REPUBLIC OF KENYA", "tag": "ID"},
+    "eg_nid": {**colours(129), "title": "ARAB REPUBLIC OF EGYPT", "tag": "NID"},
+    "mx_ine": {**colours(159), "title": "INSTITUTO NACIONAL ELECTORAL", "tag": "INE"},
+    "br_rg": {**colours(188), "title": "REPUBLICA FEDERATIVA DO BRASIL", "tag": "RG"},
 }
-
-# app.doc_quality counts pixels at or above this luminance as blown-out glare.
-GLARE_LUMA = 245
-
-
-def _luma(rgb: tuple) -> float:
-    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
-
 
 FONT_CANDIDATES = [
     "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
@@ -120,12 +150,15 @@ def _card(doc_type: str, side: str, serial: str) -> Image.Image:
                 d.text((185, 230), "ISSUED BY BRTA ▪ SYNTHETIC", font=small, fill=s["band"])
     else:
         d.text((22, 72), f"REVERSE SIDE ▪ {s['tag']} ▪ SYNTHETIC SECURITY GRAPHICS", font=small, fill=s["band"])
-        # deterministic QR-ish block keyed off the serial
-        seed = sum(ord(c) * (i + 1) for i, c in enumerate(serial))
-        # checkerboard-dominant so the side detector's 2-D alternation survives blur
+        # QR-ish block: a full checkerboard, every cell painted. The side
+        # detector reads 2-D alternation, and thinning the grid off the serial
+        # (as this once did) left some backs sparse enough to read as fronts —
+        # a coin flip per specimen, which is not what a fixture is for. The
+        # serial's variation belongs in the text below, not in the one feature
+        # the classifier keys on.
         for row in range(6):
             for col in range(8):
-                if (row + col) % 2 == 0 and (seed >> ((row * 8 + col) % 29)) & 3 != 0:
+                if (row + col) % 2 == 0:
                     d.rectangle([30 + col * 16, 96 + row * 16, 44 + col * 16, 110 + row * 16], fill=(15, 15, 15))
         y = 96
         for i in range(1, 6):
@@ -146,7 +179,11 @@ def _apply_tier(img: Image.Image, tier: str, index: int) -> Image.Image:
         # to start at or before 180, or the highest index paints most of its
         # glare into the margin and the "glare" tier quietly stops degrading.
         x = 20 + (index % 4) * 50
-        gd.ellipse([x, -40, x + 220, H - 60], fill=170)
+        # Bright enough that the hot spot saturates over card background rather
+        # than merely lightening it: the capture-quality gate counts pixels at
+        # 245+, so a softer wash leaves a "glare" specimen grading as clean
+        # wherever it happens to fall over darker artwork.
+        gd.ellipse([x, -40, x + 220, H - 60], fill=210)
         glare = glare.filter(ImageFilter.GaussianBlur(28))
         return Image.composite(Image.new("RGB", (W, H), (255, 255, 255)), img, glare)
     if tier == "crop":
