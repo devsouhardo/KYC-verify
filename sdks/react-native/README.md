@@ -58,6 +58,20 @@ the platform capture classes remain the source of camera and upload behavior.
 React Native's `NativeEventEmitter` requires the native module to implement
 `addListener` and `removeListeners`; both included adapters do so.
 
+For a repository-local React Native example host that uses CocoaPods, the
+SwiftPM target can be exposed without adding native SPM support to the
+generated Xcode project. Add the checked-in wrapper podspec to the host's
+`Podfile` and run `pod install`:
+
+```ruby
+pod 'VeritasSDK', :path => '/path/to/veritas-serverless/sdks/react-native/example'
+```
+
+The wrapper is intentionally repository-local: its `Sources/VeritasSDK`
+entries point at the implementation in `sdks/ios/Sources/VeritasSDK`, so the
+Swift package remains the source of truth. The React Native podspec declares
+`VeritasSDK` as its native module dependency.
+
 ## Example app
 
 `example/` is a small host app screen that mounts the bridge and renders a

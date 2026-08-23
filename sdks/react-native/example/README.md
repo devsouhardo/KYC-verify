@@ -16,7 +16,17 @@ npx react-native run-android
 For an iOS simulator use the host-reachable API URL and run
 `npx react-native run-ios --simulator '<available device>'`. The native
 module must be linked as `VeritasNative` and the host app must link
-`sdks/ios`/`sdks/android` as described in the package README.
+`sdks/ios`/`sdks/android` as described in the package README. For a
+repository-local generated host, add the local SwiftPM wrapper before
+installing pods:
+
+```ruby
+pod 'VeritasSDK', :path => '/path/to/veritas-serverless/sdks/react-native/example'
+```
+
+The repository-local wrapper podspec uses the `sdks/ios` source files through
+its local `Sources/VeritasSDK` view; no SwiftPM package needs to be added to
+the host's Xcode project.
 
 For the issue's sandbox evidence, record one complete Android emulator run and
 one complete iOS Simulator run, then diff the screen's event log against

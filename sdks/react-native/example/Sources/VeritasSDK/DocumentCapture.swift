@@ -1,0 +1,1 @@
+../../../../ios/Sources/VeritasSDK/DocumentCapture.swift

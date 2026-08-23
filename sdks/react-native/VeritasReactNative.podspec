@@ -10,5 +10,6 @@ Pod::Spec.new do |s|
   s.platform         = :ios, '14.0'
   s.source_files     = 'ios/**/*.{h,m,mm,swift}'
   s.dependency 'React-Core'
+  s.dependency 'VeritasSDK'
   s.swift_version    = '5.9'
 end

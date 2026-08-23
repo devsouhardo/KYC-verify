@@ -1,0 +1,1 @@
+../../../../ios/Sources/VeritasSDK/LivenessCapture.swift
