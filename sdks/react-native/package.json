@@ -5,11 +5,18 @@
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
   "files": [
-    "lib"
+    "lib",
+    "android",
+    "ios",
+    "example",
+    "README.md",
+    "VeritasReactNative.podspec"
   ],
   "scripts": {
     "build": "tsc",
-    "test": "node --test lib/index.test.js"
+    "test": "node --test lib/index.test.js",
+    "example:typecheck": "tsc -p example",
+    "pack:check": "npm pack --dry-run"
   },
   "peerDependencies": {
     "react": "*",

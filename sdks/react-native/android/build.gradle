@@ -1,0 +1,21 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+android {
+    namespace 'com.veritas.reactnative'
+    compileSdk 35
+
+    defaultConfig {
+        minSdk 24
+    }
+}
+
+dependencies {
+    // The host React Native app supplies the matching react-android version.
+    compileOnly 'com.facebook.react:react-android'
+    // Link sdks/android in the host app; this package intentionally does not
+    // publish a second copy of the native capture library.
+    compileOnly project(':veritas-sdk')
+}
