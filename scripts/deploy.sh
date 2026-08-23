@@ -49,6 +49,12 @@ if ! gcloud secrets describe api-key-pepper >/dev/null 2>&1; then
   head -c 32 /dev/urandom | base64 | gcloud secrets versions add api-key-pepper --data-file=-
 fi
 
+# Every other secret Cloud Run reads needs a version before the apply that
+# wires it. On a first run terraform has not created the shells yet, so this
+# skips them and the apply fails on the revision; run deploy.sh again and it
+# fills them in. Never overwrites a value set out-of-band.
+PROJECT="$PROJECT" "$(dirname "$0")/ensure-secrets.sh"
+
 echo "==> terraform apply"
 (
   cd infra/terraform
@@ -71,24 +77,20 @@ Done. Remaining manual steps (once):
      One-time first: add the project at console.firebase.google.com.
   2. Identity processors (passport/DL) need type enablement in the console once,
      then re-apply with -var enable_identity_processors=true.
-  3. Signing keys, before the first apply that wires them — Cloud Run will not
-     start a revision whose secret points at a secret with no versions:
-       for s in report-signing-key credential-signing-key; do
-         gcloud secrets describe "\$s" >/dev/null 2>&1 || gcloud secrets create "\$s" --replication-policy=automatic
-         python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip('='))" \\
-           | gcloud secrets versions add "\$s" --data-file=-
-       done
-     Two different keys on purpose (G6.T6): reports and credentials do not
-     recover the same way from a compromise. If credentials were already issued
-     under the report key, follow the cutover in docs/credentials.html first.
-  4. Stripe secrets (G7.1), same rule — the revision will not start without a
-     version, even in an environment that does no billing:
+  3. Real values for the secrets scripts/ensure-secrets.sh bootstrapped. It
+     generated the two signing keys (G6.T6: reports and credentials do not
+     recover the same way from a compromise, so never point them at one key)
+     and left the rest switched off. Replace what this environment actually
+     uses — a new version wins, the bootstrap one is never reused:
        gcloud secrets versions add stripe-api-key --data-file=-        # restricted key
        gcloud secrets versions add stripe-webhook-secret --data-file=-  # whsec_... from the
        # endpoint you point at \$API_URL/billing/stripe/webhook
-     No billing here? Add an empty version to each; the client then refuses to
-     call and the webhook door answers 503.
-  5. Mint the first key + customer + level:
+       gcloud secrets versions add sendgrid-api-key --data-file=-
+     Leave one blank and it stays off: the Stripe client refuses to call, the
+     webhook door answers 503, mail stays unsent. If credentials were already
+     issued under the report key, follow the cutover in docs/credentials.html
+     before touching credential-signing-key.
+  4. Mint the first key + customer + level:
        GCP_PROJECT=$PROJECT python scripts/mint-key.py "First Customer"
-  6. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./e2e/run.sh
+  5. Smoke: API_URL=$API_URL TEST_KEY=<vk_test_...> ./e2e/run.sh
 NEXT
