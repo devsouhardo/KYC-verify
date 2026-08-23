@@ -8,15 +8,19 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter
 import com.veritas.sdk.JourneyClient
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
 import java.util.concurrent.Executors
 
 /**
  * React Native adapter for the Android native SDK.
  *
  * Capture screens stay native (DocumentCapture/LivenessCapture); this class
- * owns only bootstrap and the event translation boundary. A host's native
- * capture coordinator calls emitStep/emitCompleted/emitError as each native
- * screen advances, keeping JS payloads identical to the Web SDK.
+ * owns bootstrap, the optional example coordinator launch, and the event
+ * translation boundary. The coordinator is opt-in so existing hosts keep the
+ * original bootstrap-only behavior while the repository example can exercise
+ * the complete native journey.
  */
 class VeritasReactModule(context: ReactApplicationContext) :
     ReactContextBaseJavaModule(context) {
@@ -42,6 +46,16 @@ class VeritasReactModule(context: ReactApplicationContext) :
                 val bootstrap = journey.bootstrap()
                 emit("ready", mapOf("status" to bootstrap.status))
                 bootstrap.steps.firstOrNull()?.let { emitStep(it) }
+                if (options.hasKey("autoCapture") && options.getBoolean("autoCapture")) {
+                    Handler(Looper.getMainLooper()).post {
+                        val host = reactApplicationContext.currentActivity
+                        if (host is Activity) {
+                            CaptureActivity.launch(host, journey, bootstrap, this)
+                        } else {
+                            emitError("unavailable")
+                        }
+                    }
+                }
                 promise.resolve(null)
             } catch (_: Exception) {
                 emitError("unavailable")

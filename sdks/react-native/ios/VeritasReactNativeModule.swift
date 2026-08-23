@@ -1,13 +1,14 @@
 import Foundation
 import React
 import VeritasSDK
+import UIKit
 
 /**
  * React Native adapter for the iOS native SDK.
  *
- * Camera UI stays in DocumentCapture/LivenessCapture. The host's native
- * coordinator calls emitStep/emitCompleted/emitError as screens advance; this
- * adapter only translates those native states into the shared event contract.
+ * Camera UI stays in DocumentCapture/LivenessCapture. The bundled example
+ * coordinator is opt-in through `autoCapture`; existing hosts can continue to
+ * provide their own coordinator while receiving the same event contract.
  */
 @objc(VeritasNative)
 final class VeritasReactNativeModule: RCTEventEmitter {
@@ -42,6 +43,17 @@ final class VeritasReactNativeModule: RCTEventEmitter {
                 case .success(let bootstrap):
                     self.emit("ready", ["status": bootstrap.status])
                     if let step = bootstrap.steps.first { self.emitStep(step) }
+                    if (options["autoCapture"] as? Bool) == true {
+                        guard let presenter = self.presenterViewController() else {
+                            self.emitError("unavailable")
+                            resolve(nil)
+                            return
+                        }
+                        presenter.present(
+                            VeritasCaptureViewController(client: journey, bootstrap: bootstrap, module: self),
+                            animated: true
+                        )
+                    }
                     resolve(nil)
                 case .failure:
                     self.emitError("unavailable")
@@ -66,6 +78,30 @@ final class VeritasReactNativeModule: RCTEventEmitter {
 
     /** Normalizes transport/camera failures to the Web SDK error contract. */
     func emitError(_ code: String) { emit("error", ["code": code]) }
+
+    private func presenterViewController() -> UIViewController? {
+        if let presented = RCTPresentedViewController() { return presented }
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows)
+            .sorted { $0.isKeyWindow && !$1.isKeyWindow }
+        let roots = windows
+            .compactMap(\.rootViewController)
+        return roots.first.map { topViewController($0) }
+    }
+
+    private func topViewController(_ controller: UIViewController) -> UIViewController {
+        if let presented = controller.presentedViewController {
+            return topViewController(presented)
+        }
+        if let navigation = controller as? UINavigationController, let visible = navigation.visibleViewController {
+            return topViewController(visible)
+        }
+        if let tab = controller as? UITabBarController, let selected = tab.selectedViewController {
+            return topViewController(selected)
+        }
+        return controller
+    }
 
     private func emit(_ type: String, _ payload: [String: String]) {
         guard !stopped else { return }

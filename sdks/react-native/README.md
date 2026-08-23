@@ -1,10 +1,9 @@
 # `@veritas/react-native`
 
 React Native event bridge for the native Veritas iOS and Android SDKs. The
-bridge has no webview and no capture UI of its own: the platform module owns
-camera permissions, native document/selfie capture, signed uploads, and the
-`/j/face` challenge loop. JavaScript receives the same four lifecycle events
-as the Web SDK.
+bridge has no webview. The platform module owns camera permissions, native
+document/selfie capture, signed uploads, and the `/j/face` challenge loop.
+JavaScript receives the same four lifecycle events as the Web SDK.
 
 ## Usage
 
@@ -34,6 +33,19 @@ and its origin/token are derived automatically:
 const verification = Veritas.start({ url: session.url, onEvent });
 ```
 
+The repository example opts into the bundled native coordinator with
+`autoCapture: true`. It presents consent, document front/back capture,
+extraction, confirmation, and selfie liveness in that order, while keeping the
+event surface above unchanged. Production hosts can omit the option and supply
+their own native navigation around the same SDK capture classes.
+
+The coordinator names its `step` events after the Web SDK's own route
+vocabulary — `consent`, `capture`, `extracting`, `confirm`, `selfie`,
+`result` — so a customer's analytics keeps working when the same journey moves
+from the web embed to this bridge. The first `step` after `ready` is the
+session's own next step from `GET /j/session` (`document` or `face`), which is
+what a host without the coordinator sees on its own.
+
 `onEvent` is called as `(type, payload)` with exactly these payload keys:
 
 | Event | Payload |
@@ -58,6 +70,11 @@ the platform capture classes remain the source of camera and upload behavior.
 React Native's `NativeEventEmitter` requires the native module to implement
 `addListener` and `removeListeners`; both included adapters do so.
 
+Because capture is native, the host app carries the camera declarations: an
+`NSCameraUsageDescription` string in the iOS `Info.plist`, and the
+`android.permission.CAMERA` entry the bridge's own manifest already merges into
+the Android host.
+
 For a repository-local React Native example host that uses CocoaPods, the
 SwiftPM target can be exposed without adding native SPM support to the
 generated Xcode project. Add the checked-in wrapper podspec to the host's
@@ -74,12 +91,14 @@ Swift package remains the source of truth. The React Native podspec declares
 
 ## Example app
 
-`example/` is a small host app screen that mounts the bridge and renders a
-timestamped event log. Set `VERITAS_SESSION_TOKEN` and
-`VERITAS_BASE_URL` in its native build configuration, then run it on a real
-Android emulator and an iOS Simulator to exercise the sandbox journey. Save
-the screen recording and the event-log diff as PR evidence; the SDK never
-pretends a simulator run passed when the required device is unavailable.
+`example/` is a small host app screen that mounts the bridge, opts into the
+native coordinator, and renders a timestamped event log. Set
+`VERITAS_SESSION_TOKEN` and `VERITAS_BASE_URL` in its native build
+configuration, then run it on a real Android emulator and an iOS Simulator to
+exercise the sandbox journey. Save the screen recording and event-log diff as
+PR evidence; when a simulator has no camera device, the native screen
+explicitly offers a local sandbox JPEG fixture while physical devices use the
+camera path.
 
 ## Contract check
 

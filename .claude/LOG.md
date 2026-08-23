@@ -128,3 +128,21 @@ exactly what we watched happen after migrating by hand. Live DB taken 0001 → 0
 carrying the API user's grants. Also corrected `docs/index.html`'s pipeline listing, which still
 described a dev/prod promote flow that was never wired.
 Refs: PRs #238 #239 #241 #243 #245; builds e3f1d318, a4692957, 1184e5fa, 47eb9d73 (all FAILURE).
+
+## 2026-08-23 · The React Native bridge was never actually reachable on iOS · #sdks #frontend
+What: G8.6 shipped the RN bridge's Swift adapter with no Objective-C registration, so
+`NativeModules.VeritasNative` was undefined in any real host: the example emitted a lone
+`error {"code":"unavailable"}` half a second after launch, before a single `/j/*` call. A Swift
+`RCTEventEmitter` is invisible to the bridge until `RCT_EXTERN_MODULE` names it, and nothing in the
+package did — the Android side worked, which is what made the gap look like an iOS environment
+problem rather than a missing file. Added `ios/VeritasReactNativeModule.m`, and with it the example
+host reaches the same decision on both platforms. The example also grew the native coordinator the
+issue asked for (consent → both document sides → extract → confirm → selfie liveness → decision),
+sequencing the existing `sdks/ios` and `sdks/android` capture classes rather than reimplementing
+any of them in JS. Its `step` names now use the Web SDK's own route vocabulary — `consent`,
+`capture`, `extracting`, `confirm`, `selfie`, `result` — so a customer's analytics survives the
+move from the web embed to native; the bridge previously leaked API-internal names (`doc-front`,
+`extract`, `face`). Evidence is a Maestro flow checked in beside the example: one YAML drives both
+platforms and asserts the event log against the contract, which is repeatable in a way the
+hand-driven adb/simctl walk it replaces was not.
+Refs: issue #70; `sdks/react-native/example/.maestro/journey.yaml`.

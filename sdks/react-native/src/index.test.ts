@@ -129,3 +129,30 @@ test("missing credentials emit unavailable without calling native", async () => 
 function mountMissing(native: NativeVeritasModule, onError: (payload: { code: string }) => void) {
   return Veritas.mount({ nativeModule: native, onError });
 }
+
+test("autoCapture reaches the native module only when the host opts in", async () => {
+  const off = fakeNative();
+  const plain = Veritas.mount({
+    token: "tok_test",
+    baseURL: "https://verify.example",
+    nativeModule: off,
+  });
+  await plain.started;
+  assert.equal("autoCapture" in (off.options ?? {}), false);
+  plain.unmount();
+
+  const on = fakeNative();
+  const coordinated = start({
+    url: "https://verify.example/s/sess_123",
+    autoCapture: true,
+    nativeModule: on,
+  });
+  await coordinated.started;
+  assert.deepEqual(on.options, {
+    token: "sess_123",
+    baseURL: "https://verify.example",
+    autoCapture: true,
+  });
+  coordinated.unmount();
+  setNativeModuleForTesting(undefined);
+});

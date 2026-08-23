@@ -32,6 +32,8 @@ export type EventListener = <Type extends EventType>(
 export interface NativeStartOptions {
   token: string;
   baseURL: string;
+  /** Launch the bundled native coordinator after bootstrap (example hosts). */
+  autoCapture?: boolean;
 }
 
 /**
@@ -74,6 +76,8 @@ export interface MountOptions {
   onEvent?: EventListener;
   /** Internal escape hatch for host tests; omitted in production. */
   nativeModule?: NativeVeritasModule;
+  /** Example-only opt-in that opens the native capture coordinator. */
+  autoCapture?: boolean;
 }
 
 interface NativeEventEmitter {
@@ -167,7 +171,11 @@ function normalizeEvent(value: unknown): VeritasEvent | undefined {
 function tokenAndBaseURL(options: MountOptions): NativeStartOptions | undefined {
   if (options.token?.trim()) {
     if (options.baseURL?.trim()) {
-      return { token: options.token.trim(), baseURL: options.baseURL.replace(/\/$/, "") };
+      return {
+        token: options.token.trim(),
+        baseURL: options.baseURL.replace(/\/$/, ""),
+        ...(options.autoCapture ? { autoCapture: true } : {}),
+      };
     }
     return undefined;
   }
@@ -176,7 +184,7 @@ function tokenAndBaseURL(options: MountOptions): NativeStartOptions | undefined 
     const parsed = new URL(options.url);
     const token = parsed.pathname.split("/").filter(Boolean).pop();
     if (!token) return undefined;
-    return { token, baseURL: parsed.origin };
+    return { token, baseURL: parsed.origin, ...(options.autoCapture ? { autoCapture: true } : {}) };
   } catch {
     return undefined;
   }

@@ -1,0 +1,41 @@
+# Drives the example host's native coordinator through one complete sandbox
+# journey — consent, both document sides, extraction, confirmation, selfie
+# liveness, decision — and then checks the JS event log the bridge produced.
+# The same flow runs on both platforms because the native screens use the same
+# copy; pass the host's bundle id as MAESTRO_APP_ID.
+appId: ${MAESTRO_APP_ID}
+---
+- launchApp:
+    permissions:
+      camera: allow
+- extendedWaitUntil:
+    visible: "Consent"
+    timeout: 60000
+- assertVisible: "Your consent starts the sandbox verification."
+- tapOn: "Continue"
+# One button drives the whole native flow and its label says which milestone is
+# next, so the loop only has to keep pressing it. The capture buttons switch to
+# the sandbox-fixture label when an emulator/simulator camera cannot clear the
+# quality gate; either path exercises the same /j/* protocol.
+- repeat:
+    while:
+      notVisible: "Sandbox decision.*"
+    commands:
+      - tapOn:
+          text: "Capture front|Capture back|Use sandbox fixture|Start selfie|Use sandbox selfie fixture|Use sandbox selfie"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+- assertVisible: "Sandbox decision.*"
+- tapOn: "Done"
+# Back on the JS screen: the log has to carry the Web SDK's event names, its
+# exact payload keys, and step names from the Web SDK's route vocabulary.
+- assertVisible: "Veritas sandbox event log"
+- assertVisible: ".*ready .*status.*created.*"
+- assertVisible: ".*step .*name.*consent.*"
+- assertVisible: ".*step .*name.*capture.*"
+- assertVisible: ".*step .*name.*extracting.*"
+- assertVisible: ".*step .*name.*confirm.*"
+- assertVisible: ".*step .*name.*selfie.*"
+- assertVisible: ".*step .*name.*result.*"
+- assertVisible: ".*completed .*status.*approved.*"

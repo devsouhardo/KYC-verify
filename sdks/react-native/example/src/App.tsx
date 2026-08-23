@@ -20,6 +20,7 @@ export default function App() {
     const verification = Veritas.start({
       token: SESSION_TOKEN,
       baseURL: BASE_URL,
+      autoCapture: true,
       onEvent: (type, payload) => {
         setEvents((previous) => [
           ...previous,
