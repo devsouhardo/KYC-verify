@@ -123,6 +123,121 @@ final class VeritasSDKTests: XCTestCase {
 #endif
     }
 
+    func testLivenessChallengeReissuesFreshPromptAndPreservesFrameSequence() throws {
+        fake.faceResponses = [
+            .challenge(prompt: "turn_left", reason: nil, observed: nil, expected: nil),
+            .challenge(prompt: "turn_right", reason: "wrong_direction", observed: "left", expected: "left"),
+            .done(status: "review", redirectURL: nil),
+        ]
+        let capture = LivenessCapture(client: client)
+        var phases: [(LivenessCapture.Phase, FaceChallenge?)] = []
+        var frames: [Int] = []
+        let decision = try capture.run(
+            onPhase: { phases.append(($0, $1)) },
+            burst: { count, base, _ in
+                for index in 0..<count {
+                    let frame = base + index
+                    frames.append(frame)
+                    let slot = try self.waitForJourneyResult { done in
+                        self.client.uploadSlot(kind: "selfie", frame: frame, completion: done)
+                    }
+                    _ = try self.waitForJourneyResult { done in
+                        self.client.put(slot, jpeg: Data([0xff, 0xd8, 0xff]), completion: done)
+                    }
+                }
+            }
+        )
+
+        XCTAssertEqual(decision.status, "review")
+        XCTAssertEqual(frames, Array(0..<26))
+        XCTAssertEqual(fake.faceCalls, [6, 16, 26])
+        XCTAssertEqual(
+            phases.map { $0.0 },
+            [.holdStill, .checking, .turn, .checking, .turn, .checking]
+        )
+        let prompts = phases.compactMap { $0.1 }
+        XCTAssertEqual(prompts.map(\.prompt), ["turn_left", "turn_right"])
+        XCTAssertNil(prompts[0].reason)
+        XCTAssertEqual(prompts[1].reason, "wrong_direction")
+        XCTAssertEqual(fake.uploads.count, 26)
+    }
+
+    func testLivenessStopsBeforeSelfieFrameCeiling() throws {
+        fake.faceResponses = Array(repeating: .challenge(prompt: "turn_left", reason: nil, observed: nil, expected: nil), count: 10)
+        let capture = LivenessCapture(client: client)
+        XCTAssertThrowsError(try capture.run(onPhase: { _, _ in }, burst: { count, base, _ in
+            for index in 0..<count {
+                let frame = base + index
+                let slot = try self.waitForJourneyResult { done in
+                    self.client.uploadSlot(kind: "selfie", frame: frame, completion: done)
+                }
+                _ = try self.waitForJourneyResult { done in
+                    self.client.put(slot, jpeg: Data([0xff, 0xd8, 0xff]), completion: done)
+                }
+            }
+        })) { error in
+            XCTAssertEqual(error as? LivenessError, .frameLimitExceeded)
+        }
+        XCTAssertLessThanOrEqual(fake.uploads.count, LivenessCapture.maxSelfieFrames)
+    }
+
+    func testApplicantGuidanceNeverExposesScoresOrInternalReasons() {
+        XCTAssertEqual(promptMessage("turn_left"), "Turn your head to the LEFT")
+        let challenge = FaceChallenge(prompt: "turn_right", reason: "wrong_direction", observed: "right", expected: "left")
+        let guidance = challengeGuidance(challenge)
+        XCTAssertEqual(guidance, "You turned right but we asked for left. This time turn right.")
+        XCTAssertFalse(guidance?.contains("wrong_direction") == true)
+    }
+
+    func testNonTrueDepthCameraUsesWideAngleCapability() {
+        let capture = LivenessCapture(client: client)
+        XCTAssertFalse(capture.trueDepthAvailable)
+        XCTAssertEqual(capture.cameraCapability, .wideAngle)
+    }
+
+    func testLivenessFlowAgainstDevLocalReachesDecision() throws {
+        #if os(iOS)
+        let apiString = ProcessInfo.processInfo.environment["VERITAS_IOS_API_URL"] ?? "http://127.0.0.1:8000"
+        let apiURL = try XCTUnwrap(URL(string: apiString))
+        let apiKey = ProcessInfo.processInfo.environment["VERITAS_IOS_API_KEY"] ?? "vk_test_localdevlocaldevlocal000"
+
+        let token = try mintLiveToken(apiURL: apiURL, apiKey: apiKey, reference: "ios-e2e-challenge")
+        let liveClient = JourneyClient(baseURL: apiURL, token: token)
+        _ = try waitForJourneyResult { done in liveClient.consent(completion: done) }
+        let jpeg = try makeJPEG(sharp: true)
+        for kind in ["doc-front", "doc-back"] {
+            let slot = try waitForJourneyResult { done in
+                liveClient.uploadSlot(kind: kind, docType: "bd_nid_smart", completion: done)
+            }
+            _ = try waitForJourneyResult { done in liveClient.put(slot, jpeg: jpeg, completion: done) }
+        }
+        let extracted = try waitForJourneyResult { done in liveClient.extract(completion: done) }
+        XCTAssertEqual(extracted["status"] as? String, "face_pending")
+        _ = try waitForJourneyResult { done in liveClient.confirm(completion: done) }
+
+        let liveness = LivenessCapture(client: liveClient)
+        var prompts: [FaceChallenge] = []
+        let decision = try liveness.run(
+            onPhase: { _, challenge in if let challenge { prompts.append(challenge) } },
+            burst: { count, base, _ in
+                for index in 0..<count {
+                    let frame = base + index
+                    let slot = try self.waitForJourneyResult { done in
+                        liveClient.uploadSlot(kind: "selfie", frame: frame, completion: done)
+                    }
+                    _ = try self.waitForJourneyResult { done in
+                        liveClient.put(slot, jpeg: jpeg, completion: done)
+                    }
+                }
+            }
+        )
+        XCTAssertTrue(["approved", "review", "declined"].contains(decision.status), "unexpected decision: \(decision.status)")
+        XCTAssertFalse(prompts.isEmpty, "the challenge fixture must exercise the active-liveness prompt")
+        #else
+        throw XCTSkip("The dev-local liveness flow runs on the iOS simulator target.")
+        #endif
+    }
+
     func testRejectedJPEGNeverRequestsAnUpload() throws {
 #if !canImport(CoreGraphics) || !canImport(ImageIO)
         throw XCTSkip("JPEG quality decode runs on the iOS/ImageIO target")
@@ -236,6 +351,41 @@ final class VeritasSDKTests: XCTestCase {
         wait(for: [expectation], timeout: 5)
         return result
     }
+
+    private func mintLiveToken(apiURL: URL, apiKey: String, reference: String) throws -> String {
+        var request = URLRequest(url: apiURL.appendingPathComponent("v1/sessions"))
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "level": "lv_local",
+            "reference": reference,
+        ])
+        let expectation = expectation(description: "live session")
+        var result: Result<Data, Error>?
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            if let error {
+                result = .failure(error)
+            } else if let response = response as? HTTPURLResponse,
+                      !(200..<300).contains(response.statusCode) {
+                result = .failure(LiveSessionError.http(response.statusCode, data ?? Data()))
+            } else {
+                result = .success(data ?? Data())
+            }
+            expectation.fulfill()
+        }.resume()
+        wait(for: [expectation], timeout: 30)
+        let data = try XCTUnwrap(result).get()
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let urlString = try XCTUnwrap(object["url"] as? String)
+        let token = try XCTUnwrap(urlString.components(separatedBy: "/s/").last)
+        XCTAssertFalse(token.isEmpty)
+        return token
+    }
+}
+
+private enum LiveSessionError: Error {
+    case http(Int, Data)
 }
 
 private final class FakeJourneyServer {
@@ -243,6 +393,8 @@ private final class FakeJourneyServer {
     var conflict = false
     var uploads: [String: Data] = [:]
     var lastUploadHeaders: [String: String] = [:]
+    var faceCalls: [Int] = []
+    var faceResponses: [FaceResult] = []
 
     func handle(_ request: URLRequest) -> (Int, [String: String], Data) {
         guard let url = request.url else { return (500, [:], Data()) }
@@ -260,14 +412,19 @@ private final class FakeJourneyServer {
             ])
         }
         if request.httpMethod == "POST", path == "/j/upload-url" {
+            let body = (try? JSONSerialization.jsonObject(with: requestBody(request))) as? [String: Any]
+            let kind = body?["kind"] as? String ?? "doc-front"
+            let frame = (body?["frame"] as? NSNumber)?.intValue ?? 0
+            let uploadPath = kind == "selfie" ? "selfie-\(frame).jpg" : "doc-front.jpg"
             return json(status: 200, object: [
-                "url": "http://fake.local/gcs/doc-front.jpg",
-                "path": "fake-session/doc-front.jpg",
+                "url": "http://fake.local/gcs/\(uploadPath)",
+                "path": "fake-session/\(uploadPath)",
                 "headers": ["x-goog-content-length-range": "0,8388608", "X-Test-Signed": "preserve-me"],
             ])
         }
-        if request.httpMethod == "PUT", path == "/gcs/doc-front.jpg" {
-            uploads["doc-front"] = request.httpBody ?? request.httpBodyStream.flatMap { stream in
+        if request.httpMethod == "PUT", path.hasPrefix("/gcs/") {
+            let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            uploads[name == "doc-front" ? "doc-front" : name] = request.httpBody ?? request.httpBodyStream.flatMap { stream in
                 stream.open()
                 defer { stream.close() }
                 var data = Data()
@@ -283,6 +440,23 @@ private final class FakeJourneyServer {
             lastUploadHeaders = request.allHTTPHeaderFields ?? [:]
             return (200, [:], Data())
         }
+        if request.httpMethod == "POST", path == "/j/face" {
+            let body = (try? JSONSerialization.jsonObject(with: requestBody(request))) as? [String: Any]
+            faceCalls.append((body?["frame_count"] as? NSNumber)?.intValue ?? 0)
+            let response = faceResponses.isEmpty
+                ? .done(status: "approved", redirectURL: nil)
+                : faceResponses.removeFirst()
+            switch response {
+            case .done(let status, let redirectURL):
+                return json(status: 200, object: ["status": status, "redirect_url": redirectURL?.absoluteString ?? ""])
+            case .challenge(let prompt, let reason, let observed, let expected):
+                var object: [String: Any] = ["status": "challenge", "prompt": prompt]
+                if let reason { object["reason"] = reason }
+                if let observed { object["observed"] = observed }
+                if let expected { object["expected"] = expected }
+                return json(status: 200, object: object)
+            }
+        }
         if request.httpMethod == "POST", path == "/j/confirm" {
             return json(status: 200, object: ["status": "face_pending"])
         }
@@ -295,6 +469,22 @@ private final class FakeJourneyServer {
     private func json(status: Int, object: [String: Any]) -> (Int, [String: String], Data) {
         let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data()
         return (status, ["Content-Type": "application/json"], data)
+    }
+
+    private func requestBody(_ request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var body = Data()
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 4096)
+        defer { buffer.deallocate() }
+        while stream.hasBytesAvailable {
+            let count = stream.read(buffer, maxLength: 4096)
+            if count <= 0 { break }
+            body.append(buffer, count: count)
+        }
+        return body
     }
 }
 
