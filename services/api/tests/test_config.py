@@ -2,6 +2,8 @@
 configured, because Secret Manager refuses a genuinely empty payload. That is
 only "switched off" if the whitespace never reaches the code reading it."""
 
+import importlib
+
 import app.config as config
 
 
@@ -18,3 +20,16 @@ def test_a_trailing_newline_never_reaches_a_signing_seed(monkeypatch):
 def test_an_unset_secret_keeps_its_default(monkeypatch):
     monkeypatch.delenv("API_KEY_PEPPER", raising=False)
     assert config._secret("API_KEY_PEPPER", "dev-pepper") == "dev-pepper"
+
+
+def test_the_pepper_keeps_whatever_whitespace_it_was_created_with(monkeypatch):
+    """Three one-way digests are salted with it, so normalising the pepper
+    invalidates every hash already stored — every live API key included. Field
+    defaults are bound when the class body runs, so this reloads the module."""
+    monkeypatch.setenv("API_KEY_PEPPER", "abc=\n")
+    try:
+        importlib.reload(config)
+        assert config.Settings().api_key_pepper == "abc=\n"
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
