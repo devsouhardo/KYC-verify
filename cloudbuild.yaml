@@ -33,6 +33,14 @@ steps:
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/api:$SHORT_SHA
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/face:$SHORT_SHA
 
+  # Before terraform, not after: a Cloud Run revision whose secret_key_ref
+  # points at a secret with no versions never starts, so the apply fails on the
+  # service. Idempotent — a secret that already has a version is left alone.
+  - id: secrets
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args: [-c, "PROJECT=$PROJECT_ID ./scripts/ensure-secrets.sh"]
+
   - id: terraform
     name: hashicorp/terraform:1.9
     entrypoint: sh
