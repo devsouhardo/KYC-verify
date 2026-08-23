@@ -53,6 +53,42 @@ xcodebuild test -scheme VeritasSDK -destination 'platform=iOS Simulator,name=<de
 When `sdks/ios/README.md` is created in the SDK work, it should point back to
 this section for the maintainer-machine verification route.
 
+### Android SDK verification
+
+CI (`android` job in `.github/workflows/sdks.yml`) builds the library and runs
+the JVM unit suite (`gradle build`) on every push, pinned to Gradle 8.9. The
+instrumented suite needs a running emulator and stays a local/manual gate, run
+on the maintainer's macOS development machine:
+
+```bash
+cd sdks/android
+gradle connectedDebugAndroidTest
+```
+
+That machine needs, once:
+
+- The Android SDK's `emulator` and `platform-tools`, plus `cmdline-tools`
+  (`sdkmanager`/`avdmanager`) — installable standalone from
+  `https://dl.google.com/android/repository/commandlinetools-mac-*_latest.zip`
+  into `$ANDROID_HOME/cmdline-tools/latest` if Android Studio didn't already
+  provision them.
+- A system image and AVD: `sdkmanager "system-images;android-<api>;google_apis;arm64-v8a"`,
+  then `avdmanager create avd -n veritas_test -k "system-images;android-<api>;google_apis;arm64-v8a" -d pixel_7`.
+- Gradle on `PATH` (`brew install gradle`) — the repo has no committed
+  `gradlew`; `sdks/android/README.md`'s build commands assume a system
+  `gradle`, matching CI's `setup-gradle` action.
+- **JDK 21 or older for the daemon** (`brew install openjdk@21`, then pass
+  `-Dorg.gradle.java.home=$(brew --prefix openjdk@21)`) — AGP does not run
+  `connectedDebugAndroidTest` on newer JDKs, even though `gradle build`
+  (JVM-only) works fine on whatever `java` is on `PATH`.
+
+Boot the AVD headless before running the instrumented suite:
+
+```bash
+emulator -avd veritas_test -no-window -no-audio -no-boot-anim &
+adb wait-for-device
+```
+
 ## The loop (no drift, no early exit)
 
 1. **Read** every file your issue names before writing code.

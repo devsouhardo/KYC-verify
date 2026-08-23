@@ -11,11 +11,14 @@ from pydantic import BaseModel
 
 def _secret(name: str, default: str = "") -> str:
     """A Secret Manager payload arrives with whatever whitespace the version was
-    created with, and every one of these is either a base64url seed that will
-    not decode with a trailing newline or a credential compared for emptiness.
+    created with, and each of these is either a base64url seed that will not
+    decode with a trailing newline or a credential compared for emptiness.
     Whitespace-only therefore means unset — which is also how a deliberately
     switched-off environment says so, since Secret Manager refuses to store a
-    genuinely empty payload."""
+    genuinely empty payload.
+
+    Only for secrets whose *value* is read. Never for one that feeds a stored
+    one-way digest: see api_key_pepper."""
     return os.getenv(name, default).strip()
 
 
@@ -31,7 +34,13 @@ class Settings(BaseModel):
     # reach it and so it carries no PII lifecycle.
     assets_bucket: str = os.getenv("ASSETS_BUCKET", "veritas-assets")
 
-    api_key_pepper: str = _secret("API_KEY_PEPPER", "dev-pepper")
+    # Deliberately not _secret(): the pepper is an opaque hash input, not a
+    # value that gets parsed, and it feeds three one-way digests — API key
+    # lookup, IP pseudonyms, wallet tokens. Normalising it changes every digest
+    # already stored, which reads as "every API key is suddenly invalid". The
+    # live version ends in the newline `base64` gave it; that newline is part
+    # of the secret now.
+    api_key_pepper: str = os.getenv("API_KEY_PEPPER", "dev-pepper")
     # Ed25519 seed (base64url, 32 raw bytes) the signed verification reports are
     # signed with (G4.3). Empty outside local/compose means reports refuse to
     # sign rather than sign with a development key.
