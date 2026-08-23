@@ -8,7 +8,6 @@
     "lib",
     "android",
     "ios",
-    "example",
     "README.md",
     "VeritasReactNative.podspec"
   ],

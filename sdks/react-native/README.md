@@ -100,6 +100,12 @@ PR evidence; when a simulator has no camera device, the native screen
 explicitly offers a local sandbox JPEG fixture while physical devices use the
 camera path.
 
+`example/` is repository-local and is deliberately left out of the published
+tarball: its `Sources/VeritasSDK` entries are symlinks into `sdks/ios`, and
+`npm pack` drops symlinks rather than following them, so shipping the host
+would publish a podspec pointing at sources the tarball never carried.
+`sdks/scripts/check-rn-package.py` holds that line in CI.
+
 ## Contract check
 
 From the repository root:
@@ -110,5 +116,7 @@ cd sdks/react-native
 npm ci --no-audit --no-fund
 npm run build
 npm test
-npm pack --dry-run
+npm run example:typecheck
+cd ../..
+python3 sdks/scripts/check-rn-package.py
 ```
