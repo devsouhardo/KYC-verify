@@ -3,6 +3,7 @@
   "name": "Bangladesh National ID Card (laminated)",
   "country": "BD",
   "class": "national_id",
+  "enabled": true,
   "sides": ["front", "back"],
   "fields": [
     {"name": "full_name", "type": "string", "validators": ["required"]},
@@ -12,5 +13,8 @@
   ],
   "extraction_hints": {
     "markers": ["national id", "গণপ্রজাতন্ত্রী"]
+  },
+  "classify_hints": {
+    "accent": [156, 94, 50]
   }
 }

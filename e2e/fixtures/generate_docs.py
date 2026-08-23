@@ -9,6 +9,16 @@ every doc type carries the marker text the app's wrong-document gate keys on
   bd_nid_smart / bd_nid_old  ->  "BANGLADESH NATIONAL ID"      ("national id")
   bd_dl                      ->  "DRIVING LICENCE" + "BRTA"
   passport                   ->  "PASSPORT" + an MRZ line with "<<"
+  ph_philid / id_ktp / ...   ->  the entry's own Latin marker (STYLE below)
+
+Marker text is Latin-only on purpose: the fonts these images are drawn with
+carry no Bangla, Devanagari or Arabic glyphs, so each entry's non-Latin marker
+is represented by its Latin counterpart from the same registry entry.
+
+Each card's accent band is the colour the classifier keys on, and the
+classifier reads it from `classify_hints.accent` in the registry — so the band
+here and the reference there must stay the same colour. `test_classify.py`
+measures the fixtures back and fails if the two drift apart.
 
 Quality tiers degrade the finished card: blur = gaussian, glare = white hot
 band, crop = the card shifted so an edge is cut off. Run from anywhere:
@@ -29,7 +39,23 @@ STYLE = {
     "bd_nid_old": {"band": (150, 82, 34), "bg": (247, 240, 227), "title": "BANGLADESH NATIONAL ID", "tag": "NID"},
     "passport": {"band": (78, 60, 112), "bg": (240, 237, 246), "title": "PASSPORT", "tag": "P"},
     "bd_dl": {"band": (16, 96, 148), "bg": (232, 240, 250), "title": "BANGLADESH DRIVING LICENCE", "tag": "BRTA"},
+    # G11.2 wave 1, batch 1. Band hues are spaced ~30 degrees apart around
+    # neutral grey; that spacing, not the exact colour, is what keeps the
+    # classifier's nearest-hue match unambiguous as the catalogue grows.
+    "ph_philid": {"band": (135, 128, 67), "bg": (240, 239, 226), "title": "REPUBLIKA NG PILIPINAS", "tag": "PHILSYS"},
+    "id_ktp": {"band": (115, 145, 71), "bg": (236, 241, 228), "title": "PROVINSI ▪ KARTU TANDA PENDUDUK", "tag": "NIK"},
+    "vn_cccd": {"band": (92, 153, 85), "bg": (232, 242, 231), "title": "SOCIALIST REPUBLIC OF VIET NAM", "tag": "CCCD"},
+    "in_aadhaar": {"band": (75, 149, 105), "bg": (230, 242, 235), "title": "AADHAAR", "tag": "UIDAI"},
+    "pk_cnic": {"band": (125, 67, 137), "bg": (241, 230, 243), "title": "NATIONAL IDENTITY CARD", "tag": "NADRA"},
 }
+
+# app.doc_quality counts pixels at or above this luminance as blown-out glare.
+GLARE_LUMA = 245
+
+
+def _luma(rgb: tuple) -> float:
+    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
 
 FONT_CANDIDATES = [
     "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
@@ -74,6 +100,14 @@ def _card(doc_type: str, side: str, serial: str) -> Image.Image:
             d.text((185, y), name, font=small, fill=s["band"])
             d.text((185, y + 12), value, font=label, fill=(40, 40, 40))
             y += 34
+        if doc_type == "ph_philid":
+            d.text((185, 230), "PHILSYS ▪ SYNTHETIC", font=small, fill=s["band"])
+        if doc_type == "id_ktp":
+            d.text((185, 230), "NOMOR INDUK KEPENDUDUKAN", font=small, fill=s["band"])
+        if doc_type == "in_aadhaar":
+            d.text((185, 230), "AADHAAR ▪ UIDAI ▪ SYNTHETIC", font=small, fill=s["band"])
+        if doc_type == "pk_cnic":
+            d.text((185, 230), "NADRA ▪ SYNTHETIC", font=small, fill=s["band"])
         if doc_type == "passport":
             # MRZ zone: the "<<" filler is itself a doc marker (extraction.py)
             d.text((22, 206), f"P<SYNTHETIC<<TEST<APPLICANT<{serial.replace('-', '<')}<<<", font=_font(12), fill=(40, 40, 40))
@@ -108,7 +142,10 @@ def _apply_tier(img: Image.Image, tier: str, index: int) -> Image.Image:
     if tier == "glare":
         glare = Image.new("L", (W, H), 0)
         gd = ImageDraw.Draw(glare)
-        x = 60 + (index % 4) * 70
+        # Keep the whole hot spot on the card: at W=400 an ellipse 220 wide has
+        # to start at or before 180, or the highest index paints most of its
+        # glare into the margin and the "glare" tier quietly stops degrading.
+        x = 20 + (index % 4) * 50
         gd.ellipse([x, -40, x + 220, H - 60], fill=170)
         glare = glare.filter(ImageFilter.GaussianBlur(28))
         return Image.composite(Image.new("RGB", (W, H), (255, 255, 255)), img, glare)
@@ -122,6 +159,18 @@ def _apply_tier(img: Image.Image, tier: str, index: int) -> Image.Image:
 
 def main() -> int:
     manifest = json.loads((ROOT / "manifest.json").read_text())
+    styled = {entry["doc_type"] for entry in manifest} - set(STYLE)
+    if styled:
+        raise SystemExit(f"manifest names doc types with no STYLE entry: {sorted(styled)}")
+    # A card whose background is bright enough to count as a blown-out pixel
+    # fails the capture-quality gate's glare axis on its own clean tier, which
+    # shows up as a baffling test failure three services away. Catch it here.
+    blown = {doc: bg for doc, style in STYLE.items()
+             if _luma(bg := style["bg"]) >= GLARE_LUMA}
+    if blown:
+        raise SystemExit(
+            f"background too bright (>= {GLARE_LUMA} luma, reads as glare): {blown}"
+        )
     for entry in manifest:
         stem = Path(entry["file"]).stem
         serial = f"BD-SYNTH-{sum(ord(c) * (i + 1) for i, c in enumerate(stem)) % 10000:04d}"

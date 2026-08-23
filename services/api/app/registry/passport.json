@@ -3,6 +3,8 @@
   "name": "Passport (MRZ bio-data page)",
   "country": "generic",
   "class": "passport",
+  "enabled": true,
+  "countries": ["BD", "ID", "IN", "PH", "PK", "VN"],
   "sides": ["front"],
   "fields": [
     {"name": "full_name", "type": "string", "validators": ["required"]},
@@ -15,5 +17,8 @@
   "extraction_hints": {
     "markers": ["passport", "<<"],
     "mrz_side": "front"
+  },
+  "classify_hints": {
+    "accent": [95, 78, 127]
   }
 }

@@ -894,7 +894,9 @@ veritas-evidence/           # per-customer retention
   <section id="docai">
     <h2>Document AI setup</h2>
     <h3>Document type registry</h3>
-    <p class="sub">The registry drives S2's options, capture sides, the wrong-document check's marker tokens, and per-type parsing. Adding a doc type is a registry entry plus fixtures, not new code paths.</p>
+    <p class="sub">The registry drives S2's options, capture sides, the wrong-document check's marker tokens, and per-type parsing. Adding a doc type is a registry entry plus fixtures, not new code paths &mdash; one JSON file per document under <code>services/api/app/registry/</code>, schema-validated at import so a malformed entry fails at startup rather than deep in the pipeline.</p>
+    <p class="sub"><b>Coverage ships country by country behind <code>enabled</code>.</b> An entry lands with its fixtures, markers and parser while <code>enabled</code> is false: it is invisible to customers &mdash; naming it in a level's <code>documents</code> returns <code>400 unknown_document</code>, the same answer as an id that does not exist, so the roadmap does not leak through a distinct error &mdash; but still visible to the classifier and the eval harness, which is what makes the pre-flip eval run possible. The flag flips only after that run clears the eval bar below. Turning it back off un-ships the country at the next level write.</p>
+    <p class="sub"><b>Passports are one entry, not one per country.</b> A passport bio-data page is ICAO TD3 wherever it was issued &mdash; one MRZ format, one parser, one prompt &mdash; so <code>passport</code> stays generic and carries a <code>countries</code> allowlist instead. The issuing state comes off the MRZ. Country coverage for passports is an ISO code added to that list; per-country entries are reserved for documents that are genuinely different objects.</p>
     <div class="scroll">
     <table>
       <tr><th>Type id</th><th>Sides</th><th>MRZ</th><th>Key fields</th><th>Wrong-doc markers</th></tr>
@@ -902,8 +904,20 @@ veritas-evidence/           # per-customer retention
       <tr><td>bd_nid_old</td><td>front + back</td><td>none</td><td>name (bn), father/mother name, DOB, NID no. (13/17 digit)</td><td>"জাতীয় পরিচয়পত্র", number shape</td></tr>
       <tr><td>passport</td><td>photo page</td><td>yes (TD3)</td><td>MRZ full set + visual cross-check</td><td>"PASSPORT", MRZ chevrons</td></tr>
       <tr><td>bd_dl</td><td>front + back</td><td>none</td><td>name, DOB, licence no., class, expiry</td><td>"Driving Licence", "BRTA"</td></tr>
+      <tr><td>ph_philid</td><td>front + back</td><td>none</td><td>name, DOB, PhilSys number</td><td>"PhilSys", "Republika ng Pilipinas"</td></tr>
+      <tr><td>id_ktp</td><td>front</td><td>none</td><td>name, DOB, NIK</td><td>"Nomor Induk Kependudukan", "Provinsi"</td></tr>
+      <tr><td>vn_cccd</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, CCCD no., expiry</td><td>"Căn cước công dân", "Socialist Republic of Viet Nam"</td></tr>
+      <tr><td>in_aadhaar</td><td>front + back</td><td>none</td><td>name, DOB, Aadhaar no. (12 digit)</td><td>"Aadhaar", "भारत सरकार"</td></tr>
+      <tr><td>pk_cnic</td><td>front + back</td><td>none</td><td>name, DOB, CNIC no., expiry</td><td>"National Identity Card", "NADRA"</td></tr>
     </table>
     </div>
+    <p class="sub">Country coverage (G11): wave&nbsp;1 is the twenty target markets &mdash; BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET &mdash; landing five countries per batch. Enabled today: BD (smart NID, laminated NID, BRTA licence) plus PH, ID, VN, IN and PK national IDs, and passports for all six.</p>
+
+    <h3>Eval bar</h3>
+    <p class="sub">A document type is enabled only once the offline classification eval clears <b>95% doc-type accuracy and 95% side accuracy</b> over its fixture set &mdash; sixteen synthetic specimens per document spanning four capture-quality tiers (clean, blur, glare, crop). The bar matches the 0.95 precision floor the screening name-matcher already ships under. Run it, and gate on it, with:</p>
+    <pre><code>python services/face/eval/run_classify_eval.py --classifier=real --min-accuracy 0.95</code></pre>
+    <p class="sub">The harness exits non-zero below the bar and prints a confusion matrix plus per-document accuracy, so a batch that regresses an already-covered country fails the same way a bad new one does. Fixtures are validated separately by <code>e2e/fixtures/validate_manifest.py</code>, which reads its list of document types from the registry and requires at least fifteen images across at least three quality tiers per type, every one marked synthetic &mdash; no real applicant document is ever committed.</p>
+    <p class="sub">Offline, the classifier keys on the hue of each document's accent colour, measured around neutral grey and declared per entry as <code>classify_hints.accent</code>. Blur and glare both slide a measured colour towards grey without turning it, so a document's hue moves under a degree across the whole fixture set while entries sit roughly thirty degrees apart &mdash; which is what lets a single colour feature carry the whole catalogue as it grows. Production classification is Gemini vision; the prompt's document list is generated from the registry, so a new country never edits a prompt.</p>
     <ol class="flow">
       <li><div><h3>Enable + create processors</h3><p>Enable <code>documentai.googleapis.com</code>. Create three processors: <span class="mono-note">ocr</span> (Enterprise Document OCR), <span class="mono-note">passport</span> (passport parser), <span class="mono-note">dl</span> (driver-license parser). Store processor IDs in terraform outputs, injected into the API as env vars.</p></div></li>
       <li><div><h3>Endpoint region</h3><p>Document AI serves only <code>us</code> and <code>eu</code> multiregions. Compute can live anywhere; the API calls the chosen multiregion endpoint. Pick <code>eu</code> if EU customers show up, else <code>us</code>. This is the one component that cannot be co-located with the rest of the stack; see <a href="#decisions">open decisions</a>.</p></div></li>
