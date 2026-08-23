@@ -137,7 +137,19 @@ resource "google_logging_metric" "watchlist_age" {
   label_extractors = { "list" = "EXTRACT(jsonPayload.list)" }
 }
 
+# Monitoring resolves a logs-based metric type from its own catalogue, which the
+# Logging API populates asynchronously — an alert policy created in the same
+# apply as the metric it watches gets a 404 telling you to try again in ten
+# minutes. Waiting once, at creation, is the difference between a first deploy
+# that works and one that fails and needs a human to notice and retrigger it.
+# Already-created state means no wait on any later apply.
+resource "time_sleep" "logs_metrics_propagate" {
+  depends_on      = [google_logging_metric.watchlist_age, google_logging_metric.vc_volume]
+  create_duration = "10m"
+}
+
 resource "google_monitoring_alert_policy" "watchlist_staleness" {
+  depends_on            = [time_sleep.logs_metrics_propagate]
   display_name          = "watchlist-staleness: a sanctions list is older than 48h"
   combiner              = "OR"
   notification_channels = local.channels
@@ -262,6 +274,7 @@ resource "google_logging_metric" "vc_volume" {
 # the boundary case where an approval lands in one hour and its credential in
 # the next.
 resource "google_monitoring_alert_policy" "credential_divergence" {
+  depends_on            = [time_sleep.logs_metrics_propagate]
   display_name          = "credential-divergence: credentials issued outrunning approvals (1h)"
   combiner              = "OR"
   notification_channels = local.channels
@@ -289,6 +302,7 @@ resource "google_monitoring_alert_policy" "credential_divergence" {
 # nothing revocation should track — a normal hour has a handful, driven by
 # holders deleting their own check.
 resource "google_monitoring_alert_policy" "credential_revocation_rate" {
+  depends_on            = [time_sleep.logs_metrics_propagate]
   display_name          = "credential-revocation-rate: revocations well above normal (1h)"
   combiner              = "OR"
   notification_channels = local.channels
