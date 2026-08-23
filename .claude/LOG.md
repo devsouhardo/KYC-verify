@@ -109,3 +109,22 @@ the case the comment cares about most (credentials with no approvals behind them
 verified against the live APIs before committing — throwaway metric and policies created, accepted,
 deleted — rather than by re-running the build.
 Refs: PR #238; build e3f1d318 (FAILURE); `scripts/ensure-secrets.sh`, `infra/terraform/monitoring.tf`.
+
+## 2026-08-23 · The deploy pipeline never migrated the database · #infra #ops
+What: With the secrets and monitoring failures fixed, the deploy got as far as `smoke` and returned
+500 on the first authenticated call: `KeyError: 'issue_credential'`. The live database was at
+revision `0001`. All eighteen alembic revisions landed on dev in the last three days, and nothing
+in `cloudbuild.yaml` ever ran them — `alembic upgrade head` existed only in docker-compose, in CI
+against a throwaway Postgres, and in the G0.8 cutover runbook as an operator step. Same shape as
+the secrets gap: an automated deploy with a manual prerequisite. Now a `migrate` step, run from the
+API image (alembic and the Cloud SQL connector are already in it, so no proxy binary) as `postgres`
+over the connector — as the table owner, deliberately, because that is what keeps the runbook's
+grants applying to tables later migrations create. Its password is the runbook's break-glass one,
+rotated and stored as `postgres-password`. `migrations/env.py` grew the connector path beside its
+DSN path; the instance enforces connector-only access, so a plain DSN cannot reach it at all. The
+step runs *before* terraform: `SQLStore` reflects the schema once per instance and caches it, so a
+revision that starts against the old schema keeps 500ing until something replaces it — which is
+exactly what we watched happen after migrating by hand. Live DB taken 0001 → 0018; 21 tables, all
+carrying the API user's grants. Also corrected `docs/index.html`'s pipeline listing, which still
+described a dev/prod promote flow that was never wired.
+Refs: PRs #238 #239 #241 #243 #245; builds e3f1d318, a4692957, 1184e5fa, 47eb9d73 (all FAILURE).
