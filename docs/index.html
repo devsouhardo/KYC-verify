@@ -1003,18 +1003,23 @@ veritas-evidence/           # per-customer retention
     </table>
     </div>
 
-    <h3>CI pipeline (cloudbuild.yaml)</h3>
+    <h3>Deploy pipeline (cloudbuild.yaml, trigger <code>deploy-main</code>)</h3>
 <pre><code>steps:
-  - id: test        # ruff + pytest for api and face, vitest for frontend
+  - id: test-api    # pytest for api and face
   - id: build-api   # docker build services/api, tag $SHORT_SHA
-  - id: build-face  # docker build services/face (downloads buffalo_l ONNX
-                    #   from a GCS models bucket at build time, bakes into image)
+  - id: build-face  # docker build services/face (buffalo_l ONNX baked in)
   - id: push        # both images to Artifact Registry
-  - id: tf-dev      # terraform apply -var-file=envs/dev.tfvars (image tag var)
-  - id: e2e         # smoke against dev URL (see below)
-  - id: promote     # manual approval gate, then prod apply with --no-traffic
-                    #   + traffic shift 10/50/100 watching error rate
+  - id: secrets     # scripts/ensure-secrets.sh — a secret with no version is a
+                    #   Cloud Run revision that never starts. Idempotent; never
+                    #   overwrites a value set out-of-band
+  - id: migrate     # alembic upgrade head, as `postgres` over the Cloud SQL
+                    #   connector. Before the deploy: SQLStore reflects the
+                    #   schema once per instance and caches it
+  - id: terraform   # terraform apply -var-file=envs/dev.tfvars (image tag var)
+  - id: hosting     # frontend build + firebase deploy --only hosting
+  - id: smoke       # e2e/smoke.sh against the live API (see below)
 </code></pre>
+    <p class="sub">Pushes to <code>dev</code> run tests only, on GitHub Actions. The dev/prod project split and the promote gate (<code>cloudbuild.prod.yaml</code>, <code>scripts/promote.sh</code>) are the future shape, not wired yet — one project serves the live environment today.</p>
     <p class="sub">The e2e smoke is the phase gate everywhere: create a session via <code>/v1/sessions</code> with a test key, upload the fixture NID front+back, assert extracted fields match the fixture's known values, post fixture selfie frames, assert liveness and match scores land in expected bands, and assert the signed webhook arrived at a capture endpoint. One script, run on every dev deploy and every prod promote.</p>
 
     <h3>Configuration reference</h3>

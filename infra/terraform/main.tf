@@ -666,6 +666,21 @@ resource "google_secret_manager_secret" "twilio_auth_token" {
 # signed verification reports, and nothing else. Rotating it invalidates nothing
 # already issued — old reports name their key id and the public half stays
 # published at /v1/report-key.
+# The break-glass `postgres` password from the G0.8 runbook, which is what
+# migrations authenticate as. Not the API's credential — the API reaches the
+# instance as its own IAM user over the connector, with no password anywhere —
+# and deliberately still a password: alembic runs as the role that owns the
+# tables, so that the grants the runbook set up keep applying to every table a
+# later migration creates. Rotating it means `gcloud sql users set-password
+# postgres` and a new version here, in that order.
+resource "google_secret_manager_secret" "postgres_password" {
+  secret_id = "postgres-password"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band, matching what the instance was given.
+}
+
 resource "google_secret_manager_secret" "report_signing_key" {
   secret_id = "report-signing-key"
   replication {
