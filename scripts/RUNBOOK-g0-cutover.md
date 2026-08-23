@@ -35,6 +35,11 @@ export PGW='<that password>'
 export VERITAS_SQL_DSN="postgresql://postgres:${PGW}@localhost:5499/veritas"
 
 # database 'veritas' exists via terraform; apply schema
+# (historical: the deploy pipeline's `migrate` step now runs this on every push
+# to main, as this same `postgres` role, so the grants below keep applying to
+# tables later migrations create. The password lives in Secret Manager as
+# `postgres-password`; rotating it is `gcloud sql users set-password postgres`
+# followed by a new version there, in that order.)
 .venv/bin/alembic -c migrations/alembic.ini upgrade head
 
 # grant the API's IAM user (tables are owned by postgres; without these the

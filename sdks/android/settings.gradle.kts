@@ -4,6 +4,10 @@ pluginManagement {
         mavenCentral()
         gradlePluginPortal()
     }
+    plugins {
+        id("com.android.library") version "8.7.3"
+        kotlin("android") version "1.9.24"
+    }
 }
 dependencyResolutionManagement {
     repositories {

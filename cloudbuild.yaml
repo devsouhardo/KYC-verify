@@ -41,6 +41,34 @@ steps:
     entrypoint: bash
     args: [-c, "PROJECT=$PROJECT_ID ./scripts/ensure-secrets.sh"]
 
+  # Before terraform, not after: SQLStore reflects the schema once per instance
+  # and caches it, so a revision that starts against the old schema keeps 500ing
+  # until something replaces it. Migrate first, deploy second — additive
+  # migrations mean the running (old) code is unaffected by the new columns.
+  #
+  # Runs from the API image because alembic and the Cloud SQL connector are
+  # already in it, and no proxy binary is needed: the instance enforces
+  # connector-only access, which the connector is. Authenticates as `postgres`
+  # rather than the API's IAM user because migrations must run as the role that
+  # owns the tables — that is what keeps the runbook's grants applying to every
+  # table a later migration creates.
+  #
+  # A brand-new project has no instance yet; terraform creates it and the next
+  # build migrates, same two-pass as the secrets step.
+  - id: migrate
+    name: "$_REGION-docker.pkg.dev/$PROJECT_ID/veritas/api:$SHORT_SHA"
+    entrypoint: bash
+    secretEnv: [PG_PASSWORD]
+    env:
+      - "VERITAS_SQL_INSTANCE=$PROJECT_ID:$_REGION:veritas-pg"
+      - VERITAS_SQL_DB=veritas
+      - VERITAS_SQL_USER=postgres
+    args:
+      - -c
+      - |
+        VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini upgrade head
+        VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini current
+
   - id: terraform
     name: hashicorp/terraform:1.9
     entrypoint: sh
@@ -75,6 +103,8 @@ availableSecrets:
   secretManager:
     - versionName: projects/$PROJECT_ID/secrets/e2e-test-key/versions/latest
       env: TEST_KEY
+    - versionName: projects/$PROJECT_ID/secrets/postgres-password/versions/latest
+      env: PG_PASSWORD
 
 substitutions:
   _REGION: asia-southeast1
