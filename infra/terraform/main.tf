@@ -18,11 +18,12 @@ provider "google" {
 # ---------- APIs ----------
 resource "google_project_service" "apis" {
   for_each = toset([
-    "run.googleapis.com", "documentai.googleapis.com", "firestore.googleapis.com",
+    "run.googleapis.com", "documentai.googleapis.com",
     "storage.googleapis.com", "cloudtasks.googleapis.com", "cloudscheduler.googleapis.com",
     "secretmanager.googleapis.com", "cloudbuild.googleapis.com",
     "artifactregistry.googleapis.com", "identitytoolkit.googleapis.com",
     "aiplatform.googleapis.com", "sqladmin.googleapis.com",
+    "certificatemanager.googleapis.com", "compute.googleapis.com", # G10.4 tenant custom domains
   ])
   service            = each.key
   disable_on_destroy = false
@@ -46,7 +47,6 @@ resource "google_service_account" "scheduler" {
 
 resource "google_project_iam_member" "api_roles" {
   for_each = toset([
-    "roles/datastore.user",
     "roles/documentai.apiUser",
     "roles/cloudtasks.enqueuer",
     "roles/secretmanager.secretAccessor",
@@ -86,10 +86,20 @@ resource "google_storage_bucket" "evidence" {
   }
 }
 
+# Reference data only — the G3.2 geoip table and ASN sets, rebuilt weekly by
+# /internal/cron/geoip-refresh. Deliberately not the evidence bucket: no
+# applicant bytes live here, so no retention rule should ever reach it.
+resource "google_storage_bucket" "assets" {
+  name                        = "${var.project}-veritas-assets"
+  location                    = var.region
+  uniform_bucket_level_access = true
+}
+
 resource "google_storage_bucket_iam_member" "bucket_access" {
   for_each = {
     api_uploads   = { bucket = google_storage_bucket.uploads.name, sa = google_service_account.api.email }
     api_evidence  = { bucket = google_storage_bucket.evidence.name, sa = google_service_account.api.email }
+    api_assets    = { bucket = google_storage_bucket.assets.name, sa = google_service_account.api.email }
     face_uploads  = { bucket = google_storage_bucket.uploads.name, sa = google_service_account.face.email }
     face_evidence = { bucket = google_storage_bucket.evidence.name, sa = google_service_account.face.email }
   }
@@ -98,20 +108,17 @@ resource "google_storage_bucket_iam_member" "bucket_access" {
   member = "serviceAccount:${each.value.sa}"
 }
 
-# ---------- Firestore ----------
+# ---------- Firestore (decommissioned, G0.10) ----------
+# The database is ABANDONED, not destroyed: terraform stops managing it but
+# the data survives as the manual rollback of last resort. Physical deletion
+# is a deliberate console/gcloud action once the team is done with it; this
+# block goes away entirely in the commit after this policy has applied.
 resource "google_firestore_database" "db" {
   name                              = "(default)"
   location_id                       = var.region
   type                              = "FIRESTORE_NATIVE"
   point_in_time_recovery_enablement = "POINT_IN_TIME_RECOVERY_ENABLED"
-}
-
-# Rate-limit window counters expire themselves (app.db rate_count writes expireAt).
-resource "google_firestore_field" "rate_limit_ttl" {
-  database   = google_firestore_database.db.name
-  collection = "rateLimits"
-  field      = "expireAt"
-  ttl_config {}
+  deletion_policy                   = "ABANDON"
 }
 
 # ---------- Cloud SQL (G0: PostgreSQL replaces Firestore) ----------
@@ -265,12 +272,78 @@ resource "google_cloud_run_v2_service" "api" {
         value = google_storage_bucket.evidence.name
       }
       env {
+        name  = "ASSETS_BUCKET"
+        value = google_storage_bucket.assets.name
+      }
+      env {
         name  = "FACE_SERVICE_URL"
         value = google_cloud_run_v2_service.face.uri
       }
       env {
         name  = "VERIFY_BASE_URL"
         value = var.verify_origin
+      }
+      env {
+        name  = "NOTIFICATION_QUEUE"
+        value = google_cloud_tasks_queue.notifications.id
+      }
+      env {
+        name  = "NOTIFICATION_FROM_EMAIL"
+        value = var.notification_from_email
+      }
+      env {
+        name = "SENDGRID_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.sendgrid.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "STRIPE_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.stripe_api_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        name = "STRIPE_WEBHOOK_SECRET"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.stripe_webhook_secret.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        # Global cost gate. Tenants also opt in independently in /d/settings.
+        name  = "TWILIO_ENABLED"
+        value = var.twilio_enabled ? "1" : "0"
+      }
+      dynamic "env" {
+        for_each = var.twilio_enabled ? {
+          TWILIO_ACCOUNT_SID = var.twilio_account_sid
+          TWILIO_FROM_NUMBER = var.twilio_from_number
+        } : {}
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+      dynamic "env" {
+        for_each = var.twilio_enabled ? { TWILIO_AUTH_TOKEN = true } : {}
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.twilio_auth_token.secret_id
+              version = "latest"
+            }
+          }
+        }
       }
       env {
         # Without this the API defaults to the stub extractor and live sessions
@@ -300,6 +373,38 @@ resource "google_cloud_run_v2_service" "api" {
             version = "latest"
           }
         }
+      }
+      env {
+        # Signs the audit-ready verification reports (G4.3). Absent, the API
+        # refuses to sign rather than falling back to the development key.
+        name = "REPORT_SIGNING_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.report_signing_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        # Signs credentials, presentations and the published status list
+        # (G6.T6). Its own key, not the report key: see the secret above.
+        name = "CREDENTIAL_SIGNING_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.credential_signing_key.secret_id
+            version = "latest"
+          }
+        }
+      }
+      env {
+        # Public halves did.json publishes beside the active key (G6.2): the
+        # incoming key before it signs, the outgoing key until the last
+        # credential it signed expires. Also how the report key stays resolvable
+        # for the credentials it signed before G6.T6 split them. Empty outside a
+        # rotation — the runbook is in docs/credentials.html. Public keys, so
+        # plain env, not a secret.
+        name  = "VC_PUBLISHED_KEYS"
+        value = var.vc_published_keys
       }
       # G0.8 store flip: present only when var.sql_store=true. Rollback is the
       # same lever back (Firestore data stays untouched — see the cutover
@@ -399,6 +504,17 @@ resource "google_cloud_tasks_queue" "webhooks" {
   }
 }
 
+resource "google_cloud_tasks_queue" "notifications" {
+  name     = "veritas-notifications"
+  location = var.region
+  retry_config {
+    max_attempts  = 7
+    min_backoff   = "60s"
+    max_backoff   = "86400s"
+    max_doublings = 5
+  }
+}
+
 # ---------- Cloud Scheduler ----------
 resource "google_cloud_scheduler_job" "expire" {
   name     = "veritas-expire-sweep"
@@ -424,11 +540,58 @@ resource "google_cloud_scheduler_job" "retention" {
   }
 }
 
+# Weekly is right for the ip2asn table: ASN reassignments move on a scale of
+# weeks, and a rebuild is a ~4 MB fetch plus one bucket write.
+resource "google_cloud_scheduler_job" "geoip_refresh" {
+  name     = "veritas-geoip-refresh"
+  schedule = "0 4 * * 1"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/geoip-refresh"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+# Nightly, after the retention and sandbox sweeps have settled the day's rows.
+# Daily rather than hourly because the job sends the month-to-date total each
+# time: a missed night is corrected by the next one, not lost (G7.2).
+resource "google_cloud_scheduler_job" "usage_report" {
+  name     = "veritas-usage-report"
+  schedule = "0 5 * * *"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/report-usage"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
 resource "google_cloud_scheduler_job" "purge_sandbox" {
   name     = "veritas-purge-sandbox"
   schedule = "30 3 * * *"
   http_target {
     uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/purge-sandbox"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+# Daily is the cadence the sources themselves publish at; the staleness alert
+# in monitoring.tf allows two misses before it pages.
+resource "google_cloud_scheduler_job" "watchlist_refresh" {
+  name     = "veritas-watchlist-refresh"
+  schedule = "0 2 * * *"
+  # Three multi-megabyte downloads plus parsing do not fit the 180s default.
+  # Cloud Run's own 300s request timeout stays the real ceiling; this only
+  # stops Scheduler from calling it a failure while the work is still running.
+  attempt_deadline = "600s"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/watchlist-refresh"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email
@@ -450,4 +613,83 @@ resource "google_secret_manager_secret" "pepper" {
     auto {}
   }
   # Value set out-of-band: gcloud secrets versions add api-key-pepper --data-file=-
+}
+
+resource "google_secret_manager_secret" "sendgrid" {
+  secret_id = "sendgrid-api-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band: gcloud secrets versions add sendgrid-api-key --data-file=-
+}
+
+# Billing (G7.1). Two secrets, not one: the API key is our credential for
+# calling Stripe, the endpoint secret is Stripe's credential for calling us, and
+# a leak of either must not hand over the other direction.
+#
+# Both need a version before the apply that wires them, for the same reason the
+# signing keys do: Cloud Run resolves a secret_key_ref when the revision starts,
+# so a secret with no versions is a revision that never comes up — not a feature
+# that is quietly off. An *empty* version is a valid answer for an environment
+# without billing: the client then refuses to call and the webhook door answers
+# 503, which is the switched-off behaviour, reached deliberately.
+# scripts/deploy.sh step 3 creates both.
+resource "google_secret_manager_secret" "stripe_api_key" {
+  secret_id = "stripe-api-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band: gcloud secrets versions add stripe-api-key --data-file=-
+  # Use a restricted key, not the account's secret key.
+}
+
+resource "google_secret_manager_secret" "stripe_webhook_secret" {
+  secret_id = "stripe-webhook-secret"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band, from the endpoint's "Signing secret" (whsec_...) in
+  # the Stripe dashboard, after pointing it at <api>/billing/stripe/webhook:
+  #   gcloud secrets versions add stripe-webhook-secret --data-file=-
+}
+
+resource "google_secret_manager_secret" "twilio_auth_token" {
+  secret_id = "twilio-auth-token"
+  replication {
+    auto {}
+  }
+  # Optional while var.twilio_enabled=false. Add a version before enabling.
+}
+
+# The report signing identity: Ed25519 seed (base64url, 32 raw bytes) behind the
+# signed verification reports, and nothing else. Rotating it invalidates nothing
+# already issued — old reports name their key id and the public half stays
+# published at /v1/report-key.
+resource "google_secret_manager_secret" "report_signing_key" {
+  secret_id = "report-signing-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band:
+  #   python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip('='))" \
+  #     | gcloud secrets versions add report-signing-key --data-file=-
+}
+
+# The credential signing identity, same shape, deliberately a different key
+# (G6.T6). The two surfaces recover differently under compromise: an archived
+# report has to stay checkable against the key that signed it, while every live
+# credential has to stop working at once, and one key cannot be pulled two ways.
+#
+# A version has to exist before the first apply that wires it: Cloud Run will
+# not start a revision whose secret_key_ref points at a secret with no
+# versions. The one-off cutover order is in the credentials doc's runbook, and
+# it also has to publish the report key while pre-split credentials are alive.
+resource "google_secret_manager_secret" "credential_signing_key" {
+  secret_id = "credential-signing-key"
+  replication {
+    auto {}
+  }
+  # Value set out-of-band:
+  #   python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip('='))" \
+  #     | gcloud secrets versions add credential-signing-key --data-file=-
 }

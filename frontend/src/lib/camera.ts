@@ -3,6 +3,7 @@
 // grabFrame paints the current <video> frame to a canvas and returns a JPEG.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CAPTURE_JPEG_QUALITY } from "./image-quality";
 
 export type CameraStatus = "starting" | "ready" | "denied" | "unavailable";
 
@@ -52,7 +53,7 @@ export function videoLuminance(video: HTMLVideoElement): number | null {
   return sum / (px.length * 0.75);
 }
 
-export function grabFrame(video: HTMLVideoElement, maxSide = 1600): Promise<Capture> {
+export function grabFrame(video: HTMLVideoElement, maxSide = 1600, quality = CAPTURE_JPEG_QUALITY): Promise<Capture> {
   const vw = video.videoWidth || 720;
   const vh = video.videoHeight || 1280;
   const scale = Math.min(1, maxSide / Math.max(vw, vh));
@@ -66,7 +67,7 @@ export function grabFrame(video: HTMLVideoElement, maxSide = 1600): Promise<Capt
     canvas.toBlob(
       (b) => (b ? resolve({ blob: b, width: canvas.width, height: canvas.height }) : reject(new Error("toBlob failed"))),
       "image/jpeg",
-      0.92,
+      quality,
     ),
   );
 }

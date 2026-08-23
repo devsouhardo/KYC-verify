@@ -4,24 +4,41 @@
 Deterministic: the same ``--seed`` regenerates byte-identical images and
 manifest from the originals in ``e2e/fixtures/docs``.
 
-Requires Pillow (already a services/face dependency); this is a dev-time
-script, nothing at runtime imports it.  Run it with any Python that has
-Pillow available, e.g. ``python3 e2e/fixtures/tamper/generate_tamper_fixtures.py``.
+Two tiers per paste class:
+- flat tier (``splice``, ``clone_stamp``): tampering applied directly to the
+  clean render — the original G2 fixture regime.
+- photographed tier (``photo_splice``, ``photo_clone_stamp``): the render is
+  first pushed through a phone-capture simulation (perspective, lens blur,
+  illumination ramp + vignette, sensor noise, camera JPEG), and the paste is
+  applied to the *photograph* — the common real fraud flow of digitally
+  editing a photo of a document before upload. Genuine controls get the same
+  capture simulation without the paste.
+
+Requires Pillow + numpy (both services/face dependencies); this is a
+dev-time script, nothing at runtime imports it.  Run it with a Python that
+has both, e.g. ``.venv/bin/python e2e/fixtures/tamper/generate_tamper_fixtures.py``.
 """
 
 import argparse
 import json
 import random
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
 FIXTURES_ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(FIXTURES_ROOT.parent))
+from capture_sim import capture as _shared_capture  # noqa: E402
 DOCS_MANIFEST = FIXTURES_ROOT.parent / "docs" / "manifest.json"
 CLASSES = ("splice", "clone_stamp", "recompression", "screenshot")
+PHOTO_CLASSES = ("photo_splice", "photo_clone_stamp")
 PER_CLASS = 10
 SIZE = (256, 166)
+CAPTURE_PAD = 8          # tabletop margin around the card in the "photo"
+CAPTURE_BACKGROUND = (24, 26, 30)
 NOTES = "synthetic, generated for tamper eval harness — no real applicant data"
+PHOTO_NOTES = NOTES + " (phone-capture simulated)"
 
 
 def _sources():
@@ -42,7 +59,7 @@ def _base(path):
 def _splice(image, donor, rng):
     """Paste a field-sized region from another document."""
 
-    width, height = SIZE
+    width, height = image.size
     box_w, box_h = rng.randrange(56, 88), rng.randrange(14, 24)
     src_x, src_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
     dst_x, dst_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
@@ -54,12 +71,17 @@ def _splice(image, donor, rng):
 def _clone_stamp(image, rng):
     """Copy a patch of the document over another part of the same document."""
 
-    width, height = SIZE
+    width, height = image.size
     box_w, box_h = rng.randrange(32, 56), rng.randrange(16, 32)
     src_x, src_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
     dst_x, dst_y = rng.randrange(0, width - box_w), rng.randrange(0, height - box_h)
     image.paste(image.crop((src_x, src_y, src_x + box_w, src_y + box_h)), (dst_x, dst_y))
     return [[dst_x, dst_y, box_w, box_h]]
+
+
+def _capture(image, rng):
+    """Phone-capture simulation — shared with the realistic set (capture_sim.py)."""
+    return _shared_capture(image, rng, pad=CAPTURE_PAD, background=CAPTURE_BACKGROUND)
 
 
 def _screenshot(image, rng):
@@ -138,6 +160,47 @@ def generate(out_dir, seed):
                 "source": str(control_source.relative_to(DOCS_MANIFEST.parent.parent)),
                 "provenance": "synthetic",
                 "notes": NOTES + " (genuine control)",
+            })
+
+    # photographed tier: its own RNG stream so adding it (or reseeding it)
+    # never disturbs the flat-tier fixtures above — those stay byte-identical
+    photo_rng = random.Random(seed + 1)
+    for tamper_class in PHOTO_CLASSES:
+        for index in range(PER_CLASS):
+            source = sources[(index * 3 + PHOTO_CLASSES.index(tamper_class)) % len(sources)]
+            photo = _capture(_base(source), photo_rng)
+
+            if tamper_class == "photo_splice":
+                donor = _capture(_base(sources[(index * 5 + 1) % len(sources)]), photo_rng)
+                regions = _splice(photo, donor, photo_rng)
+            else:
+                regions = _clone_stamp(photo, photo_rng)
+
+            name = "%s/tampered_%s_%02d.jpg" % (tamper_class, tamper_class, index)
+            _save(photo, out_dir / name, 78)
+            entries.append({
+                "file": name,
+                "tampered": True,
+                "tamper_types": [tamper_class],
+                "regions": regions,
+                "tamper_class": tamper_class,
+                "source": str(source.relative_to(DOCS_MANIFEST.parent.parent)),
+                "provenance": "synthetic",
+                "notes": PHOTO_NOTES,
+            })
+
+            control_source = sources[(index * 7 + PHOTO_CLASSES.index(tamper_class) + 2) % len(sources)]
+            control_name = "%s/genuine_%s_%02d.jpg" % (tamper_class, tamper_class, index)
+            _save(_capture(_base(control_source), photo_rng), out_dir / control_name, 78)
+            entries.append({
+                "file": control_name,
+                "tampered": False,
+                "tamper_types": [],
+                "regions": [],
+                "tamper_class": tamper_class,
+                "source": str(control_source.relative_to(DOCS_MANIFEST.parent.parent)),
+                "provenance": "synthetic",
+                "notes": PHOTO_NOTES + " (genuine control)",
             })
 
     manifest_path = out_dir / "manifest.json"

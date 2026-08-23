@@ -1158,5 +1158,585 @@
     "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
     "provenance": "synthetic",
     "notes": "synthetic, generated for tamper eval harness — no real applicant data (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_00.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        75,
+        156,
+        75,
+        18
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_dl/bd_dl_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_00.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_01.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        188,
+        125,
+        72,
+        19
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_01.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_02.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        169,
+        73,
+        75,
+        15
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_02.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_dl/bd_dl_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_03.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        96,
+        113,
+        77,
+        17
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_03.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_04.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        144,
+        138,
+        72,
+        14
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_04.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/passport/passport_front_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_05.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        121,
+        99,
+        65,
+        16
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/passport/passport_front_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_05.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_06.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        108,
+        85,
+        66,
+        17
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_06.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_07.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        184,
+        80,
+        60,
+        17
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_07.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_08.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        129,
+        79,
+        77,
+        17
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_08.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_splice/tampered_photo_splice_09.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_splice"
+    ],
+    "regions": [
+      [
+        128,
+        4,
+        73,
+        21
+      ]
+    ],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_splice/genuine_photo_splice_09.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_splice",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_00.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        50,
+        143,
+        45,
+        30
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_00.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_01.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        79,
+        17,
+        44,
+        30
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_01.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_02.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        139,
+        135,
+        35,
+        31
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_02.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_dl/bd_dl_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_03.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        200,
+        119,
+        38,
+        18
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_03.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_04.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        0,
+        96,
+        39,
+        25
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/passport/passport_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_04.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/passport/passport_front_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_05.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        120,
+        20,
+        40,
+        20
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_dl/bd_dl_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_05.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_06.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        25,
+        65,
+        34,
+        26
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_dl/bd_dl_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_06.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/passport/passport_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_07.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        91,
+        49,
+        38,
+        30
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_07.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_old/bd_nid_old_back_clean_02.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_08.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        35,
+        125,
+        47,
+        27
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_back_clean_03.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_08.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_nid_smart/bd_nid_smart_front_clean_01.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
+  },
+  {
+    "file": "photo_clone_stamp/tampered_photo_clone_stamp_09.jpg",
+    "tampered": true,
+    "tamper_types": [
+      "photo_clone_stamp"
+    ],
+    "regions": [
+      [
+        21,
+        110,
+        44,
+        20
+      ]
+    ],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/passport/passport_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated)"
+  },
+  {
+    "file": "photo_clone_stamp/genuine_photo_clone_stamp_09.jpg",
+    "tampered": false,
+    "tamper_types": [],
+    "regions": [],
+    "tamper_class": "photo_clone_stamp",
+    "source": "docs/bd_dl/bd_dl_front_clean_00.png",
+    "provenance": "synthetic",
+    "notes": "synthetic, generated for tamper eval harness — no real applicant data (phone-capture simulated) (genuine control)"
   }
 ]

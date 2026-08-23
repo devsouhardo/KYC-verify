@@ -1,9 +1,9 @@
-import { useEffect, useRef } from "react";
-import { useSearchParams } from "react-router-dom";
-import { Icon } from "../../components/Icon";
-import { Logo } from "../../components/Logo";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { ResultBanner } from "../../components/ResultBanner";
-import { isTerminal, type TerminalStatus } from "../../lib/api";
+import { SecuredFooter } from "../../components/SecuredFooter";
+import { TenantLogo } from "../../components/TenantLogo";
+import { api, isTerminal, type TerminalStatus } from "../../lib/api";
 import { journey } from "../../lib/journey";
 import s from "./Result.module.css";
 
@@ -62,14 +62,36 @@ export function Result() {
   const [params] = useSearchParams();
   const raw = params.get("status") ?? "";
   const status: TerminalStatus = isTerminal(raw as TerminalStatus) ? (raw as TerminalStatus) : "review";
-  const copy = COPY[status];
+  // G9.2: a review can sit for hours, so a resuming applicant with a decision
+  // email on file is told they can leave, instead of just that there's
+  // nothing left to do.
+  const copy =
+    status === "review" && journey.bootstrap?.notify_opt_in
+      ? { ...COPY[status], note: "You can close this page — we'll email you the moment a decision is ready." }
+      : COPY[status];
   const redirectUrl = journey.redirectUrl;
   const headingRef = useRef<HTMLDivElement>(null);
+  // The credential offer (G6.6). Asked for rather than assumed: only approved
+  // sessions on a credential-issuing level have one, and the offer must not
+  // appear on the ones that do not.
+  const [keepable, setKeepable] = useState(false);
 
   // Land focus on the outcome so a screen reader announces it first.
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (status !== "approved" || journey.embedded) return;
+    let cancelled = false;
+    api
+      .credential()
+      .then(() => !cancelled && setKeepable(true))
+      .catch(() => undefined); // no credential is the common case, not an error
+    return () => {
+      cancelled = true;
+    };
+  }, [status]);
 
   // Embedded (Web SDK): the host page owns what happens next — tell it the
   // outcome instead of redirecting inside the frame.
@@ -80,22 +102,31 @@ export function Result() {
   // Approved sessions hand the applicant back to whoever sent them, after a
   // beat so the outcome is actually read.
   useEffect(() => {
-    if (journey.embedded || status !== "approved" || !redirectUrl) return;
+    if (journey.embedded || status !== "approved" || !redirectUrl || keepable) return;
     const t = window.setTimeout(() => {
       window.location.href = redirectUrl;
     }, REDIRECT_DELAY_MS);
     return () => window.clearTimeout(t);
-  }, [status, redirectUrl]);
+  }, [status, redirectUrl, keepable]);
 
   return (
     <main className="page page--center">
-      <Logo />
+      <TenantLogo />
 
       <div ref={headingRef} tabIndex={-1} className={s.focus}>
         <ResultBanner status={copy.banner} title={copy.title} body={copy.body} />
       </div>
 
       {copy.note ? <p className={`t-body ${s.help}`}>{copy.note}</p> : null}
+
+      {/* The offer sits above the hand-back, as its own decision: the result
+          screen keeps its clean finish and this is a separate thing to say
+          yes to (G6.6, direction B). */}
+      {keepable ? (
+        <Link className="btn btn--primary btn--block" to="/keep">
+          Keep a copy for next time
+        </Link>
+      ) : null}
 
       {/* A real focusable link, so the hand-back still works if a webview
           blocks the scripted redirect. Hidden when embedded: navigating the
@@ -106,10 +137,7 @@ export function Result() {
         </a>
       ) : null}
 
-      <p className="journey__secured">
-        <Icon name="lock" size={12} />
-        Secured by Veritas
-      </p>
+      <SecuredFooter />
     </main>
   );
 }

@@ -3,6 +3,7 @@ webhook config guards, erasure tombstones, sandbox fixtures, reviewer
 decisions."""
 
 import os
+import time
 
 os.environ["VERITAS_LOCAL"] = "1"
 
@@ -199,6 +200,20 @@ def test_redirect_allowlist(key):
     assert bad.json()["error"]["code"] == "redirect_domain_not_allowed"
 
 
+def test_custom_domain_session_url(key):
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90, "custom_domain": "verify.acme.example"})
+    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
+    assert r.status_code == 201
+    assert r.json()["url"].startswith("https://verify.acme.example/s/")
+
+
+def test_no_custom_domain_uses_the_shared_default(key):
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})
+    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
+    assert r.status_code == 201
+    assert "verify.acme.example" not in r.json()["url"]
+
+
 def test_monthly_cap_blocks(key):
     store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90, "monthly_cap": 1})
     import time as _t
@@ -206,10 +221,15 @@ def test_monthly_cap_blocks(key):
     usage = store().get("usage", usage_key) or {}
     usage["sessions_created"] = 999
     store().put("usage", usage_key, usage)
-    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(key))
+    r = client.post("/v1/sessions", json={"level": "lv_p"}, headers=auth(mint_key("cus_p", live=True)))
     assert r.status_code == 429
     assert r.json()["error"]["code"] == "usage_cap_exceeded"
-    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})  # reset for other tests
+    # Reset for other tests — the counter too, not just the cap. Since G7.3 a
+    # tenant with no explicit monthly_cap gets its plan's default (starter =
+    # 500), so leaving 999 sessions on the clock 429s every later test.
+    store().put("customers", "cus_p", {"name": "Acme", "retentionDays": 90})
+    usage["sessions_created"] = 0
+    store().put("usage", usage_key, usage)
 
 
 def test_abandon_fires_webhook(key):
@@ -268,6 +288,9 @@ def test_settings_self_service(key):
     assert r.status_code == 200 and r.json()["redirect_domains"] == ["app.acme.com"]
     assert client.patch("/d/settings", json={"redirect_domains": ["https://nope.com"]}, headers=h).status_code == 400
     assert client.patch("/d/settings", json={"monthly_cap": -1}, headers=h).status_code == 400
+    assert client.patch("/d/settings", json={"review_sla_hours": 4}, headers=h).json()["review_sla_hours"] == 4
+    assert client.patch("/d/settings", json={"review_sla_hours": 0}, headers=h).status_code == 400
+    assert client.patch("/d/settings", json={"review_sla_hours": None}, headers=h).json()["review_sla_hours"] == 24
     ok = client.post("/v1/sessions", json={"level": "lv_p", "reference": "rd", "redirect_url": "https://app.acme.com/done"}, headers=auth(key))
     assert ok.status_code == 201
     bad = client.post("/v1/sessions", json={"level": "lv_p", "reference": "rd", "redirect_url": "https://evil.com/x"}, headers=auth(key))
@@ -326,3 +349,209 @@ def test_dashboard_create_link_and_keys():
     assert any(k["prefix"] == prefix for k in client.get("/d/keys", headers=h).json()["data"])
     client.post(f"/d/keys/{prefix}/revoke", headers=h)
     assert client.get("/v1/sessions", headers={"Authorization": f"Bearer {raw}"}).status_code == 401
+
+
+def test_dashboard_session_detail_includes_tamper_regions():
+    tamper = {
+        "probability": 0.95,
+        "signals": {"splicing": 0.95},
+        "regions": [{"kind": "splicing", "bbox": [80, 104, 87, 20], "score": 0.95}],
+    }
+    store().put("sessions", "vs_dashboard_tamper", {
+        "id": "vs_dashboard_tamper",
+        "customer_id": "cus_p",
+        "level": "lv_p",
+        "status": "review",
+        "reference": "tampered-fixture",
+        "extraction": {"fields": {}},
+        "tamper": tamper,
+        # A real session always has one; list_sessions sorts on it, and G10.7's
+        # /d/sessions?status=review now enumerates every review-status session
+        # in the store, this fixture included.
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+
+    r = client.get("/d/sessions/vs_dashboard_tamper", headers={"X-Dev-Customer": "cus_p"})
+
+    assert r.status_code == 200
+    assert r.json()["tamper"] == tamper
+
+
+def test_team_access_matrix():
+    """Every /d/team endpoint is admin-only (G10.5) — assert the full
+    admin/reviewer/viewer x {list, invite, set-role, remove} 200/403 grid, not
+    just the happy path."""
+    store().put("customers", "cus_team_matrix", {"name": "Matrix Co"})
+    h = {"X-Dev-Customer": "cus_team_matrix"}
+
+    for role in ("reviewer", "viewer"):
+        rh = {**h, "X-Dev-Role": role}
+        assert client.get("/d/team", headers=rh).status_code == 403
+        assert client.post("/d/team/invite", json={"email": "x@example.com", "role": "viewer"}, headers=rh).status_code == 403
+        assert client.post("/d/team/some-uid/role", json={"role": "viewer"}, headers=rh).status_code == 403
+        assert client.post("/d/team/some-uid/remove", headers=rh).status_code == 403
+
+    ah = {**h, "X-Dev-Role": "admin"}
+    assert client.get("/d/team", headers=ah).status_code == 200
+    r = client.post("/d/team/invite", json={"email": "grid@example.com", "role": "viewer"}, headers=ah)
+    assert r.status_code == 201
+    uid = r.json()["uid"]
+    assert client.post(f"/d/team/{uid}/role", json={"role": "reviewer"}, headers=ah).status_code == 200
+    assert client.post(f"/d/team/{uid}/remove", headers=ah).status_code == 200
+
+
+def test_team_invite_sets_claims_role_change_and_audit():
+    """Invite writes {email, role, status} into the local/mocked team store
+    (the shape _dashboard_auth's cloud path reads back as claims), set-role and
+    remove update/clear it, and every change writes an audit event (G10.5)."""
+    store().put("customers", "cus_team_flow", {"name": "Flow Co"})
+    h = {"X-Dev-Customer": "cus_team_flow"}
+
+    r = client.post("/d/team/invite", json={"email": "New.Hire@Example.com", "role": "reviewer"}, headers=h)
+    assert r.status_code == 201
+    body = r.json()
+    uid = body["uid"]
+    assert body["email"] == "new.hire@example.com"
+    assert body["role"] == "reviewer"
+    assert body["status"] == "active"  # local mode: no real Identity Platform round trip
+
+    stored = store().get("customers", "cus_team_flow")["metadata"]["team"][uid]
+    assert stored == {"email": "new.hire@example.com", "role": "reviewer", "status": "active"}
+
+    assert client.post("/d/team/invite", json={"email": "new.hire@example.com", "role": "admin"}, headers=h).status_code == 409
+    assert client.post("/d/team/invite", json={"email": "not-an-email", "role": "admin"}, headers=h).status_code == 400
+    assert client.post("/d/team/invite", json={"email": "z@example.com", "role": "owner"}, headers=h).status_code == 400
+
+    r = client.post(f"/d/team/{uid}/role", json={"role": "admin"}, headers=h)
+    assert r.status_code == 200 and r.json()["role"] == "admin"
+    assert store().get("customers", "cus_team_flow")["metadata"]["team"][uid]["role"] == "admin"
+    assert client.post(f"/d/team/{uid}/role", json={"role": "owner"}, headers=h).status_code == 400
+    assert client.post("/d/team/unknown-uid/role", json={"role": "admin"}, headers=h).status_code == 404
+
+    listed = client.get("/d/team", headers=h).json()["data"]
+    assert {"uid": uid, "email": "new.hire@example.com", "role": "admin", "status": "active"} in listed
+
+    assert client.post(f"/d/team/{uid}/remove", headers=h).status_code == 200
+    assert uid not in store().get("customers", "cus_team_flow")["metadata"]["team"]
+    assert client.post(f"/d/team/{uid}/remove", headers=h).status_code == 404
+
+    audit = store().list_by_customer("audit", "cus_team_flow")
+    assert [a["type"] for a in audit] == ["team_invited", "team_role_changed", "team_removed"]
+    assert audit[0]["uid"] == uid and audit[0]["email"] == "new.hire@example.com"
+    assert audit[1]["uid"] == uid and audit[1]["role"] == "admin"
+    assert audit[2]["uid"] == uid
+
+
+def test_session_assign_and_notes_persist():
+    """Assignment and a note thread (G10.7): both persist on the session doc /
+    event stream and are readable again on a fresh GET — i.e. survive a reload
+    — without ever touching status (golden rule: only state.transition does that)."""
+    store().put("sessions", "vs_case_mgmt", {
+        "id": "vs_case_mgmt", "customer_id": "cus_p", "level": "lv_p",
+        "status": "review", "reference": "case-mgmt-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    h = {"X-Dev-Customer": "cus_p"}
+
+    r = client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": "rev_amara"}, headers=h)
+    assert r.status_code == 200 and r.json()["assigned_to"] == "rev_amara"
+
+    r1 = client.post("/d/sessions/vs_case_mgmt/notes", json={"text": "Doc looks fine, waiting on liveness re-check."}, headers=h)
+    assert r1.status_code == 200 and r1.json()["by"] == "admin"
+    r2 = client.post("/d/sessions/vs_case_mgmt/notes", json={"text": "Approved after manual liveness check."}, headers=h)
+    assert r2.status_code == 200
+
+    assert store().get("sessions", "vs_case_mgmt")["assigned_to"] == "rev_amara"
+
+    # A fresh GET (a reload) sees the same assignment and both notes in order.
+    detail = client.get("/d/sessions/vs_case_mgmt", headers=h).json()
+    assert detail["assigned_to"] == "rev_amara"
+    assert detail["status"] == "review"  # unaffected by either write
+    notes = [e for e in detail["events"] if e["type"] == "note"]
+    assert [n["text"] for n in notes] == [
+        "Doc looks fine, waiting on liveness re-check.",
+        "Approved after manual liveness check.",
+    ]
+    assert all(n["by"] == "admin" for n in notes)
+
+    row = next(s for s in client.get("/d/sessions?status=review", headers=h).json()["data"] if s["id"] == "vs_case_mgmt")
+    assert row["assigned_to"] == "rev_amara"
+
+    assert client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": None}, headers=h).json()["assigned_to"] is None
+    assert store().get("sessions", "vs_case_mgmt")["assigned_to"] is None
+
+    assert client.post("/d/sessions/vs_case_mgmt/notes", json={"text": ""}, headers=h).status_code == 400
+    assert client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": "  "}, headers=h).status_code == 400
+    assert client.post("/d/sessions/does-not-exist/assign", json={"uid": "x"}, headers=h).status_code == 404
+    assert client.post("/d/sessions/does-not-exist/notes", json={"text": "x"}, headers=h).status_code == 404
+
+    vh = {**h, "X-Dev-Role": "viewer"}
+    assert client.post("/d/sessions/vs_case_mgmt/assign", json={"uid": "x"}, headers=vh).status_code == 403
+    assert client.post("/d/sessions/vs_case_mgmt/notes", json={"text": "x"}, headers=vh).status_code == 403
+
+
+def test_review_sla_breach_highlight():
+    """A review open for 3 days breaches the (fixed, 24h) SLA; a just-opened
+    one doesn't — both the session-detail and the review-queue list carry it
+    (G10.7)."""
+    three_days_ago = time.time() - 3 * 86400
+    store().put("sessions", "vs_sla_breach", {
+        "id": "vs_sla_breach", "customer_id": "cus_p", "level": "lv_p",
+        "status": "review", "reference": "sla-breach-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    store().append_event("vs_sla_breach", {"type": "status", "to": "review", "at": three_days_ago})
+
+    store().put("sessions", "vs_sla_fresh", {
+        "id": "vs_sla_fresh", "customer_id": "cus_p", "level": "lv_p",
+        "status": "review", "reference": "sla-fresh-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    store().append_event("vs_sla_fresh", {"type": "status", "to": "review"})
+
+    h = {"X-Dev-Customer": "cus_p"}
+    breached = client.get("/d/sessions/vs_sla_breach", headers=h).json()
+    assert breached["review"]["breach"] is True
+    assert breached["review"]["age_hours"] >= 24
+
+    fresh = client.get("/d/sessions/vs_sla_fresh", headers=h).json()
+    assert fresh["review"]["breach"] is False
+
+    rows = {s["id"]: s for s in client.get("/d/sessions?status=review", headers=h).json()["data"]}
+    assert rows["vs_sla_breach"]["review"]["breach"] is True
+    assert rows["vs_sla_fresh"]["review"]["breach"] is False
+
+    # Outside review, the SLA clock isn't running.
+    store().put("sessions", "vs_sla_na", {
+        "id": "vs_sla_na", "customer_id": "cus_p", "level": "lv_p",
+        "status": "approved", "reference": "sla-na-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    assert client.get("/d/sessions/vs_sla_na", headers=h).json()["review"] is None
+
+
+def test_review_sla_configured_window():
+    """G10.9: a per-customer review_sla_hours overrides the 24h default — a
+    5h-old review breaches a 4h window, a 3h-old one doesn't."""
+    h = {"X-Dev-Customer": "cus_p"}
+    doc = store().get("customers", "cus_p") or {}
+    store().put("customers", "cus_p", {**doc, "review_sla_hours": 4})
+    try:
+        store().put("sessions", "vs_sla_cfg_breach", {
+            "id": "vs_sla_cfg_breach", "customer_id": "cus_p", "level": "lv_p",
+            "status": "review", "reference": "sla-cfg-breach-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+        store().append_event("vs_sla_cfg_breach", {"type": "status", "to": "review", "at": time.time() - 5 * 3600})
+
+        store().put("sessions", "vs_sla_cfg_ok", {
+            "id": "vs_sla_cfg_ok", "customer_id": "cus_p", "level": "lv_p",
+            "status": "review", "reference": "sla-cfg-ok-fixture", "extraction": {"fields": {}}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+        store().append_event("vs_sla_cfg_ok", {"type": "status", "to": "review", "at": time.time() - 3 * 3600})
+
+        assert client.get("/d/sessions/vs_sla_cfg_breach", headers=h).json()["review"]["breach"] is True
+        assert client.get("/d/sessions/vs_sla_cfg_ok", headers=h).json()["review"]["breach"] is False
+
+        rows = {s["id"]: s for s in client.get("/d/sessions?status=review", headers=h).json()["data"]}
+        assert rows["vs_sla_cfg_breach"]["review"]["breach"] is True
+        assert rows["vs_sla_cfg_ok"]["review"]["breach"] is False
+    finally:
+        doc = store().get("customers", "cus_p") or {}
+        doc.pop("review_sla_hours", None)
+        store().put("customers", "cus_p", doc)

@@ -33,12 +33,12 @@
   tr:last-child td { border-bottom: none; }
   .scroll { overflow-x: auto; }
   .scroll table { min-width: 640px; }
-  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 82ch; margin: 14px 0; }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 82ch; margin: 14px 0; }
 </style>
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 3 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 3 of 12</p>
   <h1>Architecture essentials</h1>
   <p class="sub">The whole system on one page, for onboarding and for anyone who should not need the full <a href="https://pp.tuiber.com/veritas">spec</a>. Every claim here has its long-form home linked.</p>
   <nav class="suite">
@@ -51,6 +51,9 @@
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
   </nav>
 
   <section>
@@ -67,7 +70,7 @@
       <tr><td>OCR</td><td>Document AI → Gemini Flash → identity processors (three-tier ladder)</td><td>$0.003 handles ~80%; escalation only on hard gates; Bangla native at tier 2</td></tr>
       <tr><td>Face match</td><td>InsightFace <code>buffalo_l</code> (ours, in-container); AdaFace A/B for old grainy portraits; post-launch fine-tune on verified pairs</td><td>Google sells no face-verify API; self-hosting costs ~$0.001/verif and keeps PII in GCP</td></tr>
       <tr><td>Liveness</td><td>Passive PAD on a selfie burst; randomized active challenge only for borderline</td><td>Real people in bad light are not declined; replays cannot predict the challenge</td></tr>
-      <tr><td>Data</td><td>Firestore (state, live dashboard listeners) + Cloud Storage (images, signed URLs both ways)</td><td>Document-shaped data, zero standing cost, realtime for free</td></tr>
+      <tr><td>Data</td><td>Cloud SQL PostgreSQL (state; the dashboard polls the /d API) + Cloud Storage (images, signed URLs both ways)</td><td>The compliance workload is relational; smallest tier until load says otherwise</td></tr>
       <tr><td>Async</td><td>Cloud Tasks (signed webhooks, retries, DLQ) + Cloud Scheduler (expiry, retention)</td><td>Customer downtime never loses a result</td></tr>
       <tr><td>Edge</td><td>Firebase Hosting + CDN for the SPA; Identity Platform for dashboard auth</td><td>No Traefik, no tunnel, no VPS</td></tr>
       <tr><td>Infra</td><td>Terraform + Cloud Build; dev and prod are separate GCP projects</td><td>Gradual traffic rollout, instant revision rollback</td></tr>
@@ -93,7 +96,7 @@
       <tr><td>Cheapest tier first, hard gates between</td><td>OCR cost is a dial, not a fate: tier rates are a dashboard metric with an alert</td></tr>
       <tr><td>Review is an outcome, not an error</td><td>Attempt caps, borderline scores, veiled faces, handwritten NIDs, degraded services — everything lands in the review queue instead of trapping or auto-declining anyone</td></tr>
       <tr><td>Applicants never see system vocabulary</td><td>No scores, tiers, or reason codes in the journey; customers get all of it via API and dashboard</td></tr>
-      <tr><td>State is server-side and idempotent</td><td>Any device can resume any session; every pipeline step re-runs safely from GCS objects + Firestore state</td></tr>
+      <tr><td>State is server-side and idempotent</td><td>Any device can resume any session; every pipeline step re-runs safely from GCS objects + SQL state</td></tr>
       <tr><td>PII minimization by construction</td><td>Thin webhooks, signed-URL evidence, embeddings die with the session, erasure API with tombstones</td></tr>
     </table>
     </div>

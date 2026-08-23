@@ -24,7 +24,7 @@ from app.doc_quality import score_doc_quality
 from app.insightface_adapter import FaceModelUnavailable, InsightFaceAdapter
 from app.matching import cosine_similarity
 from app.pad_adapter import MiniFasNetOnnxAdapter, PassivePadUnavailable
-from app.tamper import score_tamper
+from app.tamper import detect_tamper_regions, score_tamper
 
 app = FastAPI(title="veritas-face", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -156,29 +156,119 @@ def _order_quad(quad: np.ndarray) -> np.ndarray:
     )
 
 
-def _detect_document_quad(image_rgb: np.ndarray) -> np.ndarray | None:
-    """Classical corner detection: the docaligner-fallback for uploads without
-    a capture-time quad (spec: where docaligner went). Largest 4-point contour
-    covering enough of the frame, else None."""
+def _quad_candidates(mask, area_min: float, area_max: float):
+    """4-point candidates from one binary mask: convex hull of the biggest
+    contours, approximated with escalating tolerance, minAreaRect fallback."""
     import cv2
 
-    gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    for c in sorted(contours, key=cv2.contourArea, reverse=True)[:6]:
+        hull = cv2.convexHull(c)
+        hull_area = cv2.contourArea(hull)
+        if hull_area < area_min:
+            break
+        if hull_area > area_max:
+            continue
+        peri = cv2.arcLength(hull, True)
+        quad = None
+        for eps in (0.02, 0.04, 0.08):
+            approx = cv2.approxPolyDP(hull, eps * peri, True)
+            if len(approx) == 4:
+                quad = approx.reshape(4, 2).astype(np.float32)
+                break
+        if quad is None:
+            rect = cv2.minAreaRect(hull)
+            if hull_area / max(rect[1][0] * rect[1][1], 1.0) >= 0.85:
+                quad = cv2.boxPoints(rect).astype(np.float32)
+        if quad is not None:
+            yield quad, hull_area
+
+
+def _edge_coverage(grad_mag: np.ndarray, quad: np.ndarray) -> float:
+    """Fraction of the quad perimeter sitting on a real gradient edge — what
+    separates a document boundary from a background blob that happens to
+    approximate to four points."""
+    grad_hits = border = total = 0
+    gh, gw = grad_mag.shape
+    for i in range(4):
+        p0, p1 = quad[i], quad[(i + 1) % 4]
+        for t in np.linspace(0.08, 0.92, 24):
+            x, y = p0 * (1 - t) + p1 * t
+            xi, yi = int(round(x)), int(round(y))
+            total += 1
+            # a boundary running along the frame edge can't show a gradient
+            if xi < 6 or yi < 6 or xi >= gw - 6 or yi >= gh - 6:
+                border += 1
+            elif grad_mag[max(0, yi - 5):yi + 6, max(0, xi - 5):xi + 6].max() > 40:
+                grad_hits += 1
+    if not total:
+        return 0.0
+    if border / total >= 0.9:
+        return 1.0  # full-frame scan: the whole perimeter rides the frame edge
+    inland = total - border
+    return grad_hits / inland if inland else 0.0
+
+
+def _document_prior(small: np.ndarray, gray: np.ndarray, quad: np.ndarray) -> float:
+    """How much the quad interior looks like a document: bright and
+    unsaturated. Kills the confident wrong grabs (keyboards, wood, skin)."""
+    import cv2
+
+    mask = np.zeros(gray.shape, np.uint8)
+    cv2.fillConvexPoly(mask, quad.astype(np.int32), 255)
+    mean_gray = cv2.mean(gray, mask=mask)[0]
+    if mean_gray < 90:
+        return 0.0
+    hsv = cv2.cvtColor(small, cv2.COLOR_RGB2HSV)
+    mean_sat = cv2.mean(hsv[..., 1], mask=mask)[0]
+    return (mean_gray / 255.0) * max(0.0, 1.0 - mean_sat / 140.0)
+
+
+def _detect_document_quad(image_rgb: np.ndarray) -> np.ndarray | None:
+    """Classical corner detection: the docaligner-fallback for uploads without
+    a capture-time quad (spec: where docaligner went). Candidates from several
+    binarizations, scored by perimeter-edge coverage x document prior x size;
+    None beats a confident wrong quad (downstream falls back to the raw frame).
+    Calibrated against MIDV-2020 photos via services/face/eval/run_midv_eval.py."""
+    import cv2
+
+    h, w = image_rgb.shape[:2]
+    scale = min(1.0, 800.0 / max(h, w))
+    small = cv2.resize(image_rgb, (int(w * scale), int(h * scale)),
+                       interpolation=cv2.INTER_AREA) if scale < 1.0 else image_rgb
+    sh, sw = small.shape[:2]
+    gray = cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
+
+    gx = cv2.Sobel(blur, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(blur, cv2.CV_32F, 0, 1, ksize=3)
+    grad_mag = cv2.magnitude(gx, gy)
+
     edges = cv2.Canny(blur, 50, 150)
-    edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=2)
-    contours, _ = cv2.findContours(edges, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    edges = cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=1)
+    _, otsu = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
     # ponytail: 8% floor — hand-held cards at arm's length sit well under 25%;
     # raise it back if background clutter starts winning the contour race.
-    area_min = 0.08 * image_rgb.shape[0] * image_rgb.shape[1]
-    best = None
-    for c in sorted(contours, key=cv2.contourArea, reverse=True)[:5]:
-        if cv2.contourArea(c) < area_min:
-            break
-        approx = cv2.approxPolyDP(c, 0.02 * cv2.arcLength(c, True), True)
-        if len(approx) == 4:
-            best = approx.reshape(4, 2).astype(np.float32)
-            break
-    return best
+    area_min, area_max = 0.08 * sh * sw, 0.995 * sh * sw
+    best, best_score = None, 0.0
+    for mask in (edges, otsu, cv2.bitwise_not(otsu)):
+        for quad, hull_area in _quad_candidates(mask, area_min, area_max):
+            rect = cv2.minAreaRect(quad)
+            long_side, short_side = max(rect[1]), min(rect[1])
+            if short_side < 1 or not (1.1 <= long_side / short_side <= 3.0):
+                continue
+            coverage = _edge_coverage(grad_mag, quad)
+            if coverage < 0.55:
+                continue
+            prior = _document_prior(small, gray, quad)
+            if prior <= 0.0:
+                continue
+            score = coverage * (hull_area / (sh * sw)) ** 0.5 * prior
+            if score > best_score:
+                best, best_score = quad, score
+    return best / scale if best is not None else None
 
 
 def _warp(image_rgb: np.ndarray, quad) -> np.ndarray | None:
@@ -226,10 +316,10 @@ def rectify(body: RectifyBody):
     return {"rectified": done}
 
 
-def _doc_image(session_id: str) -> np.ndarray:
-    """The portrait's input: rectified front if present (rectifying on demand
-    when possible), raw front otherwise. Matching against a flat, perspective-
-    corrected portrait is the whole point of the aligner."""
+def _doc_image(session_id: str) -> tuple[np.ndarray, bool]:
+    """The portrait's input: (image, rectified) — rectified front if present
+    (rectifying on demand when possible), raw front otherwise. Matching against
+    a flat, perspective-corrected portrait is the whole point of the aligner."""
     rect = _gcs().bucket(settings().evidence_bucket).blob(f"{session_id}/doc-front-rect.jpg")
     if not rect.exists():
         try:
@@ -237,8 +327,8 @@ def _doc_image(session_id: str) -> np.ndarray:
         except Exception:
             pass
     if rect.exists():
-        return _load_image(settings().evidence_bucket, f"{session_id}/doc-front-rect.jpg")
-    return _load_image(settings().uploads_bucket, f"{session_id}/doc-front.jpg")
+        return _load_image(settings().evidence_bucket, f"{session_id}/doc-front-rect.jpg"), True
+    return _load_image(settings().uploads_bucket, f"{session_id}/doc-front.jpg"), False
 
 
 def _write_object(bucket: str, path: str, data: bytes) -> None:
@@ -253,7 +343,8 @@ class PortraitBody(BaseModel):
 def doc_quality(body: PortraitBody):
     """Pre-OCR retake gate: blur / glare / framing on the rectified front, so
     an unreadable capture costs a Laplacian instead of a Document AI call."""
-    return score_doc_quality(_doc_image(body.session_id))
+    image, rectified = _doc_image(body.session_id)
+    return score_doc_quality(image, rectified=rectified)
 
 
 @app.post("/tamper-signals")
@@ -270,7 +361,7 @@ def tamper_signals(body: PortraitBody):
     applicant, not suspicious, so ``missing_camera_metadata`` stays off for
     this route (see tamper.py's module docstring)."""
     raw = _gcs().bucket(settings().uploads_bucket).blob(f"{body.session_id}/doc-front.jpg").download_as_bytes()
-    return {"signals": score_tamper(raw)}
+    return {"signals": score_tamper(raw), "regions": detect_tamper_regions(raw)}
 
 
 @app.post("/warm")
@@ -288,7 +379,7 @@ def warm():
 @app.post("/portrait")
 def portrait(body: PortraitBody):
     try:
-        image = _doc_image(body.session_id)
+        image, _ = _doc_image(body.session_id)
         face, image = _detect_with_fallback(image)
     except FaceModelUnavailable as exc:
         raise HTTPException(503, {"error": {"code": "face_model_unavailable", "message": str(exc)}})
@@ -354,7 +445,7 @@ def liveness_match(body: LivenessMatchBody):
         portrait_px = cached[2] if cached and cached[0] == active else None
         if embed_a is None:  # miss or embedder changed: recompute doc side
             try:
-                doc = _doc_image(body.session_id)
+                doc, _ = _doc_image(body.session_id)
             except Exception:
                 # Doc upload missing/unreadable: a clean 422 the API can route,
                 # never a 500 that strands the session.

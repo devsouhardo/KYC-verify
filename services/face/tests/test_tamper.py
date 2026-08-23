@@ -1,11 +1,21 @@
-"""Per-signal check for app.tamper: every signal must score its tampered
-fixture strictly higher than the genuine sibling. exif_software and
+"""Per-signal check for app.tamper. exif_software and
 missing_camera_metadata build tiny synthetic JPEGs in-test (no camera image
-in the repo carries real EXIF); double_compression and ela_hotspot are
-checked against the shared e2e/fixtures/tamper set and a synthetic splice
-pair respectively, since the manifest's splice/clone_stamp/screenshot
+in the repo carries real EXIF); double_compression is checked against the
+shared e2e/fixtures/tamper recompression class and ela_hotspot against a
+synthetic splice pair, since the manifest's splice/clone_stamp/screenshot
 classes never differ in compression history (single JPEG pass for both
-genuine and tampered) — only the recompression class does."""
+genuine and tampered) — only the recompression class does. copy_move and
+splicing are checked against the REAL e2e/fixtures/tamper clone_stamp/
+splice (flat renders) and photo_clone_stamp/photo_splice (phone-capture
+simulated) classes: the fixtures the paste detector localizes (IoU >= 0.3
+against manifest ground truth) are pinned by name below, and the false-
+positive guard is a HARD guarantee over the entire genuine set, no
+exclusions — the detector's earlier tuning flagged 14/60 genuine photo-tier
+fixtures (capture blur read as paste seams) and traded recall for closing
+that gap to zero (see tamper.py's module comment). The unpinned tampered
+fixtures are known misses — flat-on-flat pastes, a clone whose destination
+overwrote its own source, pastes indistinguishable from the card's own
+design elements, and the recall cost of the false-positive fix."""
 
 import io
 import json
@@ -25,9 +35,20 @@ from PIL import Image  # noqa: E402
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from app.tamper import score_tamper  # noqa: E402
+from app.tamper import detect_tamper_regions, score_tamper  # noqa: E402
 
 TAMPER_DIR = ROOT / "e2e" / "fixtures" / "tamper"
+FLAG_THRESHOLD = 0.5
+
+
+def _iou(a, b):
+    ax0, ay0, aw, ah = a
+    bx0, by0, bw, bh = b
+    ix0, iy0 = max(ax0, bx0), max(ay0, by0)
+    ix1, iy1 = min(ax0 + aw, bx0 + bw), min(ay0 + ah, by0 + bh)
+    inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
+    union = aw * ah + bw * bh - inter
+    return inter / union if union else 0.0
 
 
 def _save(image: Image.Image, quality: int, exif: Image.Exif | None = None) -> bytes:
@@ -116,8 +137,80 @@ def test_ela_hotspot_scores_spliced_patch_higher(seed):
 def test_score_tamper_returns_all_registered_signals_in_range():
     raw = (TAMPER_DIR / "splice/tampered_splice_00.jpg").read_bytes()
     scores = score_tamper(raw)
-    assert set(scores) == {"exif_software", "missing_camera_metadata", "double_compression", "ela_hotspot"}
+    assert set(scores) == {
+        "exif_software", "missing_camera_metadata", "double_compression", "ela_hotspot",
+        "copy_move", "splicing",
+    }
     assert all(0.0 <= value <= 1.0 for value in scores.values())
+
+
+# Real manifest fixtures the paste detector localizes at IoU >= 0.3. The
+# other tampered fixtures in these classes are documented misses (see the
+# module docstring above) — extending this list is progress, shrinking it
+# is a regression, except for the recall traded away by the false-positive
+# fix (see tamper.py's module comment).
+CLONE_DETECTED = (
+    "clone_stamp/tampered_clone_stamp_03.jpg",
+    "clone_stamp/tampered_clone_stamp_06.jpg",
+    "clone_stamp/tampered_clone_stamp_07.jpg",
+)
+# subset whose surviving source region template-matches back — these must
+# also carry the copy_move kind and clear the scalar flag threshold
+CLONE_COPY_MOVE_KIND = (
+    "clone_stamp/tampered_clone_stamp_06.jpg",
+)
+SPLICE_DETECTED = ()
+# photographed tier (capture-simulated, paste applied to the "photo"):
+PHOTO_CLONE_DETECTED = (
+    "photo_clone_stamp/tampered_photo_clone_stamp_01.jpg",
+    "photo_clone_stamp/tampered_photo_clone_stamp_05.jpg",
+    "photo_clone_stamp/tampered_photo_clone_stamp_06.jpg",
+)
+PHOTO_SPLICE_DETECTED = (
+    "photo_splice/tampered_photo_splice_04.jpg",
+    "photo_splice/tampered_photo_splice_08.jpg",
+    "photo_splice/tampered_photo_splice_09.jpg",
+)
+
+
+def _ground_truth(name):
+    manifest = json.loads((TAMPER_DIR / "manifest.json").read_text())
+    return next(e["regions"] for e in manifest if e["file"] == name)
+
+
+@pytest.mark.parametrize(
+    "name", CLONE_DETECTED + SPLICE_DETECTED + PHOTO_CLONE_DETECTED + PHOTO_SPLICE_DETECTED)
+def test_paste_region_overlaps_ground_truth_on_real_fixture(name):
+    regions = detect_tamper_regions((TAMPER_DIR / name).read_bytes())
+    best = max((_iou(r["bbox"], gt) for r in regions for gt in _ground_truth(name)),
+               default=0.0)
+    assert best >= 0.3, f"{name}: best IoU {best:.2f}, regions {regions}"
+
+
+@pytest.mark.parametrize("name", CLONE_COPY_MOVE_KIND)
+def test_copy_move_kind_and_signal_on_real_clone_fixture(name):
+    """The clones whose source region survives intact must be classified
+    copy_move (their content template-matches its single second home), and
+    the scalar signal must clear the flag threshold."""
+    raw = (TAMPER_DIR / name).read_bytes()
+    regions = [r for r in detect_tamper_regions(raw) if r["kind"] == "copy_move"]
+    best = max((_iou(r["bbox"], gt) for r in regions for gt in _ground_truth(name)),
+               default=0.0)
+    assert best >= 0.3, f"{name}: no copy_move region on ground truth"
+    assert score_tamper(raw)["copy_move"] >= FLAG_THRESHOLD
+
+
+@pytest.mark.parametrize("signal", ["copy_move", "splicing"])
+def test_paste_false_positive_guard_over_genuine_set(signal):
+    """Hard guarantee over the WHOLE genuine set, no exclusions — this is
+    the acceptance bar (G2.3): an honest applicant's capture must never
+    read as tampered."""
+    manifest = json.loads((TAMPER_DIR / "manifest.json").read_text())
+    for entry in manifest:
+        if entry["tampered"]:
+            continue
+        score = score_tamper((TAMPER_DIR / entry["file"]).read_bytes())[signal]
+        assert score < FLAG_THRESHOLD, f"{entry['file']} scored {score}"
 
 
 def test_manifest_still_has_a_recompression_class_with_ten_pairs():

@@ -4,7 +4,12 @@
 first-run and testing). Runs with ADC; prints the raw key exactly once.
 
   GCP_PROJECT=veritas-serverless python scripts/mint-key.py "Acme Bank" \
-      [--live] [--retention 90] [--cap 10000] [--domain app.acme.com --domain acme.com]
+      [--live] [--retention 90] [--cap 10000] [--domain app.acme.com --domain acme.com] \
+      [--custom-domain verify.acme.com]
+
+--custom-domain only takes effect once its Certificate Manager cert-map entry
+is provisioned (infra/terraform/hosting.tf, var.tenant_domains) — add it there
+first, then terraform apply, then mint/patch the tenant.
 
 redirect_domains and caps are then self-serve via the dashboard (/d/settings).
 """
@@ -22,6 +27,7 @@ def main() -> None:
     ap.add_argument("--retention", type=int, default=90, help="evidence retention in days")
     ap.add_argument("--cap", type=int, default=None, help="monthly session cap (unset = uncapped)")
     ap.add_argument("--domain", action="append", default=[], help="redirect_url domain allowlist entry (repeatable)")
+    ap.add_argument("--custom-domain", default=None, help="hosted-journey CNAME, e.g. verify.acme.com (G10.4)")
     args = ap.parse_args()
     project = os.environ["GCP_PROJECT"]
 
@@ -41,6 +47,8 @@ def main() -> None:
     customer = {"name": args.name, "retentionDays": args.retention, "redirect_domains": args.domain}
     if args.cap is not None:
         customer["monthly_cap"] = args.cap
+    if args.custom_domain:
+        customer["custom_domain"] = args.custom_domain
     db.collection("customers").document(customer_id).set(customer)
     # Same doc shape as app.auth.mint_key — keep in sync.
     db.collection("apiKeys").document(raw[:16]).set({

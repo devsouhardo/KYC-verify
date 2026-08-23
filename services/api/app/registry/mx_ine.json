@@ -1,0 +1,20 @@
+{
+  "id": "mx_ine",
+  "name": "Mexico INE Credencial para Votar",
+  "country": "MX",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "extraction_hints": {
+    "markers": ["instituto nacional electoral", "credencial para votar"]
+  },
+  "classify_hints": {
+    "accent": [80, 131, 89]
+  }
+}

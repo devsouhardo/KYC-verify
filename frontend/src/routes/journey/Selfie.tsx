@@ -63,6 +63,9 @@ function guidanceFor(res: Extract<FaceResult, { status: "challenge" }>): string 
     case "multiple_faces":
       return "Make sure only you are in the frame.";
     default:
+      // "fast_pass_risk" lands here on purpose. There was no previous burst to
+      // give guidance about, and telling an applicant we think their attempt
+      // looks off is both system vocabulary and a hint to whoever is probing.
       return null;
   }
 }

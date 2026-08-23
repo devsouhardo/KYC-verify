@@ -100,3 +100,198 @@ resource "google_monitoring_alert_policy" "webhook_dlq" {
     }
   }
 }
+
+# watchlist freshness (G5.1). No GCP-native metric knows how old our copy of
+# OFAC/UN/EU is, so the daily refresh logs one structured line per list and the
+# metric below extracts the age from it. A gauge rather than a "did it run"
+# counter: Cloud Monitoring caps an alignment period and a retest window at
+# roughly 24h, so a 48h staleness rule cannot be expressed as a 48h window —
+# but it is trivially expressed as "the age the job itself reported went over
+# 48". The absence condition covers the other failure: the refresh not running
+# at all, which emits no line and would otherwise leave the gauge silent.
+resource "google_logging_metric" "watchlist_age" {
+  name   = "veritas/watchlist_age_hours"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND jsonPayload.event=\"watchlist_freshness\""
+  metric_descriptor {
+    metric_kind = "GAUGE"
+    value_type  = "DOUBLE"
+    unit        = "h"
+    labels {
+      key         = "list"
+      value_type  = "STRING"
+      description = "ofac | un | eu"
+    }
+  }
+  value_extractor  = "EXTRACT(jsonPayload.age_hours)"
+  label_extractors = { "list" = "EXTRACT(jsonPayload.list)" }
+}
+
+resource "google_monitoring_alert_policy" "watchlist_staleness" {
+  display_name          = "watchlist-staleness: a sanctions list is older than 48h"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "list age over 48h"
+    condition_threshold {
+      filter = "metric.type = \"logging.googleapis.com/user/veritas/watchlist_age_hours\" AND resource.type = \"cloud_run_revision\""
+      aggregations {
+        alignment_period     = "3600s"
+        per_series_aligner   = "ALIGN_MAX"
+        cross_series_reducer = "REDUCE_MAX"
+        group_by_fields      = ["metric.label.list"]
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 48
+      duration        = "3600s"
+    }
+  }
+  conditions {
+    display_name = "refresh stopped reporting"
+    condition_absent {
+      filter = "metric.type = \"logging.googleapis.com/user/veritas/watchlist_age_hours\" AND resource.type = \"cloud_run_revision\""
+      aggregations {
+        alignment_period   = "3600s"
+        per_series_aligner = "ALIGN_MAX"
+      }
+      duration = "86400s"
+    }
+  }
+}
+
+# status-list availability (G6.T3). The published revocation list is the only
+# way an outside verifier learns a credential was revoked, and the policy we
+# publish tells them to fall back on a cached copy for up to 24h and then
+# refuse. That promise is only honest if we know when the endpoint is down, so
+# this is measured from outside rather than from our own request log: an
+# uptime check reaches the same URL a verifier does, and catches the failures a
+# 5xx counter cannot see because the request never arrived.
+#
+# Pointed at the Cloud Run host rather than the hosting origin: the rewrite is
+# one more thing that can break, and an alert that goes quiet when its own
+# probe path breaks is worse than none. The list is public and unauthenticated,
+# so the probe needs no credential.
+resource "google_monitoring_uptime_check_config" "status_list" {
+  display_name = "status-list"
+  timeout      = "10s"
+  period       = "300s"
+  http_check {
+    path         = "/v1/credentials/status/0"
+    port         = 443
+    use_ssl      = true
+    validate_ssl = true
+  }
+  monitored_resource {
+    type = "uptime_url"
+    labels = {
+      project_id = var.project
+      host       = trimprefix(google_cloud_run_v2_service.api.uri, "https://")
+    }
+  }
+}
+
+resource "google_monitoring_alert_policy" "status_list_down" {
+  display_name          = "status-list-down: the published revocation list is unreachable (10m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "uptime checks failing"
+    condition_threshold {
+      filter = join(" AND ", [
+        "metric.type = \"monitoring.googleapis.com/uptime_check/check_passed\"",
+        "resource.type = \"uptime_url\"",
+        "metric.label.check_id = \"${google_monitoring_uptime_check_config.status_list.uptime_check_id}\"",
+      ])
+      aggregations {
+        # Fraction of probes that passed, across every probing region. A single
+        # region failing is the internet, not an outage; the alert wants the
+        # case where most of them cannot reach it.
+        alignment_period     = "600s"
+        per_series_aligner   = "ALIGN_FRACTION_TRUE"
+        cross_series_reducer = "REDUCE_MEAN"
+      }
+      comparison      = "COMPARISON_LT"
+      threshold_value = 0.5
+      duration        = "600s"
+      trigger { count = 1 }
+    }
+  }
+}
+
+# credential volume (G6.T4). A stolen issuer key mints credentials
+# indistinguishable from ours, so nothing about a single credential gives a
+# compromise away — only volume does. There is no GCP-native metric for either
+# signal and the `usage` counters are monthly and tenant-scoped, so the API
+# logs one structured line per lifecycle event and the counter below extracts
+# them, exactly as watchlist freshness does above.
+#
+# Sandbox is filtered out at the metric rather than at the alert: test traffic
+# issues and revokes on its own rhythm and would drown both signals.
+resource "google_logging_metric" "vc_volume" {
+  name   = "veritas/vc_volume"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND jsonPayload.event=\"vc_volume\" AND jsonPayload.live=true"
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    labels {
+      key         = "vc_event"
+      value_type  = "STRING"
+      description = "approved | issued | revoked"
+    }
+  }
+  label_extractors = { "vc_event" = "EXTRACT(jsonPayload.vc_event)" }
+}
+
+# The tell is specific: every credential comes from an approval, so issuance
+# can never legitimately outrun approvals over an hour. A difference rather
+# than a ratio, because the case worth catching hardest is credentials minted
+# with no approvals at all behind them — a ratio has no value to compare when
+# its denominator is zero, which is exactly then. The small threshold absorbs
+# the boundary case where an approval lands in one hour and its credential in
+# the next.
+resource "google_monitoring_alert_policy" "credential_divergence" {
+  display_name          = "credential-divergence: credentials issued outrunning approvals (1h)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "issued minus approved"
+    condition_monitoring_query_language {
+      duration = "3600s"
+      query    = <<-EOT
+        fetch cloud_run_revision
+        | metric 'logging.googleapis.com/user/veritas/vc_volume'
+        | align delta(1h)
+        | group_by [metric.vc_event],
+            [value_vc_volume_aggregate: aggregate(value.vc_volume)]
+        | { filter metric.vc_event == 'issued'; filter metric.vc_event == 'approved' }
+        | sub | condition val() > 5 '1'
+      EOT
+    }
+  }
+}
+
+# The other shape a compromise takes: somebody who should not be able to
+# revoking en masse. A flat ceiling rather than a comparison, because there is
+# nothing revocation should track — a normal hour has a handful, driven by
+# holders deleting their own check.
+resource "google_monitoring_alert_policy" "credential_revocation_rate" {
+  display_name          = "credential-revocation-rate: revocations well above normal (1h)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  conditions {
+    display_name = "revocations per hour"
+    condition_threshold {
+      filter = join(" AND ", [
+        "metric.type = \"logging.googleapis.com/user/veritas/vc_volume\"",
+        "resource.type = \"cloud_run_revision\"",
+        "metric.labels.vc_event = \"revoked\"",
+      ])
+      aggregations {
+        alignment_period   = "3600s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 25
+      duration        = "3600s"
+    }
+  }
+}

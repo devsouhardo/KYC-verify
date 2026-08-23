@@ -32,13 +32,11 @@ export function isTerminal(status: SessionStatus): status is TerminalStatus {
   return (TERMINAL_STATUSES as readonly SessionStatus[]).includes(status);
 }
 
-/** Documents the levels config can require. */
+/** Dashboard's current built-in editor options; the hosted journey receives
+    registry-owned IDs from the session bootstrap instead of using this list. */
 export const DOCUMENT_TYPES = ["bd_nid_smart", "bd_nid_old", "passport", "bd_dl"] as const;
-export type DocumentType = (typeof DOCUMENT_TYPES)[number];
-
-export function isDocumentType(value: string): value is DocumentType {
-  return (DOCUMENT_TYPES as readonly string[]).includes(value);
-}
+/** Document IDs are registry-owned strings, not a closed client-side list. */
+export type DocumentType = string;
 
 /** Which sides the applicant must photograph. `passport` is single-sided. */
 export type DocumentSide = "doc-front" | "doc-back";
@@ -54,12 +52,54 @@ export type UploadKind = DocumentSide | "selfie";
 export interface SessionBootstrap {
   status: SessionStatus;
   locale: string;
-  documents: string[];
+  documents: DocumentType[];
+  /** Optional level-owned client pre-check policy. Missing quality is a
+      supported legacy/bootstrap fallback and must never strand an applicant. */
+  quality?: CaptureQualityPolicy;
   /** Level step list (e.g. ["document","face"]). Informational for now: the API
       has no path to a decision that skips /j/face, so the journey always runs
       both steps. */
   steps: string[];
+  /** "fast_pass" when the applicant presented a credential instead of a
+      document (G6.5): the journey is the disclosure choice plus one selfie. */
+  mode?: "full" | "fast_pass";
+  /** Claim names the presented credential carries, for the holder to choose
+      from. Empty on a full verification. */
+  disclosure?: string[];
   redirect_url: string | null;
+  /** Tenant white-label theme (G10.3), gated server-side by the white_label
+      plan feature — every field is null and white_label is false when the
+      tenant's plan doesn't include it, never a value the client has to gate. */
+  theme?: SessionTheme;
+  /** True once a decision email is on file for this session — from the
+      tenant at creation or the applicant's own opt-in at consent (G9.2).
+      Lets the slow-wait screens tell a resuming applicant they can close
+      the tab. */
+  notify_opt_in?: boolean;
+}
+
+/** Thresholds for the cheap browser-side capture pre-check. The server's
+    quality gate remains authoritative after upload. */
+export interface CaptureQualityPolicy {
+  blur_min: number;
+  glare_max: number;
+}
+
+export interface SessionTheme {
+  logo_url: string | null;
+  primary_color: string | null;
+  accent_color: string | null;
+  white_label: boolean;
+}
+
+/** GET/PATCH /d/settings' theme slice. Present regardless of plan (an admin
+    on starter still sees what they'd set); `features.white_label` says
+    whether it's actually savable. */
+export interface ThemeSettings {
+  logo_url: string | null;
+  primary_color: string | null;
+  accent_color: string | null;
+  features: Record<string, boolean>;
 }
 
 export interface UploadTarget {
@@ -90,8 +130,15 @@ export type ExtractResult =
 
 export type ChallengePrompt = "turn_left" | "turn_right";
 
-/** Why the previous challenge burst didn't pass (drives on-screen guidance). */
-export type ChallengeIssue = "wrong_direction" | "no_turn" | "no_face" | "multiple_faces";
+/** Why the previous challenge burst didn't pass (drives on-screen guidance),
+    or "fast_pass_risk" when there was no previous burst at all and the prompt
+    was issued because the risk aggregator flagged the attempt (G6.T7). */
+export type ChallengeIssue =
+  | "wrong_direction"
+  | "no_turn"
+  | "no_face"
+  | "multiple_faces"
+  | "fast_pass_risk";
 
 /** POST /j/face — a randomized active-liveness challenge (with guidance when a
     previous attempt failed), or the verdict. */
@@ -115,6 +162,15 @@ export interface Decision {
   decided_at: string;
 }
 
+/** Age since the session entered review (G10.7) — the review queue's SLA
+    badge. Absent whenever the session isn't currently in review. */
+export interface ReviewSla {
+  opened_at: string;
+  age_hours: number;
+  /** age_hours past the (fixed, 24h) SLA threshold. */
+  breach: boolean;
+}
+
 export interface SessionRow {
   id: string;
   status: SessionStatus;
@@ -122,6 +178,9 @@ export interface SessionRow {
   level: string;
   created_at: string | null;
   decision: Decision | null;
+  /** Case assignment (G10.7): a free identifier, typically a /d/team uid. */
+  assigned_to: string | null;
+  review: ReviewSla | null;
 }
 
 export interface FaceScores {
@@ -139,7 +198,7 @@ export interface FaceScores {
 }
 
 /** One entry from the session's server-side event log (challenges issued,
-    evidence views, …). Extra keys vary by type. */
+    evidence views, reviewer notes …). Extra keys vary by type. */
 export interface SessionEvent {
   type: string;
   at?: number;
@@ -149,6 +208,9 @@ export interface SessionEvent {
   issue?: string | null;
   observed?: string | null;
   file?: string;
+  /** note events (G10.7): the text and the author's dashboard role. */
+  text?: string;
+  by?: string;
 }
 
 /** What the decision engine compared: effective thresholds (level over
@@ -164,10 +226,60 @@ export interface Diagnosis {
   face_challenge: { prompt: string } | null;
 }
 
+/** One watchlist entry the matcher scored against this applicant. The shape is
+    the local matcher's; the yente provider fills the same keys and leaves
+    aliases, dob and programs empty, so treat those as optional. */
+export interface WatchlistHit {
+  list: string;
+  entry_id: string;
+  score: number;
+  name: string;
+  aliases?: string[];
+  dob?: string;
+  type?: string;
+  programs?: string[];
+}
+
+/** A list as it stood when we searched it. This is the provenance of the
+    search itself rather than of any hit, and it is what makes "no matches"
+    falsifiable: a clean result nobody can check is not a result. */
+export interface WatchlistList {
+  list: string;
+  version: string;
+  loaded_at: string;
+}
+
+export interface Screening {
+  /** Whether this session's level asked for a screening at all. Most levels
+      do not, and those sessions show no screening panel. */
+  required: boolean;
+  /** Whether one actually ran. Required and unchecked is the case a reviewer
+      has to be shown rather than left to infer from an absence. */
+  checked: boolean;
+  /** "watchlist" | "yente", or "" when the step never reached a provider. */
+  provider: string;
+  checked_at?: string;
+  lists: WatchlistList[];
+  hits: WatchlistHit[];
+  flags?: string[];
+}
+
 export interface SessionDetail extends SessionRow {
   extraction: { fields: ExtractedFields; path?: string } | null;
   face: FaceScores | null;
+  tamper?: {
+    probability?: number;
+    signals?: Record<string, number>;
+    regions?: Array<{
+      kind?: string;
+      bbox?: [number, number, number, number];
+      score?: number;
+    }>;
+  };
   erased?: boolean;
+  /** Optional because hosting and the API deploy as separate steps: a browser
+      holding the newer bundle can reach an API that predates the field. */
+  screening?: Screening;
   /** Signed, time-limited evidence URLs keyed by artifact name. */
   evidence: Record<string, string>;
   events?: SessionEvent[];
@@ -178,9 +290,53 @@ export interface Insights {
   usage: Record<string, number>;
 }
 
+/** What /d/settings says about this tenant's plan (G7.3).
+    `monthly_cap` is the tenant's own override and is usually null;
+    `effective_monthly_cap` is what actually binds, null meaning uncapped. */
+export interface PlanSettings {
+  plan: "starter" | "growth" | "enterprise";
+  monthly_cap: number | null;
+  effective_monthly_cap: number | null;
+  features: Record<string, boolean>;
+}
+
+// ---- Analytics (G10.2) — daily rollups, tenant-scoped, no PII ----
+// Shapes mirror services/api/app/analytics.py's public_rows() exactly.
+
+export interface AnalyticsSummaryPoint {
+  date: string;
+  volume: number;
+  pass_rate: number | null;
+}
+
+export interface AnalyticsLatencyPoint {
+  date: string;
+  p50_ms: number | null;
+  p95_ms: number | null;
+}
+
+export interface AnalyticsDocMixPoint {
+  date: string;
+  doc_type: string;
+  count: number;
+}
+
+export interface AnalyticsDecisionMixPoint {
+  date: string;
+  decision: string;
+  count: number;
+}
+
+export interface AnalyticsRiskPoint {
+  date: string;
+  bucket: string;
+  count: number;
+}
+
 /** A verification level: which documents are accepted, which steps run, and the
-    score floors the decision engine applies. Managed through the API, read-only
-    in the dashboard. */
+    score floors the decision engine applies. Editable in the dashboard (G10.6
+    flow builder) through PATCH /d/levels/{id}, which reuses the customer API's
+    own PATCH /v1/levels/{id} validation server-side. */
 export interface Level {
   id: string;
   name: string;
@@ -188,6 +344,19 @@ export interface Level {
   steps: string[];
   thresholds: Record<string, number>;
   auto_approve: boolean;
+}
+
+/** The fields a level-config save may change — same shape PATCH /v1/levels/{id}
+    accepts, so a builder save and a hand-written API call are byte-identical. */
+export type LevelPatch = Partial<Pick<Level, "name" | "documents" | "steps" | "thresholds" | "auto_approve">>;
+
+/** A snapshot of a level's config as it stood before some change (G10.6). */
+export interface LevelRevision {
+  id: string;
+  level_id: string;
+  snapshot: LevelPatch;
+  created_by: string;
+  created_at: string;
 }
 
 /** An API key as the dashboard may see it — never the secret, only its prefix. */
@@ -206,6 +375,21 @@ export interface MintedKey {
 export interface WebhookConfig {
   url: string | null;
   events: string[];
+}
+
+/** The three dashboard roles _dashboard_auth reads off the Identity Platform
+    custom claims (services/api/app/routers/dashboard.py) — no others exist. */
+export type TeamRole = "admin" | "reviewer" | "viewer";
+
+export const TEAM_ROLES: readonly TeamRole[] = ["admin", "reviewer", "viewer"];
+
+/** A dashboard team member. `status` is "invited" until they complete their
+    first Identity Platform sign-in (cloud only — local mode is always "active"). */
+export interface TeamMember {
+  uid: string;
+  email: string;
+  role: TeamRole;
+  status: "active" | "invited";
 }
 
 export interface CreateLinkInput {
@@ -236,4 +420,16 @@ export interface ApiError {
 
 export function isApiError(e: unknown): e is ApiError {
   return typeof e === "object" && e !== null && "kind" in e && "message" in e;
+}
+
+/** The holder's own view of a credential (G6.6). Never the status list index,
+    the session it came from, or the tenant that paid for it. */
+export interface CredentialView {
+  vc_id: string;
+  claims: Record<string, string>;
+  trust_level: number;
+  issued_at: string;
+  expires_at: string;
+  revoked: boolean;
+  has_passkey: boolean;
 }

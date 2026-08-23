@@ -15,6 +15,7 @@ class FaceClient(Protocol):
     def rectify(self, session_id: str, corners: dict) -> dict: ...
     def portrait(self, session_id: str) -> dict: ...
     def liveness_match(self, session_id: str, frame_count: int, challenge: str | None = None) -> dict: ...
+    def tamper_signals(self, session_id: str) -> dict: ...
 
 
 class StubFaceClient:
@@ -35,6 +36,9 @@ class StubFaceClient:
             out["liveness_mode"] = "active"
             out["challenge"] = {"ok": True, "observed": challenge.removeprefix("turn_"), "issue": None}
         return out
+
+    def tamper_signals(self, session_id: str) -> dict:
+        return {"signals": {}, "regions": []}
 
 
 class HttpFaceClient:
@@ -85,6 +89,16 @@ class HttpFaceClient:
             # this must stay under the API's Cloud Run timeout (300s). A read
             # timeout here strands the applicant in a retry loop.
             timeout=280,
+        )
+        r.raise_for_status()
+        return r.json()
+
+    def tamper_signals(self, session_id: str) -> dict:
+        r = httpx.post(
+            f"{settings().face_service_url}/tamper-signals",
+            json={"session_id": session_id},
+            headers=self._headers(),
+            timeout=30,
         )
         r.raise_for_status()
         return r.json()

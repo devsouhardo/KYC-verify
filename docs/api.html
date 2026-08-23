@@ -41,12 +41,12 @@
   .get { background: #12240f; color: var(--accent); border: 1px solid #2c3a24; }
   .post { background: #101c2b; color: var(--data); border: 1px solid #22303f; }
   .patch { background: #2a2110; color: var(--warn); border: 1px solid #3d3320; }
-  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
 </style>
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 5 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 5 of 12</p>
   <h1>API reference</h1>
   <p class="sub">The customer-facing REST API: everything a business integrates against. Base URL <code>https://api.veritas.example/v1</code> (illustrative until the prod domain is finalized). The applicant journey's own endpoints (<code>/j/*</code>) and dashboard endpoints (<code>/d/*</code>) are internal and intentionally undocumented here; see the <a href="https://pp.tuiber.com/veritas">architecture spec</a> for those.</p>
   <nav class="suite">
@@ -59,6 +59,9 @@
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
   </nav>
 
   <section>
@@ -67,9 +70,9 @@
     <table>
       <tr><th>Concern</th><th>Rule</th></tr>
       <tr><td>Authentication</td><td><code>Authorization: Bearer vk_live_…</code> or <code>vk_test_…</code>. Keys are created in the dashboard only (never via API), shown once, stored hashed. Test keys hit the sandbox environment: same API shape, canned document behavior, no real Document AI spend.</td></tr>
-      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
+      <tr><td>Scopes</td><td>Keys default to full access; mint least-privilege keys in the dashboard with any subset of <code>sessions</code>, <code>levels</code>, <code>webhooks</code>, <code>events</code>, <code>files</code>, <code>erasure</code>, <code>compliance</code>, <code>credentials</code>. A valid key without the needed scope gets <code>403 insufficient_scope</code>.</td></tr>
       <tr><td>Versioning</td><td>Path-versioned (<code>/v1</code>). Additive changes (new fields, new event types) are not breaking; consumers must tolerate unknown JSON fields.</td></tr>
-      <tr><td>Idempotency</td><td><code>Idempotency-Key</code> header honored on all POSTs for 24 h; same key + same body returns the original response, same key + different body returns <code>409 idempotency_conflict</code>.</td></tr>
+      <tr><td>Idempotency</td><td><code>Idempotency-Key</code> header honored on all POSTs for 24 h; same key + same body returns the original response, same key + different body returns <code>409 idempotency_conflict</code>. Multipart uploads compare the file bytes, not the boundary your client randomizes per attempt, so a retried upload replays instead of conflicting.</td></tr>
       <tr><td>Rate limits</td><td>Per key; defaults 10 req/s sustained, burst 50. Every response carries <code>RateLimit-Limit</code> / <code>RateLimit-Remaining</code> / <code>RateLimit-Reset</code>; exceeding returns <code>429</code> with <code>Retry-After</code>.</td></tr>
       <tr><td>Pagination</td><td>Cursor-based: <code>?limit=50&amp;cursor=…</code>; responses include <code>next_cursor</code> (null at end). No offsets.</td></tr>
       <tr><td>Errors</td><td>Non-2xx bodies are always <code>{ "error": { "code", "message", "doc_url" } }</code>. Codes are stable identifiers (<code>invalid_level</code>, <code>session_expired</code>, <code>idempotency_conflict</code>…); messages are human-readable and may change.</td></tr>
@@ -93,6 +96,8 @@
     "redirect_url": "https://app.acme.com/verify/done?state=n0nc3",
     "locale": "bn",                     // optional; applicant can still switch
     "expires_in": 86400,                // seconds, default 24h, max 7d
+    "applicant_email": "user@example.com", // optional result notification
+    "applicant_phone": "+8801700000000",   // optional E.164; SMS flag is off by default
     "cancel_existing": false            // true = auto-cancel this reference's other open sessions
   }'
 
@@ -106,7 +111,78 @@
   "expires_at": "2026-08-16T14:00:00Z",
   "created_at": "2026-08-15T14:00:00Z"
 }</code></pre>
-    <p class="sub">Two guardrails: <code>redirect_url</code> must be https and its domain must be on your account's pre-registered redirect allowlist (dashboard setting) — otherwise <code>400 redirect_domain_not_allowed</code>; a leaked API key can then still mint sessions but cannot bounce applicants to a phishing domain. Concurrent open sessions for the same <code>reference</code> are allowed by default (a user retrying on a second device is normal); pass <code>cancel_existing: true</code> if your model wants exactly one live session per user.</p>
+    <p class="sub">Two guardrails: <code>redirect_url</code> must be https and its domain must be on your account's pre-registered redirect allowlist (dashboard setting) — otherwise <code>400 redirect_domain_not_allowed</code>; a leaked API key can then still mint sessions but cannot bounce applicants to a phishing domain. Concurrent open sessions for the same <code>reference</code> are allowed by default (a user retrying on a second device is normal); pass <code>cancel_existing: true</code> if your model wants exactly one live session per user. <code>applicant_email</code> and <code>applicant_phone</code> are retained with the session and erased by the normal session-erasure path. Result delivery occurs only when the tenant's <code>notifications_enabled</code> setting is on; SMS additionally requires the tenant opt-in and the environment-level Twilio cost flag. If a session is created without <code>applicant_email</code>, the hosted journey still offers one: a checkbox on the consent screen lets the applicant supply their own address (email only), which the same delivery path treats identically.</p>
+
+    <h3>Notification settings</h3>
+    <p class="sub">Dashboard admins read and patch these fields through <code>GET/PATCH /d/settings</code>: <code>notifications_enabled</code> is the tenant-wide kill switch, <code>review_alert_email</code> receives review-queue alerts, and <code>sms_notifications_enabled</code> opts the tenant into result SMS when the deployment has enabled Twilio. SendGrid email and optional Twilio requests are queued in Cloud Tasks after the session status commits; provider failures retry outside the decision request and never change its outcome.</p>
+
+    <h3>White-label theme</h3>
+    <p class="sub">Tenant logo/colors on the hosted journey and applicant emails (G10.3), plan-gated. <code>GET/PATCH /d/settings</code> also carries <code>logo_url</code> (read-only, signed), <code>primary_color</code> and <code>accent_color</code> (<code>#rrggbb</code> or <code>null</code> to clear). Writing either color requires the <code>white_label</code> plan feature — a starter tenant gets <code>402 plan_upgrade_required</code>, same contract as every other plan-gated call. The logo itself is a separate upload, <code>admin</code> only, plan-gated the same way:</p>
+<pre><code>POST /d/settings/logo
+Content-Type: multipart/form-data; boundary=...
+
+file=&lt;bytes&gt;
+
+201 →
+{ "logo_url": "https://storage.googleapis.com/…" }</code></pre>
+    <p class="sub">PNG is accepted as-is; SVG is accepted only if it contains no <code>&lt;script&gt;</code>, <code>&lt;foreignObject&gt;</code>, event-handler attribute, <code>javascript:</code> URI, or <code>DOCTYPE</code>/<code>ENTITY</code> declaration — anything in that list rejects the whole file with <code>400 invalid_request</code> rather than attempting to strip just the offending part. 8&nbsp;MB cap, same as a document upload. <code>GET /j/session</code> hands the applicant's browser a <code>theme</code> block ( <code>logo_url</code>, <code>primary_color</code>, <code>accent_color</code>, <code>white_label</code> ) that the journey applies as CSS custom properties; every field reads <code>null</code>/<code>false</code> when the tenant's current plan doesn't include <code>white_label</code>, even if theme data is still stored from before a downgrade. The "Secured by Veritas" footer follows the same flag: it stays unless <code>white_label</code> is on. The applicant result email carries the same logo (a longer-lived signed URL, since the applicant may open it days later) and colors the heading with <code>primary_color</code> when set.</p>
+
+    <h3><span class="verb post">POST</span>/v1/sessions/batch</h3>
+    <p class="sub">The same call for back-office bulk work: 1 to 1000 rows in one request, each row the body of <code>POST /v1/sessions</code>. Results come back in the order sent, one per row, so a typo in row 400 costs that row and nothing else.</p>
+<pre><code>POST /v1/sessions/batch
+{ "sessions": [
+    { "level": "lv_default_kyc", "reference": "user-8812" },
+    { "level": "lv_typo",        "reference": "user-8813" },
+    { "level": "lv_default_kyc", "reference": "user-8814" }
+] }
+
+200 →
+{
+  "data": [
+    { "id": "vs_9f2k…", "status": "created", "url": "https://verify.veritas.example/s/tk_…", "reference": "user-8812", … },
+    { "error": { "code": "invalid_level", "message": "Level missing or not yours." } },
+    { "id": "vs_3d1a…", "status": "created", "url": "https://verify.veritas.example/s/tk_…", "reference": "user-8814", … }
+  ],
+  "created": 2,
+  "failed": 1
+}</code></pre>
+    <p class="sub">Your monthly cap is checked once for the whole batch before anything is created: a batch that would cross it is refused entire with <code>429 usage_cap_exceeded</code> and creates nothing, rather than filling the remaining room and failing the rest. <code>Idempotency-Key</code> covers the request as a whole — a retried batch replays the original response — but it does not dedupe rows against sessions you created earlier; that is your side's job, and <code>cancel_existing</code> is the per-row tool for it.</p>
+
+    <h3><span class="verb post">POST</span>/v1/sessions/{id}/documents</h3>
+    <p class="sub">API-only integration: send the document sides yourself instead of handing the applicant our hosted journey. Multipart form — <code>front</code> required, <code>back</code> optional, <code>doc_type</code> optional. JPEG only, proven by magic bytes rather than the declared content type, each side up to 8 MB. The upload runs the same pipeline the browser path runs (rectify, capture-quality gate, tamper scan, classification, the extraction ladder), so a session reaches the same milestones through either door.</p>
+<pre><code>curl https://api.veritas.example/v1/sessions/vs_9f2k3j1m8q0x/documents \
+  -H "Authorization: Bearer vk_live_…" \
+  -F front=@nid-front.jpg \
+  -F back=@nid-back.jpg \
+  -F doc_type=bd_nid_smart            // optional; classification still corrects it when confident
+
+200 →
+{
+  "id": "vs_9f2k3j1m8q0x",
+  "status": "face_pending",
+  "document": { "fields": { "full_name": {…}, "id_number": {…} } }
+}
+
+// capture too poor to read: the same retake codes the hosted journey shows
+200 →
+{ "id": "vs_9f2k3j1m8q0x", "status": "doc_captured", "reason": "quality_rejected",
+  "quality_reason": "blur", "attempts_left": 2 }</code></pre>
+    <p class="sub">Accepted while the session is <code>created</code> or <code>doc_captured</code> — a retake after a failed extraction lands back there; any other status is <code>409 bad_state</code>. Non-JPEG bytes return <code>400</code> and an oversized side <code>413</code>, neither of which spends an extraction attempt. Consent is yours to collect and record before this call: this door has no applicant-facing consent step, and the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a> assumes the record exists on your side. The face step follows below.</p>
+
+    <h3><span class="verb post">POST</span>/v1/sessions/{id}/liveness</h3>
+    <p class="sub">The face step, server-side: post the selfie burst as multipart <code>frames</code> (1 to 64 JPEGs, 1 MB each) and the session is scored and decided in the same call. Send the frames in capture order — the first one becomes the stored selfie evidence. Accepted only while the session is <code>face_pending</code>, i.e. after a document has extracted; anything else is <code>409 bad_state</code>, which also seals the evidence once a decision exists.</p>
+<pre><code>curl https://api.veritas.example/v1/sessions/vs_9f2k3j1m8q0x/liveness \
+  -H "Authorization: Bearer vk_live_…" \
+  -F frames=@selfie-000.jpg -F frames=@selfie-001.jpg -F frames=@selfie-002.jpg
+
+200 →
+{
+  "id": "vs_9f2k3j1m8q0x",
+  "status": "review",
+  "decision": { "outcome": "review", "reasons": ["liveness_borderline"],
+                "decided_by": "auto", "decided_at": "2026-08-15T14:03:41Z" }
+}</code></pre>
+    <p class="callout"><b>Passive liveness only.</b> The hosted journey answers a borderline liveness score with a randomized active challenge — a turn prompt shown on screen and a fresh burst captured under it. Server-to-server there is no screen to show a prompt on and no way to prove the burst was captured after it, so this endpoint scores one passive burst and stops. The consequence is a policy one, and deliberate: a score the journey would have re-challenged is routed to a human here instead of approving. Expect a higher review rate than the hosted flow, and use the hosted journey (or the mobile SDKs) where active liveness assurance matters.</p>
 
     <h3><span class="verb get">GET</span>/v1/sessions/{id}</h3>
     <p class="sub">Current status only — cheap to poll, though <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a> are the intended signal.</p>
@@ -138,6 +214,12 @@
     "extraction_path": "docai_ocr"     // docai_ocr | gemini | id_processor
   },
   "face": { "match_score": 0.87, "liveness_score": 0.96, "liveness_mode": "passive" },
+  "tamper": { "probability": 0.06, "regions": [] },  // fused score (G2.4); regions populate on copy-move/splicing hits
+  "risk": {                            // aggregate over doc, face, tamper, network and velocity evidence (G3.4/G3.5)
+    "risk_score": 0.31,                // 0-1, noisy-OR over the rules that fired
+    "risk_flags": ["datacenter_network"],  // the score's derivation, not a summary of it
+    "fraud_category": "automation"     // category of the strongest flag; null when none fired
+  },
   "checks": { "mrz_checksum": "pass", "cross_zone": "pass", "doc_expiry": "pass", "age_over_18": "pass" },
   "evidence": {                        // short-lived signed URLs + stable file ids
     "doc_front": { "url": "https://storage.googleapis.com/…sig…", "file_id": "fl_9a…" },
@@ -147,6 +229,15 @@
   "completed_at": "2026-08-15T14:03:41Z"
 }</code></pre>
     <p class="callout">Scores and reason codes appear here and in the dashboard only — the applicant never sees them (see the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a> rules). Evidence URLs expire in minutes; fetch the result again whenever you need fresh ones, and note that raw uploads are deleted on the retention schedule.</p>
+
+    <h3><span class="verb get">GET</span>/v1/sessions/{id}/report</h3>
+    <p class="sub">The audit-ready record of a verification as a signed PDF: session and reference, the decision with its reasons and timestamps, every check that ran (document checks, face match and liveness, tamper probability, risk score and flags), evidence thumbnails, and the session's event timeline. Available once the result is (status terminal or <code>review</code>); <code>409 result_not_ready</code> before that. The same bytes are filed as evidence — the response carries <code>X-Veritas-File-Id</code> and the result payload lists <code>evidence.report</code> — so an archived report is retrievable later by file id.</p>
+<pre><code>curl https://api.veritas.example/v1/sessions/vs_9f2k3j1m8q0x/report \
+  -H "Authorization: Bearer vk_live_…" -o report.pdf
+
+python scripts/verify-report.py report.pdf --api https://api.veritas.example
+OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d6769895bfa814)</code></pre>
+    <p class="sub">The last line of the file is <code>%%VERITAS-SIG-V1 &lt;base64&gt;</code>: an Ed25519 signature over every byte before it. PDF readers ignore trailing bytes, so the file opens normally everywhere; changing any byte of the report breaks the signature. This is deliberately not a PAdES signature — no reader shows a green badge, and the check is the script above or thirty lines of any Ed25519 library. Fetch the public half from <code>GET /v1/report-key</code> (no auth: <code>{ "alg": "Ed25519", "key_id": "vk1_…", "public_key": "…" }</code>). Pin the <code>key_id</code> rather than the URL if you archive reports; a rotation publishes a new key and old reports keep naming the key that signed them.</p>
 
     <h3><span class="verb get">GET</span>/v1/sessions</h3>
 <pre><code>GET /v1/sessions?status=review&amp;created_after=2026-08-01T00:00:00Z&amp;limit=50&amp;cursor=…
@@ -161,22 +252,24 @@
 
   <section>
     <h2>Levels</h2>
-    <p class="sub">A level is a reusable verification recipe: which documents are allowed, which steps are required, and which thresholds apply. Sessions reference a level; tuning a level changes future sessions only.</p>
+    <p class="sub">A level is a reusable verification recipe: which documents are allowed, which steps are required, and which thresholds apply. A session snapshots its level's config at creation and decides against that snapshot for its whole lifetime — tuning a level only changes sessions created after the edit, never one already in flight.</p>
     <h3><span class="verb get">GET</span>/v1/levels · <span class="verb post">POST</span>/v1/levels · <span class="verb patch">PATCH</span>/v1/levels/{id}</h3>
 <pre><code>POST /v1/levels
 {
   "name": "high-assurance",
-  "documents": ["bd_nid", "passport"],
+  "documents": ["bd_nid_smart", "passport"],
   "steps": ["document", "face"],           // "face" implies liveness
   "thresholds": {
     "match_min": 0.85, "liveness_min": 0.90, "ocr_conf_min": 0.85,
     "quality_min": 0.55,   // pre-OCR capture-readability floor; below it the applicant is sent back for a retake instead of spending an OCR call
-    "classify_min": 0.60   // doc-type classification confidence floor; at/above it a multi-doc level auto-corrects doc_type instead of round-tripping the picker, below it extraction still runs but the session is routed to manual review
+    "classify_min": 0.60,  // doc-type classification confidence floor; at/above it a multi-doc level auto-corrects doc_type instead of round-tripping the picker, below it extraction still runs but the session is routed to manual review
+    "tamper_max": 0.8,     // fused tamper_probability at/above this hard-declines with reasons: ["document_integrity"] (G2.4)
+    "fast_pass_challenge_risk": 0.30  // a fast pass earns one turn prompt when the risk in its circumstances (device, network, velocity) reaches this; the face's own scores are excluded, since a prompt would only gather them again
   },
   "auto_approve": true                      // false = everything lands in review
 }
 201 → { "id": "lv_h1a9…", …echo… }</code></pre>
-    <p class="sub">Threshold changes are audited and take effect immediately for new decisions. Deleting a level in use is a <code>409</code>; archive instead.</p>
+    <p class="sub">Threshold changes are audited and take effect immediately for sessions created after the change; a session already in flight keeps deciding against the config it captured at creation (its <code>level_snapshot</code>). Deleting a level in use is a <code>409</code>; archive instead.</p>
   </section>
 
   <section>
@@ -196,7 +289,107 @@
   <section>
     <h2>Files</h2>
     <h3><span class="verb get">GET</span>/v1/files/{id}</h3>
-    <p class="sub">Exchanges a file ID (from a result's evidence block) for a fresh signed URL: <code>302</code> redirect to Cloud Storage with a minutes-scale TTL. Every issuance is audit-logged with the requesting key.</p>
+    <p class="sub">Exchanges a file ID (from a result's evidence block, or the <code>X-Veritas-File-Id</code> of a report) for a fresh signed URL: <code>302</code> redirect to Cloud Storage with a minutes-scale TTL. Every issuance is audit-logged with the requesting key.</p>
+  </section>
+
+  <section>
+    <h2>Credentials</h2>
+    <p class="sub">Issue, read, verify and revoke the verifiable credentials an approved verification leaves behind. The layer itself &mdash; trust levels, the issuer DID, the token shape, key rotation &mdash; is written up in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>. This section is the endpoints. All of them require the <code>credentials</code> scope, which is deliberately not folded into <code>sessions</code>: a backend that creates verifications has no business minting or revoking durable statements about people.</p>
+
+    <h3>Fast pass sessions</h3>
+    <p class="sub"><code>POST /v1/sessions</code> accepts <code>mode: "fast_pass"</code> plus the <code>credential</code> the applicant presented. The journey becomes a disclosure choice and one selfie; the selfie is scored against the biometric binding behind the credential, so a mismatch does not approve. Metered as <code>fast_pass_sessions</code>, and every webhook payload for such a session carries <code>"mode": "fast_pass"</code>. Refusals are specific: <code>credential_expired</code>, <code>credential_revoked</code>, <code>credential_invalid</code>, <code>credential_unknown</code>, <code>credential_not_bound</code>, <code>credential_binding_unavailable</code>, <code>credential_wrong_environment</code>. The full behaviour is in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>.</p>
+
+    <h3>POST /v1/credentials/issue</h3>
+    <p class="sub">Mint a credential for an approved session: <code>{"session_id": "vs_&hellip;"}</code>. This is the door for the two cases the automatic hook cannot cover &mdash; a session whose issuance failed, and a level that was not issuing when the session was decided. Calling it <i>is</i> the decision, so the level's <code>issue_credential</code> gate is not consulted; the claim subset still comes from the level, because which fields travel is a configuration question. Asking twice returns the same credential rather than minting a second. <code>409 bad_state</code> if the session is not approved.</p>
+
+    <h3>GET /v1/credentials/{vc_id}</h3>
+    <p class="sub">The issuer's copy: claims, trust level, validity window, revocation state, and the signed token itself so a tenant who lost the holder's copy can hand it back. A credential belonging to another account is <code>404</code>, not <code>403</code> &mdash; an id must not be probeable across accounts.</p>
+
+    <h3>POST /v1/credentials/presentation-request</h3>
+    <p class="sub">Mint the ask a holder answers with a presentation. No body. Returns <code>{"request": "&lt;vp-request+jwt&gt;", "expires_in": 120}</code> &mdash; a signed token carrying your tenant as its audience and a fresh nonce. Show it to the holder as a code or a QR; they enter it in their wallet, and what comes back is usable by you and by nobody else, once.</p>
+    <p class="sub">The request is signed by us rather than composed by the holder's client, because an audience a caller can type is an audience an attacker can type.</p>
+
+    <h3>POST /v1/credentials/verify</h3>
+    <p class="sub">Check a presented credential or presentation: <code>{"credential": "&lt;vc+jwt or vp+jwt&gt;"}</code>. Signature against the key its <code>kid</code> names in our published <a href="https://pp.tuiber.com/veritas-credentials">did.json</a>, validity window, then revocation read out of the published status list &mdash; the same computation an outside verifier performs for itself.</p>
+    <pre><code>{"valid": true, "issuer": "did:web:verify.example.com", "trust_level": 3,
+ "subject": "urn:veritas:subject:sub_&hellip;", "claims": {"full_name": "&hellip;"},
+ "valid_from": "&hellip;", "valid_until": "&hellip;"}</code></pre>
+    <p class="sub">A rejection always names its reason &mdash; <code>expired</code>, <code>bad_signature</code>, <code>revoked</code>, <code>malformed</code> &mdash; because &ldquo;invalid&rdquo; with no reason is what makes an integration guess.</p>
+    <p class="sub">A <b>presentation</b> is checked the same way plus two more: it must be addressed to you, and it must be new. A presentation carrying another tenant's audience is <code>wrong_audience</code>; one whose nonce has already been checked is <code>replayed</code>; one from the other environment is <code>wrong_environment</code>. A valid presentation answers with <code>credential_id</code> and <code>presented_to</code> in place of the credential's validity window &mdash; the presentation's own five-minute lifetime is not the credential's.</p>
+
+    <h3>PATCH /v1/credentials/{vc_id}/revoke</h3>
+    <p class="sub">Flip the credential's bit in the published list. Idempotent: revoking an already-revoked credential keeps the original timestamp, because when it stopped being valid is a fact and the second call is not a new one.</p>
+
+    <h3>GET /v1/credentials/status/{list_id}</h3>
+    <p class="sub"><b>Public &mdash; no key.</b> The W3C Bitstring Status List: one bit per credential, 131072 of them, published as a signed credential. A verifier reads the bit they care about out of a document that also carries a hundred thousand bits they do not, so checking a credential never tells us which one. Requiring a key would defeat exactly that, and would keep a verifier who has never met us from checking anything at all. It is signed, so an unauthenticated document is still not a forgeable one.</p>
+    <pre><code>$ curl -s https://verify.example.com/api/v1/credentials/status/0
+eyJhbGciOiJFZERTQSIsImtpZCI6&hellip;   # a compact JWS, typ statuslist+jwt</code></pre>
+    <p class="sub">Cached for five minutes, which is also the window in which a fresh revocation reaches a verifier still holding an old copy.</p>
+    <p class="sub">When a fetch fails, keep verifying against your last good copy for up to twenty-four hours, then stop treating it as an answer and refuse with a retryable error rather than a decline. The reasoning, and what to do with an applicant mid-flow, is in the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>.</p>
+  </section>
+
+  <section>
+    <h2>Compliance</h2>
+    <p class="sub">Sources, refresh cadence, matching methodology and thresholds, jurisdiction rules and the retention interplay are written up in the <a href="https://pp.tuiber.com/veritas-compliance">compliance doc</a>. This section is the endpoints.</p>
+    <h3><span class="verb post">POST</span>/v1/watchlists/check</h3>
+    <p class="sub">Screen a name against the sanctions lists we ingest daily &mdash; the free official OFAC, UN and EU consolidated lists &mdash; without opening a session. Requires the <code>compliance</code> scope. Matching is transliteration-aware: a name written in Cyrillic, Arabic or Bengali on the list still meets the Latin spelling on a passport.</p>
+<pre><code>curl -X POST https://api.veritas.example/v1/watchlists/check \
+  -H "Authorization: Bearer vk_live_&hellip;" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Vladimir Petrov",
+    "dob": "1971-03-09"                     // optional; sharpens or blunts a name match
+  }'
+
+200 &rarr;
+{
+  "checked": true,                          // false = nothing was loaded to search
+  "checked_at": "2026-08-20T14:22:07Z",
+  "name": "Vladimir Petrov",
+  "dob": "1971-03-09",
+  "lists": [ { "list": "ofac", "version": "n2-4f1c&hellip;", "loaded_at": "&hellip;" },
+             { "list": "un",   "version": "n2-9ab2&hellip;", "loaded_at": "&hellip;" },
+             { "list": "eu",   "version": "n2-1d70&hellip;", "loaded_at": "&hellip;" } ],
+  "hits": [ { "list": "un", "entry_id": "7000001", "score": 1.0,
+              "name": "&#1042;&#1083;&#1072;&#1076;&#1080;&#1084;&#1080;&#1088; &#1055;&#1077;&#1090;&#1088;&#1086;&#1074;", "aliases": [],
+              "dob": "1971-03-09", "type": "individual", "programs": [&hellip;] } ]
+}</code></pre>
+    <p class="sub">The <code>lists</code> block is the provenance of the search itself, not of the hits: it names what was consulted and how fresh each copy was, so a clean result is falsifiable. <code>checked</code> is <code>false</code> when nothing was loaded to search &mdash; before the first refresh completes, or after one that was refused. That is "not checked", not "clean", and the two must never look alike. <code>name</code> is capped at 300 characters.</p>
+    <p class="callout"><b>A body, not a query string.</b> Nothing is created here, so this would ordinarily be a <code>GET</code> &mdash; but a query string is copied verbatim into every access log on the way, and access logs are the one store the <a href="https://pp.tuiber.com/veritas-privacy">erasure guarantee</a> cannot reach. A name and a date of birth in the URL would outlive the deletion we promise. An <code>Idempotency-Key</code> is ignored on this endpoint for the same reason: a replayed response would park the same data in the store for a day, and a retry costs nothing worth protecting.</p>
+    <p class="callout">Screening also runs <b>inside</b> a verification when the level's <code>steps</code> include <code>screening</code>. A hit demotes an approval to <code>review</code> with the reason <code>watchlist_hit</code> and files the full outcome on the session; it never declines on its own, and it never approves. The applicant sees the ordinary "we are taking a closer look" copy &mdash; screening vocabulary stays on the customer side, like every other reason code.</p>
+
+    <h3><span class="verb get">GET</span>/v1/compliance/rules</h3>
+    <p class="sub">The jurisdiction rules this tenant's levels are validated against. Jurisdictions are selected in the dashboard (<code>PATCH /d/settings</code>, admin only); the FATF baseline is added on top of whatever is selected, so what comes back is the set that is actually enforced rather than the set somebody remembered to tick. A tenant that selects none is not held to any of them.</p>
+<pre><code>200 &rarr;
+{
+  "selected": [ "BD" ],
+  "data": [
+    { "jurisdiction": "BD", "name": "Bangladesh",
+      "required_steps": [ "document", "face", "screening" ],
+      "required_doc_classes": [ "bd_nid_smart", "bd_nid_old", "passport" ],
+      "retention_min_days": 1825,
+      "notes": "BFIU AML/CFT guidelines: &hellip;" },
+    { "jurisdiction": "FATF", "name": "FATF baseline", &hellip; }
+  ]
+}</code></pre>
+    <p class="sub"><code>required_steps</code> must <b>all</b> appear in a level's <code>steps</code>. <code>required_doc_classes</code> is "at least one of these" &mdash; a regulator wants an acceptable government-issued document, not every one on the list. <code>retention_min_days</code> is a floor on the tenant's evidence retention setting.</p>
+    <p class="callout">Rules are enforced when a level is <b>written</b>, not when a verification runs: <code>POST /v1/levels</code> and <code>PATCH /v1/levels/{id}</code> return <code>400 jurisdiction_rule</code> with a <code>violations[]</code> array naming each broken rule. A level that cannot satisfy a regulator should never come into existence &mdash; finding out at the first live verification is the expensive way to learn it. The rows themselves are a reviewed starting baseline, not legal advice; they live in a table precisely so a compliance officer can correct one without waiting for a release.</p>
+
+    <h3><span class="verb get">GET</span>/v1/compliance/report</h3>
+    <p class="sub">The audit export a regulator asks for: every session in a date range with its decision, reasons, screening outcome, reviewer action and risk score. <code>from</code> and <code>to</code> are <code>YYYY-MM-DD</code> and both ends are inclusive &mdash; "January to March" covers the whole of March. <code>format</code> is <code>csv</code> (default) or <code>json</code>. Environment follows the key, so a sandbox key exports sandbox sessions and test traffic can never contaminate a filing.</p>
+<pre><code>curl -G https://api.veritas.example/v1/compliance/report \
+  -H "Authorization: Bearer vk_live_&hellip;" \
+  --data-urlencode "from=2026-01-01" \
+  --data-urlencode "to=2026-03-31" \
+  -o q1-2026.csv
+
+session_id,reference,environment,level,created_at,status,erased,outcome,reasons,decided_by,
+decided_at,reviewer_note,screening_required,screening_checked,screening_provider,screening_lists,
+screening_hits,doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags</code></pre>
+    <p class="sub"><code>screening_required</code> and <code>screening_checked</code> are two different questions and the pair is the point: <code>true,true</code> is a screening that happened, <code>false,false</code> a level that never asked for one, and <code>true,false</code> a screening that was owed and did not run &mdash; a session that ran out of document attempts before it could be screened, or a check the lists were not loaded for. Read alone, <code>screening_checked</code> cannot tell the last two apart.</p>
+    <p class="sub">The response is <b>streamed</b>: rows are pulled a page at a time and written straight to the wire, so a range covering a year costs the same memory as a range covering a day. Rows come back newest first, and <code>session_id</code> is the key for pulling that session's full event timeline from the dashboard when an auditor wants the working behind a row.</p>
+    <p class="callout"><b>Erased sessions appear as redacted rows, not gaps.</b> A session whose personal data was erased on request still exports with its identifiers, timestamps, status and decision; the personal fields read <code>REDACTED</code> and <code>erased</code> is <code>true</code>. A range with holes in it is a question a regulator will ask, and "we deleted it because we were asked to" is a better answer than a missing row. Free text is escaped so a reviewer's note cannot execute as a formula when the file is opened in a spreadsheet.</p>
+    <p class="sub">One export runs per account at a time; a second returns <code>429 export_in_progress</code>. It is a heavy query, and the guard is deliberately a little conservative &mdash; a retry immediately after a finished export may also be refused for up to a minute.</p>
   </section>
 
   <section>
@@ -210,11 +403,12 @@
       <tr><td>review</td><td>Lands in review; resolve it from the sandbox dashboard to receive <code>review.opened</code> then <code>review.resolved</code></td></tr>
       <tr><td>expire</td><td>Session expires after 60 s regardless of <code>expires_in</code>; webhook <code>verification.expired</code></td></tr>
       <tr><td>wrongdoc</td><td>Extraction fails as <code>wrong_document</code>; journey shows the recapture path</td></tr>
+      <tr><td>tamper</td><td>Auto-declined, <code>reasons: ["document_integrity"]</code> — exercises the G2.4 hard-reject gate without a real forged document</td></tr>
       <tr><td>blurdoc / glaredoc / cropdoc</td><td>Capture rejected by the pre-OCR quality gate: <code>quality_rejected</code> with <code>quality_reason</code> <code>blur</code> / <code>glare</code> / <code>crop</code>; journey shows the retake prompt for that problem</td></tr>
       <tr><td>slow</td><td>Decision delayed (~5 s sandbox): exercises your pending-state UI</td></tr>
     </table>
     </div>
-    <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly.</p>
+    <p class="sub">Sandbox sessions cost nothing, never call Document AI or Gemini, and are purged nightly. Nothing you do in the sandbox is metered: test-key verifications do not count toward your monthly cap and never reach an invoice, so an integration test suite can run on every one of your deploys without spending your allowance. The fixtures drive the API-only path too: <code>POST /v1/sessions/{id}/documents</code> accepts any JPEG and the session's <code>reference</code> still decides the outcome, so an integration can be exercised end to end without a real document. Sandbox sessions also carry no velocity counts: every fixture extracts the same canned ID number and integration tests run from one address, so counting sandbox traffic would flag your own test loop as an identity farm. Per-session risk signals (tamper, face, liveness, network, retries) score in the sandbox exactly as they do live.</p>
   </section>
 
   <section>
@@ -229,10 +423,15 @@
       <tr><td>invalid_level</td><td>400</td><td>Level missing or archived</td></tr>
       <tr><td>result_not_ready</td><td>409</td><td>Result requested before a terminal/review status</td></tr>
       <tr><td>session_terminal</td><td>409</td><td>Cancel or mutate on an already-final session</td></tr>
+      <tr><td>bad_state</td><td>409</td><td>Step attempted from a status that does not allow it (e.g. uploading documents to a session already past capture)</td></tr>
       <tr><td>idempotency_conflict</td><td>409</td><td>Idempotency-Key reused with a different body</td></tr>
       <tr><td>insufficient_scope</td><td>403</td><td>Valid key, but minted without the scope this endpoint needs</td></tr>
+      <tr><td>export_in_progress</td><td>429</td><td>A compliance export is already running for this account; wait for it to finish</td></tr>
+      <tr><td>jurisdiction_rule</td><td>400</td><td>A level (or a retention setting) breaks a rule of a jurisdiction the tenant operates in; the message names the rule and the fix</td></tr>
+      <tr><td>unknown_document</td><td>400</td><td>A level's <code>documents</code> names an id the document registry doesn't offer &mdash; either no such id, or a document whose country coverage is not switched on yet; the message and <code>documents[]</code> list them. Both cases answer the same way on purpose</td></tr>
       <tr><td>invalid_cursor</td><td>400</td><td>Malformed pagination cursor; restart from the first page</td></tr>
-      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached; raise it in dashboard settings</td></tr>
+      <tr><td>usage_cap_exceeded</td><td>429</td><td>Monthly session cap reached. The cap comes from your plan (starter 500, growth 5,000, enterprise uncapped) unless dashboard settings carry an explicit override, which wins in both directions. Counted on live traffic only &mdash; a test key never reaches this. Volume, not entitlement: the same call succeeds next month, or sooner if the cap is raised</td></tr>
+      <tr><td>plan_upgrade_required</td><td>402</td><td>Your plan does not include this feature. Entitlement, not volume: retrying will not help and waiting will not either — the fix is a plan change. Distinct from <code>403 insufficient_scope</code>, which is a key minted without a scope your plan already includes</td></tr>
       <tr><td>rate_limited</td><td>429</td><td>Over per-key limits (enforced account-wide, not per server); honor Retry-After</td></tr>
       <tr><td>internal</td><td>500</td><td>Our fault; safe to retry with the same Idempotency-Key</td></tr>
     </table>

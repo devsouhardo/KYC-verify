@@ -1,0 +1,98 @@
+# Veritas Android SDK
+
+Native capture for the `/j/…` journey: CameraX preview with a document edge
+guide, an on-device quality gate, a direct-to-GCS upload of the still, and the
+selfie burst + active-liveness loop. The shared behavior contract is
+[../README-contract.md](../README-contract.md).
+
+```kotlin
+val client = JourneyClient("https://api.example.com", sessionToken)
+val boot = client.bootstrap()          // status, steps, and the capture policy
+client.consent()
+
+val capture = DocumentCapture(client, boot.quality)
+capture.bind(context, lifecycleOwner, previewView) { quality ->
+    overlay.quality = quality          // guide turns "ready" when the frame passes
+    shutter.isEnabled = quality.ok
+}
+
+capture.captureAndUpload(context, kind = "doc-front", docType = "bd_nid_smart") { result ->
+    result.onSuccess { q -> if (!q.ok) showRetake(qualityMessage(q.warnings)) }
+}
+```
+
+## What the gate does
+
+Laplacian variance for blur, saturated-pixel ratio for glare, on a 320 px
+analysis image — the same arithmetic as the server grader and the Web SDK, so
+the numbers compare. **The thresholds come from `GET /j/session`**, not from
+this build: an operator retunes `capture_blur_min` / `capture_glare_max` on the
+level and every installed app follows on its next session.
+
+Preview frames are scored continuously (that is what drives the edge guide);
+the still is scored again before it is uploaded, because a shutter press can
+land on a blurrier frame than the one the guide approved.
+
+## Selfie + liveness
+
+```kotlin
+val liveness = LivenessCapture(client)
+liveness.bind(context, lifecycleOwner, previewView) { upright ->
+    tiltHint.isVisible = !upright          // a tilted phone crops the face out
+}
+
+liveness.start(
+    context,
+    onPhase = { phase, challenge ->
+        overlay.show(phase, challenge)     // oval guide, turn wash + chevron
+        title.text = challenge?.let { promptMessage(it.prompt) } ?: "Hold still…"
+        hint.text = challenge?.let { challengeGuidance(it) }
+    },
+    onResult = { it.onSuccess { done -> showResult(done.status) } },
+)
+```
+
+Same shape as the web journey (`frontend/src/routes/journey/Selfie.tsx`): a
+6-frame hold-still burst feeds passive liveness and the face match, then the
+server answers `POST /j/face` with a randomized turn prompt that has to be
+recorded as a 10-frame guided burst. A wrong or missing turn comes back as a
+**fresh prompt with the reason attached** — `challengeGuidance()` turns that
+into the corrective line — and the loop repeats until the server decides. Frame
+indices are one continuous sequence across bursts (straight → turn), and each
+frame's PUT starts as soon as it is encoded.
+
+Cues the applicant gets while their eyes are off the screen: one buzz when
+recording starts, a triple when the turn is captured. `FaceGuideOverlay`
+pulses the oval while recording and holds still instead when the system
+animator scale is 0 (Android's reduced-motion setting). Black warm-up frames
+are re-grabbed rather than spent — that is all the frame selection there is;
+the server grades everything else.
+
+## Storage
+
+Nothing is written to disk. The still exists only as the byte array CameraX
+encoded it into, goes straight up the signed PUT, and is zeroed once the
+upload is confirmed — so there is no purge step that can be missed, and no
+image survives the process.
+
+## Build and test
+
+```sh
+gradle build                       # library + JVM unit tests (what CI runs)
+gradle connectedDebugAndroidTest   # instrumented, needs a running emulator
+```
+
+The instrumented suite runs against an in-process fake `/j/…` by default. Point
+it at a stack to exercise the real thing end to end:
+
+```sh
+gradle connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.apiUrl=http://10.0.2.2:8000 \
+  -Pandroid.testInstrumentationRunnerArguments.apiKey=vk_test_localdevlocaldevlocal000 \
+  -Pandroid.testInstrumentationRunnerArguments.gcsUrl=http://10.0.2.2:8300
+```
+
+`10.0.2.2` is the emulator's route to the host. `gcsUrl` is compose mode's
+fake GCS (`scripts/dev-local.sh up full`); with it the test reads the uploaded
+object back out of the bucket. Emulators need JDK 21 or older — AGP does not
+run on newer JDKs.

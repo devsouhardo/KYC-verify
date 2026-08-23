@@ -1,0 +1,22 @@
+{
+  "id": "bd_nid_smart",
+  "name": "Bangladesh Smart National ID Card",
+  "country": "BD",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": ["national id", "গণপ্রজাতন্ত্রী"],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [41, 135, 123]
+  }
+}

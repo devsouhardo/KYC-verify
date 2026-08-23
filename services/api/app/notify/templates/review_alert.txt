@@ -1,0 +1,6 @@
+{{ customer_name }}, a verification is waiting in your review queue.
+
+Session: {{ session_id }}
+Reference: {{ reference }}
+
+Sign in to the Veritas dashboard to review the evidence and record a decision.

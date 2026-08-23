@@ -9,20 +9,48 @@ wrapper (G8); each SDK drives `/j/*` directly and owns its own camera UI.
 
 | Package | Path | What it is |
 |---|---|---|
-| iOS | `ios/` | Swift Package (`VeritasSDK`). Capture (AVFoundation) lands in G8.4/G8.5 |
-| Android | `android/` | Kotlin/Gradle module (`com.veritas:veritas-sdk`). Capture (CameraX) lands in G8.2/G8.3 |
+| iOS | `ios/` | Swift Package (`VeritasSDK`) — AVFoundation document front/back capture, edge guide, quality gate, and signed PUT |
+| Android | `android/` | Android library (`com.veritas:veritas-sdk`) — CameraX document capture with the edge guide and the quality gate ([README](android/README.md)). Selfie/liveness lands in G8.3 |
 | React Native | `react-native/` | `@veritas/react-native` — bridges the two native modules above; no capture UI of its own. Lands in G8.6 |
 
-Every package is a thin scaffold today: it holds the session token and the
-event contract, nothing else. Capture UI, upload orchestration, and liveness
-land in the platform-specific issues above.
+iOS and Android ship document capture; React Native remains a thin bridge
+scaffold. iOS selfie capture and liveness land in the platform-specific issues
+above. Both native document modules use the contract's Laplacian-variance /
+saturated-pixel gate and fetch its thresholds from `GET /j/session`.
+
+## iOS document capture
+
+```swift
+let sdk = VeritasSDK(token: sessionToken)
+let client = sdk.journeyClient(baseURL: verifyBaseURL)
+client.bootstrap { result in
+    let boot = try! result.get()
+    let capture = DocumentCapture(client: client, policy: boot.quality)
+    capture.onQuality = { quality in
+        overlay.quality = quality       // green only when the frame is ready
+    }
+    try? capture.configure()
+    try? capture.start()
+    capture.captureAndUpload(kind: "doc-front", docType: "bd_nid_smart") { result in
+        // A failed quality verdict is a retake; no upload is spent.
+        _ = result
+    }
+}
+```
+
+The preview is exposed as an `AVCaptureVideoPreviewLayer`; add it to the host
+view and place `EdgeGuideOverlay` (or `EdgeGuideOverlayView` in SwiftUI) above
+it. The still is re-scored immediately before upload, sent to the signed URL,
+and purged from the SDK's temporary buffer after PUT confirmation. No image is
+written to app storage. The SDK remains callback-compatible with iOS 14 and
+also exposes async client conveniences on iOS 15+.
 
 ## Versioning
 
 Each package is versioned and released **independently** — semver
-(`MAJOR.MINOR.PATCH`), starting at `0.1.0` since none has shipped capture
-yet. A breaking change to one platform's public API bumps only that
-package's major version, not the others'.
+(`MAJOR.MINOR.PATCH`); Android and React Native start at `0.1.0`, while iOS
+is `0.2.0` after adding document capture. A breaking change to one platform's
+public API bumps only that package's major version, not the others'.
 
 The three packages share one thing that must never drift independently: the
 [event contract](README-contract.md#events). A breaking change there (new

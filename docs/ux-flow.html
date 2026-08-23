@@ -45,13 +45,13 @@
   .diagram { overflow-x: auto; margin: 8px 0 4px; }
   .diagram svg { display: block; min-width: 860px; width: 100%; height: auto; }
   svg text { font-family: var(--mono); }
-  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
-  .callout.warn { border-left-color: var(--warn); }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 </style>
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 4 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 4 of 12</p>
   <h1>UX flow: the applicant journey</h1>
   <p class="sub">The verification journey an end user completes on their phone after a customer's app hands them into Veritas. Replaces the July UX-FLOW spec, which was written against the pre-serverless backend. This version is mapped 1:1 to the shipped pipeline in the <a href="https://pp.tuiber.com/veritas">architecture spec</a>: three-tier extraction, portrait-from-document face match, passive liveness with an active-challenge fallback. Design language: mobile-first, one task per screen, always forward, no raw scores or system vocabulary shown to the applicant, every state reachable and every failure exits somewhere.</p>
   <nav class="suite">
@@ -64,6 +64,9 @@
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
   </nav>
 
   <section>
@@ -141,7 +144,7 @@
       <dl>
         <dt>Purpose</dt><dd>Resolve the token, show who is asking (customer's name and logo), what will happen (verify ID + take a selfie, ~2 minutes), and capture explicit consent for biometric processing before any camera or data work.</dd>
         <dt>States</dt><dd>Resolving (brand splash, no controls) · ready (consent + start) · resuming (session partially done: "Continue where you left off" jumps to the first incomplete step) · invalid/expired/used → E1 · desktop viewport → offers E3 QR alongside "continue here anyway" · in-app webview without camera API → E2.</dd>
-        <dt>Copy</dt><dd><span class="copy">Acme Bank needs to verify your identity.</span> <span class="copy">You'll photograph your ID and take a short selfie. It takes about 2 minutes.</span> <span class="copy">I agree to the processing of my ID and face data for this verification.</span> Consent is a checkbox + button, not buried; a privacy link opens the customer-specific notice.</dd>
+        <dt>Copy</dt><dd><span class="copy">Acme Bank needs to verify your identity.</span> <span class="copy">You'll photograph your ID and take a short selfie. It takes about 2 minutes.</span> <span class="copy">I agree to the processing of my ID and face data for this verification.</span> Consent is a checkbox + button, not buried; a privacy link opens the customer-specific notice. A second, optional checkbox — <span class="copy">Email me when a decision is ready — then I can close this and come back later.</span> — reveals an email field; on a session that already carries a customer-supplied contact it changes nothing.</dd>
         <dt>Exits</dt><dd>Start → S2. Decline consent → polite dead-end explaining verification cannot proceed, session marked <code>abandoned_consent</code>, webhook fires so the customer knows why.</dd>
       </dl>
     </div>
@@ -160,7 +163,7 @@
       <h3><span class="id">S3 / S4</span> Document capture, front then back</h3>
       <dl>
         <dt>Purpose</dt><dd>Produce a flat, sharp, glare-free image of each required side. This screen is the quality gate for the entire downstream pipeline: extraction tiers and the portrait crop both live off this frame, so capture strictness here is what keeps OCR fallback cost and face false-rejects down.</dd>
-        <dt>States</dt><dd>Camera live with document overlay frame · <b>searching</b> ("Fit your ID inside the frame") · <b>aligning</b> (edges detected, guidance nudges: closer / flatten / tilt) · <b>quality gating</b> (blur and glare checks live; torch suggestion in low light) · <b>hold</b> (2-second steady countdown ring) · <b>captured</b> (freeze + auto-advance) · review-and-retake per side (thumbnail, "Use this photo" / "Retake") · upload fallback (no camera, or camera fails twice: file picker accepting camera-roll images, same client-side quality checks run on the upload).</dd>
+        <dt>States</dt><dd>Camera live with document overlay frame · <b>searching</b> ("Fit your ID inside the frame") · <b>aligning</b> (edges detected, guidance nudges: closer / flatten / tilt) · <b>quality gating</b> (blur and glare checks live; torch suggestion in low light) · <b>hold</b> (2-second steady countdown ring) · <b>captured</b> (freeze + auto-advance) · review-and-retake per side (thumbnail, "Use this photo" / "Retake") · upload fallback (no camera, or camera fails twice: file picker accepting camera-roll images, same client-side quality checks run on the upload). The browser pre-check reads the level's <code>capture_blur_min</code> / <code>capture_glare_max</code> from the journey bootstrap and falls back to its legacy defaults when that optional block is absent; the server's <code>thresholds.quality_min</code> remains authoritative.</dd>
         <dt>Copy</dt><dd>Guidance is one short imperative at a time, never two: <span class="copy">Move closer</span> <span class="copy">Hold the card flat</span> <span class="copy">Tilt slightly to remove glare</span> <span class="copy">Hold still…</span> Success: <span class="copy">Got it.</span></dd>
         <dt>Exits</dt><dd>Front captured → S4 if the doc type has a back, else S5. Corner quad from the auto-capture box rides along as upload metadata (the rectification input). 3 failed captures on one side → upload fallback offered; 3 more → session to review with whatever was captured, applicant continues to selfie (never a hard stop at capture).</dd>
       </dl>
@@ -236,12 +239,12 @@
       <tr><td>One task per screen</td><td>No screen both captures and confirms; no screen with two primary actions. The spine only moves forward.</td></tr>
       <tr><td>No system vocabulary</td><td>Applicants never see scores, confidence, tiers, "OCR", "liveness", "MRZ", or reason codes. Customers see all of it in the dashboard and API.</td></tr>
       <tr><td>Every failure exits somewhere</td><td>No dead ends: every error names its cause in human words and routes to retry, fallback, review, or a terminal with guidance. Attempt caps route to review, never to a loop.</td></tr>
-      <tr><td>State is server-side</td><td>Reopening the link resumes at the first incomplete step from the session record — a phone lock, browser kill, or network drop costs nothing. All uploads are idempotent per object path.</td></tr>
-      <tr><td>Multi-device is compare-and-set</td><td>The QR handoff means two devices can hold one session. Every step transition is a Firestore compare-and-set on the status; the losing device's write fails cleanly and its screen flips to <span class="copy">You continued on another device.</span> with the live status. No step can be completed twice.</td></tr>
+      <tr><td>State is server-side</td><td>Reopening the link resumes at the first incomplete step from the session record — a phone lock, browser kill, or network drop costs nothing. All uploads are idempotent per object path. Once a decision email is on file (S1's opt-in or a customer-supplied one), the extraction wait and a review's terminal screen say so — <span class="copy">You can close this page — we'll email you.</span> — instead of asking the applicant to keep the tab open.</td></tr>
+      <tr><td>Multi-device is compare-and-set</td><td>The QR handoff means two devices can hold one session. Every step transition is a compare-and-set on the status (a row-locked SQL transaction); the losing device's write fails cleanly and its screen flips to <span class="copy">You continued on another device.</span> with the live status. No step can be completed twice.</td></tr>
       <tr><td>Localization first-class</td><td>Locale from level default + <code>Accept-Language</code>, switcher in the header on every screen, RTL mirrors the whole app, extracted fields render in the document's own script (Bangla NID names in Bangla).</td></tr>
       <tr><td>Accessibility floor</td><td>State conveyed by text + icon, never color alone; capture guidance mirrored to an <code>aria-live</code> region; <code>prefers-reduced-motion</code> honored (static labels replace rings); tap targets ≥ 44 px; journey completable with screen reader + upload fallback.</td></tr>
       <tr><td>Low bandwidth</td><td>Client-side compression before upload (~200-400 KB per doc image), camera and face modules lazy-loaded behind S1, skeleton states never block on images.</td></tr>
-      <tr><td>Branding</td><td>Customer logo + name on S1 and S9 only; the journey chrome itself stays Veritas-neutral so trust cues are consistent across customers.</td></tr>
+      <tr><td>Branding</td><td>Growth/Enterprise tenants (G10.3, plan-gated) can set a logo and two brand colors from the dashboard; the journey reads them from the session bootstrap and applies them as CSS custom properties everywhere, so the chrome is themed on every screen, not only S1/S9. Starter tenants — and every tenant on Veritas-neutral defaults — see the same chrome unchanged. The "Secured by Veritas" footer stays on every screen unless the tenant's plan carries white-label, in which case it's dropped.</td></tr>
     </table>
     </div>
     <p class="callout warn">The July spec's biggest structural flaw is corrected here: it modeled liveness as a mandatory 3-pose active challenge (look straight / left / right) and treated session lifecycle, consent, decisions, and hand-back as MISSING client-side fakes. This flow is passive-first (active only as borderline fallback), and every lifecycle piece is a real server-side endpoint in the <a href="https://pp.tuiber.com/veritas-api">API reference</a>.</p>
@@ -249,7 +252,7 @@
 
   <section>
     <h2>Dashboard UX in one paragraph</h2>
-    <p class="sub">The ops dashboard keeps the structure the current product already proved (left rail: Overview, Sessions, Review, Insights, Settings; environment switch; evidence-centric session detail) and gains three things from the serverless backend: live-updating lists via Firestore listeners instead of polling, the extraction tier path and per-customer COGS metrics on session detail and insights, and the review queue as the explicit destination of every attempt-cap and borderline band in this journey — reviewer sees the doc images, portrait crop, best selfie frame, field edits, and scores side by side, and their approve/decline writes the same decision the automatic path would. Full component inventory stays in the frontend repo; this doc owns the applicant journey.</p>
+    <p class="sub">The ops dashboard keeps the structure the current product already proved (left rail: Overview, Sessions, Review, Insights, Settings; environment switch; evidence-centric session detail) and gains three things from the serverless backend: near-live lists via a light poll of the /d API, the extraction tier path and per-customer COGS metrics on session detail and insights, and the review queue as the explicit destination of every attempt-cap and borderline band in this journey — reviewer sees the doc images, portrait crop, best selfie frame, field edits, and scores side by side, and their approve/decline writes the same decision the automatic path would. Full component inventory stays in the frontend repo; this doc owns the applicant journey.</p>
   </section>
 </main>
 </body>

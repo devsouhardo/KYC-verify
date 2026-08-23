@@ -6,7 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-TAMPER_CLASSES = ("splice", "clone_stamp", "recompression", "screenshot")
+TAMPER_CLASSES = ("splice", "clone_stamp", "recompression", "screenshot",
+                  "photo_splice", "photo_clone_stamp")
 REQUIRED_FIELDS = ("file", "tampered", "tamper_types", "regions", "tamper_class", "provenance")
 MIN_PER_CLASS = 10
 

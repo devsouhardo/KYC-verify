@@ -109,17 +109,18 @@
   svg text { font-family: var(--mono); }
 
   .callout {
-    border: 1px solid var(--line); border-left: 3px solid var(--accent);
+    border: 1px solid var(--line);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
     background: var(--panel); padding: 12px 16px; font-size: 13.5px;
     max-width: 80ch; margin: 14px 0;
   }
-  .callout.cost { border-left-color: var(--cost); }
+  .callout.cost { border-color: color-mix(in srgb, var(--cost) 45%, var(--line)); }
   .callout p:last-child { margin-bottom: 0; }
 </style>
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 2 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 2 of 12</p>
   <h1>Serverless shift: GCP architecture and build plan</h1>
   <p class="sub">Full design for moving Veritas off the VPS stack (Dokploy, Traefik, Supabase, R2, cloudflared) onto scale-to-zero Google Cloud, with Google OCR for text extraction and the existing face pipeline for ID-portrait vs live-camera match with liveness. Covers services, architecture, dataflow, data model, API surface, infra config, CI/CD, the phased build plan, cost, security, and monitoring.</p>
   <nav class="toc" style="margin-bottom:0">
@@ -131,6 +132,9 @@
     <a href="https://pp.tuiber.com/veritas-integration" style="color:var(--accent)">integration guide ↗</a>
     <a href="https://pp.tuiber.com/veritas-pipeline" style="color:var(--accent)">runtime pipeline ↗</a>
     <a href="https://pp.tuiber.com/veritas-privacy" style="color:var(--accent)">data protection ↗</a>
+    <a href="https://pp.tuiber.com/veritas-compliance" style="color:var(--accent)">compliance ↗</a>
+    <a href="https://pp.tuiber.com/veritas-credentials" style="color:var(--accent)">credentials ↗</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model" style="color:var(--accent)">vc threat model ↗</a>
   </nav>
   <nav class="toc">
     <a href="#services">services</a>
@@ -167,9 +171,11 @@
       <li><strong>Returning-applicant fast pass.</strong> Same extracted ID number as a prior <em>approved</em> session + fresh selfie matching that session's stored selfie embedding (cosine ≥ 0.65) → the first <span class="mono-note">/j/face</span> call decides directly, skipping the turn challenge; borderline passive liveness still triggers one. The same stored embeddings flag the same face approved under a different ID number (<span class="mono-note">face_reuse</span> → review).</li>
       <li><strong>Ghost cross-check.</strong> At extract, the smart NID's ghost portrait is matched against the main portrait; a low cosine records <span class="mono-note">ghost_portrait: fail</span> → <span class="mono-note">doc_portrait_mismatch</span> review reason (never a decline — the ghost crop is grainy).</li>
       <li><strong>Uploads are stage-scoped.</strong> Doc sides mint only in <span class="mono-note">doc_captured</span>, selfies only in <span class="mono-note">face_pending</span> (frame index &lt; 64); terminal sessions 409, so decided evidence is immutable.</li>
-      <li><strong>Screening hook.</strong> An OpenSanctions/yente-compatible client (<span class="mono-note">SCREENING_URL</span>/<span class="mono-note">SCREENING_API_KEY</span>) screens name + DOB at decision time; a hit demotes approval to review (<span class="mono-note">sanctions_hit</span>). Unset = no-op; outages fail open with a logged warning.</li>
+      <li><strong>Screening.</strong> Name + DOB are screened at decision time against the OFAC/UN/EU consolidated lists we ingest daily, when the level's <span class="mono-note">steps</span> include <span class="mono-note">screening</span>; a hit demotes approval to review (<span class="mono-note">watchlist_hit</span>) and the outcome is filed on the session either way. Setting <span class="mono-note">SCREENING_URL</span>/<span class="mono-note">SCREENING_API_KEY</span> swaps in an OpenSanctions/yente-compatible feed behind the same interface. Outages fail open with a logged warning.</li>
       <li><strong>Applicant sees the portrait.</strong> <span class="mono-note">/j/extract</span> returns the ID portrait as a data URL for the check-your-details screen (embed-A prefetch moved from confirm to extract).</li>
       <li><strong>Dashboard diagnosis.</strong> Session detail gained an ops panel: the compared portrait/selfie pair, raw scores vs effective thresholds, per-level threshold editing (admin, <span class="mono-note">POST /d/levels/{id}/thresholds</span>), the full event log, score histograms per outcome in usage (<span class="mono-note">hist_match_*</span>), and expanded signed evidence (rectified sides, portrait, selfie, raws).</li>
+      <li><strong>Tenant analytics.</strong> Nightly PostgreSQL materialized views roll up tenant/day volume, pass rate, document and decision mix, risk-score buckets, and end-to-end p50/p95 latency from terminal status events. Dashboard series under <span class="mono-note">/d/analytics/*</span> expose aggregate chart dimensions only; no applicant identifiers, references, extracted fields, device signals, or reviewer notes enter the views.</li>
+      <li><strong>Flow builder v1.</strong> The dashboard's Levels page is now a level-config editor — steps, accepted documents, threshold sliders, the auto-approve rule — scoped deliberately to level config, not an arbitrary workflow DAG (DEVIATIONS.md). <span class="mono-note">PATCH /d/levels/{id}</span> forwards straight into <span class="mono-note">PATCH /v1/levels/{id}</span>'s own validation server-side rather than reimplementing it, so a builder save is byte-identical to a hand-written API call and an invalid config surfaces the API's exact <span class="mono-note">400</span> message inline. Every save snapshots the prior config into an append-only <span class="mono-note">level_revisions</span> table first; <span class="mono-note">GET/POST /d/levels/{id}/revisions[/{rev_id}/restore]</span> lists and rolls back. A level edit only ever writes <span class="mono-note">levels</span>/<span class="mono-note">level_revisions</span> — an in-flight session's own stored row is untouched by it, and since G10.8 a session carries a <span class="mono-note">level_snapshot</span> taken at creation, so the decision is made against the config that applied when the session opened rather than whatever the level says by the time it decides. That snapshot is also what still answers "was this session required to be screened" after erasure, so it survives on the tombstone.</li>
       <li><strong>Known ceiling (unchanged).</strong> Selfie frames are browser-uploaded stills: an attacker holding the session token plus real footage of the victim can inject frames no PAD can flag. Server-side capture or an attested native SDK is the real fix; the deadline, prompt randomness, and dominance margin only raise the cost.</li>
     </ul>
   </section>
@@ -186,10 +192,10 @@
       <tr><td>Document AI</td><td>self-hosted OCR + docaligner</td>
         <td>Text extraction. Primary: <b>Enterprise Document OCR</b> processor ($1.50 per 1k pages). Fallback: <b>Identity processors</b> (passport and driver-license parsers, $0.10 per doc) only when the cheap path fails a confidence gate. See <a href="#cost">cost</a>.</td></tr>
       <tr><td>Cloud Storage</td><td>Cloudflare R2</td>
-        <td>Two buckets: <code>veritas-uploads</code> (raw captures, 30-day lifecycle delete) and <code>veritas-evidence</code> (ID crops, portrait, selfie frames, extraction JSON). No public access; V4 signed URLs both directions.</td></tr>
-      <tr><td>Firestore</td><td>Supabase Postgres</td>
+        <td>Two buckets: <code>veritas-uploads</code> (raw captures, 30-day lifecycle delete) and <code>veritas-evidence</code> (ID crops, portrait, selfie frames, extraction JSON). Neither bucket is publicly readable; access in both directions is through V4 signed URLs.</td></tr>
+      <tr><td>Cloud SQL PostgreSQL</td><td>Supabase Postgres</td>
         <td>Sessions, applicants, extraction results, decisions, hashed API keys, level configs, audit events. Being replaced by Cloud SQL (G0); the dashboard reads via the <code>/d</code> API with a light poll — client rules deny all access.</td></tr>
-      <tr><td>Cloud SQL (PostgreSQL 16)</td><td>Firestore (G0 migration in progress)</td>
+      <tr><td>Cloud SQL (PostgreSQL 16)</td><td>Document store (G0 migration, complete)</td>
         <td>Becoming the primary store — the compliance workload is relational (<a href="#sql-schema">SQL schema</a>). Instance <code>veritas-pg</code>: IAM-auth via the Cloud SQL Python Connector (no VPC), automated backups + PITR, smallest tier until load says otherwise.</td></tr>
       <tr><td>Firebase Hosting</td><td>VPS static serving</td>
         <td>Applicant journey + admin dashboard SPA (Vite build), global CDN, <code>/api/**</code> rewrite proxied to Cloud Run so everything stays same-origin.</td></tr>
@@ -198,7 +204,7 @@
       <tr><td>Cloud Tasks</td><td>in-process webhook loop</td>
         <td>Webhook delivery queue: HMAC-signed POST to the customer, exponential backoff, dead-letter after N attempts. Survives deploys and crashes.</td></tr>
       <tr><td>Cloud Scheduler</td><td>cron on VPS</td>
-        <td>Session expiry sweep, retention cleanup, nightly sandbox purge. Usage counters increment live at decision time, so no rollup job exists. Hits internal Cloud Run endpoints with OIDC auth.</td></tr>
+        <td>Session expiry sweep, retention cleanup, nightly sandbox purge, and the idempotent nightly analytics materialized-view refresh. Usage counters still increment live at decision time, on live traffic only &mdash; sandbox sessions are neither capped nor metered; a nightly job reports the month-to-date totals to Stripe. Scheduler hits internal Cloud Run endpoints with OIDC auth.</td></tr>
       <tr><td>Secret Manager</td><td>.env on disk</td>
         <td>API-key pepper, webhook signing secrets, third-party keys. Mounted into Cloud Run as env vars or volumes.</td></tr>
       <tr><td>Artifact Registry</td><td>Dokploy image store</td>
@@ -224,14 +230,14 @@
       <tr><td>InsightFace buffalo_l (RetinaFace det + ArcFace R50 embed)</td><td>kept</td><td>Same model pack in <code>veritas-face</code> on Cloud Run, CPU-first, <code>FACE_MODEL_PACK</code> config</td><td><b>Alternatives:</b> AdaFace R100 (A/B on the old-and-grainy fixture slice, likely winner for doc-to-selfie), antelopev2 (R100 ArcFace, optional arm), post-launch domain fine-tune on our verified pairs (the decisive upgrade). Commercial weight license required before prod</td></tr>
       <tr><td>Haar cascade portrait fallback</td><td>kept</td><td>Unchanged, second detector behind RetinaFace on the doc image</td><td>—</td></tr>
       <tr><td>PAD liveness adapter</td><td>kept</td><td>Same passive model in <code>veritas-face</code></td><td>Gains the randomized active-challenge fallback for the borderline band</td></tr>
-      <tr><td>FastAPI backend (sessions, dashboard, dev API)</td><td>kept</td><td>Ported into <code>services/api</code> on Cloud Run; in-memory state moves to Firestore</td><td>—</td></tr>
-      <tr><td>Supabase Postgres</td><td>replaced</td><td>Firestore (sessions, results, keys, levels, usage)</td><td>Cloud SQL if SQL becomes non-negotiable; costs always-on money</td></tr>
+      <tr><td>FastAPI backend (sessions, dashboard, dev API)</td><td>kept</td><td>Ported into <code>services/api</code> on Cloud Run; in-memory state moves to the managed store</td><td>—</td></tr>
+      <tr><td>Supabase Postgres</td><td>replaced</td><td>Cloud SQL PostgreSQL (sessions, results, keys, levels, usage) — G0 landed exactly the "SQL becomes non-negotiable" case</td><td>—</td></tr>
       <tr><td>Supabase Auth</td><td>replaced</td><td>Identity Platform (dashboard + developer accounts)</td><td>—</td></tr>
       <tr><td>Cloudflare R2</td><td>replaced</td><td>Cloud Storage, V4 signed URLs, lifecycle rules</td><td>—</td></tr>
       <tr><td>In-process webhook delivery</td><td>replaced</td><td>Cloud Tasks queue: HMAC, retries, DLQ</td><td>—</td></tr>
-      <tr><td>Dashboard polling loop</td><td>replaced</td><td>Firestore real-time listeners</td><td>Free consequence of the DB choice</td></tr>
+      <tr><td>Dashboard polling loop</td><td>kept (lighter)</td><td>A 10 s poll of the /d API</td><td>Listeners died with the document store (G0.9)</td></tr>
       <tr><td>VPS cron</td><td>replaced</td><td>Cloud Scheduler with OIDC-authed internal endpoints</td><td>—</td></tr>
-      <tr><td>.env on disk</td><td>replaced</td><td>Secret Manager (secrets) + Terraform-set env (wiring) + Firestore level config (thresholds)</td><td>Split per the configuration reference</td></tr>
+      <tr><td>.env on disk</td><td>replaced</td><td>Secret Manager (secrets) + Terraform-set env (wiring) + level config in the primary store (thresholds)</td><td>Split per the configuration reference</td></tr>
       <tr><td>Vite/React frontend (journey + dashboard)</td><td>kept</td><td>Same SPA on Firebase Hosting; auto-capture keeps its bounding-box UX and starts exporting the corner quad</td><td>—</td></tr>
       <tr><td>Dokploy · Traefik · cloudflared tunnel</td><td>deleted</td><td>Cloud Run HTTPS ingress + Firebase Hosting CDN; no self-managed edge at all</td><td>—</td></tr>
       <tr><td>e2e scripts (shot-journey, shot-dash)</td><td>kept</td><td>Fold into the Cloud Build e2e smoke that gates every deploy</td><td>—</td></tr>
@@ -300,7 +306,7 @@
       <text x="32" y="458" class="s">veritas-uploads (30d TTL)</text>
       <text x="32" y="473" class="s">veritas-evidence</text>
       <rect x="266" y="418" width="200" height="70" rx="4" class="box-b"/>
-      <text x="282" y="442" class="t">Firestore</text>
+      <text x="282" y="442" class="t">Cloud SQL</text>
       <text x="282" y="458" class="s">sessions · results · keys</text>
       <text x="282" y="473" class="s">live listeners for dashboard</text>
       <rect x="494" y="418" width="240" height="70" rx="4" class="box-y"/>
@@ -360,13 +366,13 @@
         <div>
           <h3>Session created</h3>
           <p>Customer backend calls <span class="mono-note">POST /v1/sessions</span> with its API key (hashed lookup + pepper from Secret Manager). <code>veritas-api</code> writes the session doc and returns the hosted link <span class="mono-note">verify.example.com/s/&lt;token&gt;</span>.</p>
-          <span class="tag gcp">Cloud Run</span><span class="tag store">Firestore</span><span class="tag">Secret Manager</span>
+          <span class="tag gcp">Cloud Run</span><span class="tag store">Cloud SQL</span><span class="tag">Secret Manager</span>
         </div>
       </li>
       <li>
         <div>
           <h3>Document captured in the browser</h3>
-          <p>Applicant opens the link. The SPA runs the existing client-side auto-capture (document bounding box, blur and glare gating) and produces a clean ID photo, front and back where the doc type needs it. No ML server round-trip for framing.</p>
+          <p>Applicant opens the link. The SPA runs the existing client-side auto-capture (document bounding box, blur and glare gating) and produces a clean ID photo, front and back where the doc type needs it, without a round-trip to an ML server for framing.</p>
           <span class="tag gcp">Firebase Hosting</span>
         </div>
       </li>
@@ -380,8 +386,8 @@
       <li>
         <div>
           <h3>Text extraction (KYC requirement 1)</h3>
-          <p>API sends the GCS object to Document AI <b>Enterprise Document OCR</b> synchronously, then runs the existing parsers on the raw text: MRZ parse + checksum for passports and NIDs, field regexes per doc type. If no MRZ is found, a checksum fails, or field confidence is below threshold, the same image escalates once to the matching <b>Identity processor</b> (passport or driver-license parser) at $0.10. Extracted fields, confidences, and which path ran are written to Firestore; raw OCR JSON goes to <span class="mono-note">veritas-evidence</span>.</p>
-          <span class="tag paid">Document AI</span><span class="tag store">Firestore</span><span class="tag store">Cloud Storage</span>
+          <p>API sends the GCS object to Document AI <b>Enterprise Document OCR</b> synchronously, then runs the existing parsers on the raw text: MRZ parse + checksum for passports and NIDs, field regexes per doc type. If no MRZ is found, a checksum fails, or field confidence is below threshold, the same image escalates once to the matching <b>Identity processor</b> (passport or driver-license parser) at $0.10. Extracted fields, confidences, and which path ran are written to the session row; raw OCR JSON goes to <span class="mono-note">veritas-evidence</span>.</p>
+          <span class="tag paid">Document AI</span><span class="tag store">Cloud SQL</span><span class="tag store">Cloud Storage</span>
         </div>
       </li>
       <li>
@@ -401,14 +407,14 @@
       <li>
         <div>
           <h3>Decision</h3>
-          <p>The decision engine in <code>veritas-api</code> combines extraction confidence, doc-expiry and age checks, liveness score, and match score against the level's thresholds: <span class="mono-note">approved</span>, <span class="mono-note">review</span>, or <span class="mono-note">declined</span>. Firestore update fires the dashboard's live listener; reviewers see it instantly, no polling.</p>
-          <span class="tag gcp">Cloud Run</span><span class="tag store">Firestore</span>
+          <p>The decision engine in <code>veritas-api</code> combines extraction confidence, doc-expiry and age checks, liveness score, and match score against the level's thresholds: <span class="mono-note">approved</span>, <span class="mono-note">review</span>, or <span class="mono-note">declined</span>. Alongside it the risk aggregator blends the same evidence with tamper, network and velocity signals into a <code>risk_score</code>, a list of <code>risk_flags</code> and a <code>fraud_category</code>, frozen onto the session with the decision. Transparent weighted rules, combined noisy-OR, every weight and trigger a level-config override — no model, because there are no labelled fraud sessions to train one on yet. The committed status row reaches reviewers on the dashboard's next poll.</p>
+          <span class="tag gcp">Cloud Run</span><span class="tag store">Cloud SQL</span>
         </div>
       </li>
       <li>
         <div>
           <h3>Webhook out</h3>
-          <p>On any terminal status, the API enqueues a Cloud Task. The task POSTs the result to the customer's webhook URL with an HMAC signature; failures retry with exponential backoff, then dead-letter with an alert. Customer can also poll <span class="mono-note">GET /v1/sessions/&lt;id&gt;/result</span> with its API key.</p>
+          <p>On any terminal status, the API enqueues a Cloud Task. The task POSTs the result to the customer's webhook URL with an HMAC signature; failures retry with exponential backoff, then dead-letter with an alert. If tenant notifications are enabled, separate tasks send an applicant result through SendGrid or alert the tenant when a session enters review. Twilio result SMS has both a per-tenant toggle and an environment flag that defaults off. Provider failures retry outside the decision request, so they cannot change a committed outcome. Customer can also poll <span class="mono-note">GET /v1/sessions/&lt;id&gt;/result</span> with its API key.</p>
           <span class="tag gcp">Cloud Tasks</span><span class="tag gcp">Cloud Run</span>
         </div>
       </li>
@@ -424,7 +430,7 @@
 
   <section id="flows">
     <h2>The three core flows</h2>
-    <p class="sub">The dataflow above is the applicant's journey; these are the three engines underneath it, each written end to end with its robustness and scaling story. All three are stateless services over GCS objects and Firestore state, so every step is retry-safe and horizontal scaling is just instance count.</p>
+    <p class="sub">The dataflow above is the applicant's journey; these are the three engines underneath it, each written end to end with its robustness and scaling story. All three are stateless services over GCS objects and SQL state, so every step is retry-safe and horizontal scaling is just instance count.</p>
 
     <h3>Flow 1 · Text extraction (OCR)</h3>
     <div class="diagram">
@@ -473,7 +479,7 @@
       <text x="596" y="70" class="es">checksums pass · zones agree</text>
 
       <rect x="580" y="120" width="190" height="60" rx="4" class="eb"/>
-      <text x="596" y="143" class="et">Firestore + evidence</text>
+      <text x="596" y="143" class="et">Cloud SQL + evidence</text>
       <text x="596" y="160" class="es">fields · confidences · path</text>
 
       <rect x="580" y="210" width="190" height="60" rx="4" class="eb"/>
@@ -503,7 +509,7 @@
       <li><div><h3>Tier 1: Document OCR</h3><p>Sync call, <span class="mono-note">bn</span>+<span class="mono-note">en</span> hints, 30 s timeout, one retry. MRZ parse + checksums and per-doc-type field extraction. Self-validating: checksums either pass or route onward.</p></div></li>
       <li><div><h3>Tier 2: Gemini Flash</h3><p>Only on tier 1 gate failure. Constrained JSON schema, temperature 0, "null if unreadable". Output re-validated: checksums, cross-zone comparison against tier 1 raw text.</p></div></li>
       <li><div><h3>Tier 3: Identity processor</h3><p>Only on tier 2 disagreement or nulls; final arbiter, exactly once per doc.</p></div></li>
-      <li><div><h3>Persist + confirm</h3><p>Fields, confidences, and <span class="mono-note">extraction.path</span> to Firestore; raw responses to evidence; applicant sees a confirm screen before the flow continues. Total failure lands in <span class="mono-note">extraction_failed</span> with a recapture prompt, never a dead end.</p></div></li>
+      <li><div><h3>Persist + confirm</h3><p>Fields, confidences, and <span class="mono-note">extraction.path</span> to the session row; raw responses to evidence; applicant sees a confirm screen before the flow continues. Total failure lands in <span class="mono-note">extraction_failed</span> with a recapture prompt, never a dead end.</p></div></li>
     </ol>
     <p class="sub">Robustness: every tier is idempotent against the same GCS object; a crashed instance re-runs the step cleanly. Scaling: the API tier is stateless; the ceilings are Document AI's default ~120 req/min quota (raise ahead of spikes) and Vertex AI's regional Gemini quota (provisioned throughput exists when volume justifies it). Cost: ~$0.003 for 80% of applicants, ~$0.008-0.013 when tier 2 runs, worst case +$0.10 at tier 3.</p>
 
@@ -585,7 +591,7 @@
       <text x="480" y="234" class="fl">liveness score gates the match</text>
     </svg>
     </div>
-    <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in Firestore so ops can tune without a deploy.</p>
+    <p class="sub">All of this lives in one container (<code>veritas-face</code>). A liveness or no-face failure short-circuits before any embedding work. Thresholds (liveness min, match min) are per-level config in the primary store so ops can tune without a deploy.</p>
 
     <h3>The exact chain, with a failure exit at every step</h3>
     <ol class="flow">
@@ -728,8 +734,6 @@
         prod.tfvars
       main.tf
     firebase.json       # hosting + /api/** rewrite
-    firestore.rules
-    firestore.indexes.json
   cloudbuild.yaml       # CI pipeline (test, build, deploy dev, gated prod)
   docs/
 </code></pre>
@@ -739,22 +743,22 @@
     <h2>Data model</h2>
     <div class="grid2">
       <div>
-        <h3>Firestore collections</h3>
+        <h3>Cloud SQL tables (PostgreSQL 16)</h3>
         <div class="scroll">
         <table>
-          <tr><th>Collection</th><th>Contents</th></tr>
-          <tr><td>customers/{id}</td><td>name, retentionDays, redirect_domains[], monthly_cap (self-serve via /d/settings)</td></tr>
-          <tr><td>webhookConfig/{customerId}_{env}</td><td>url, events[], secret — one endpoint per environment (test/live)</td></tr>
-          <tr><td>apiKeys/{prefix}</td><td>customerId, keyHash (peppered), scopes[], live, revoked</td></tr>
-          <tr><td>events/{id}</td><td>customerId, type, live, data — the delivery log behind /v1/events</td></tr>
-          <tr><td>rateLimits/{key_window}</td><td>shared 10 s rate-limit counters; TTL-reaped via expireAt</td></tr>
-          <tr><td>levels/{id}</td><td>customerId, docTypes[], requiredSteps[], thresholds { ocrConfMin, livenessMin, matchMin }</td></tr>
-          <tr><td>sessions/{id}</td><td>customerId, levelId, token, status, applicant fields, extraction { fields, confidences, path }, face { liveness, match }, decision { result, reasons[] }, timestamps</td></tr>
-          <tr><td>sessions/{id}/events/{n}</td><td>append-only audit trail (status changes, reviewer actions, webhook attempts)</td></tr>
-          <tr><td>usage/{customerId_yyyymm}</td><td>counters per processor path and per verification, for billing and the fallback-rate metric</td></tr>
+          <tr><th>Table</th><th>Contents</th></tr>
+          <tr><td>tenants</td><td>name, retention_days, redirect_domains[], monthly_cap, review_sla_hours (self-serve via /d/settings); plan (starter/growth/enterprise) and stripe_customer_id, set by billing rather than by the tenant</td></tr>
+          <tr><td>webhook_configs</td><td>(customer_id, live) key; url, events[], secret — one endpoint per environment (test/live)</td></tr>
+          <tr><td>api_keys</td><td>prefix key, key_hash (peppered), scopes[], live, revoked</td></tr>
+          <tr><td>events</td><td>customer_id, type, live, data — the delivery log behind /v1/events</td></tr>
+          <tr><td>rate_windows</td><td>shared 10 s rate-limit counters; cron-reaped via expires_at</td></tr>
+          <tr><td>levels</td><td>customer_id, documents[], steps[], thresholds { ocr_conf_min, liveness_min, match_min, quality_min, classify_min }</td></tr>
+          <tr><td>sessions</td><td>customer_id, level, status (enum), extraction { path, checks }, face { liveness, match }, decision { outcome, reasons[] }, timestamps; per-field values live in extracted_fields (opaque value + confidence + edited)</td></tr>
+          <tr><td>session_events</td><td>append-only audit trail (status changes, reviewer actions, webhook attempts)</td></tr>
+          <tr><td>usage</td><td>one row per counter metric per month, for billing and the fallback-rate metric</td></tr>
         </table>
         </div>
-        <p class="sub">Session status machine below; every transition writes an event.</p>
+        <p class="sub">Session status machine below; every transition writes an event. Full DDL: <code>migrations/0001_init.sql</code> (alembic-managed).</p>
       </div>
       <div>
         <h3>GCS object layout</h3>
@@ -816,15 +820,15 @@ veritas-evidence/           # per-customer retention
       <text x="792" y="86" class="sl">bands</text>
     </svg>
     </div>
-    <h3 id="sql-schema">SQL schema (G0 target)</h3>
-    <p class="sub">The G0 milestone moves the primary store from Firestore to Cloud SQL PostgreSQL (see DEVIATIONS.md — the compliance workload is relational). <code>migrations/0001_init.sql</code> holds the full DDL; the collections above map to tables one-to-one, with three deliberate reshapes:</p>
+    <h3 id="sql-schema">Schema detail — the G0 migration record</h3>
+    <p class="sub">G0 moved the primary store to Cloud SQL PostgreSQL (see DEVIATIONS.md — the compliance workload is relational). The historical document collections map to tables one-to-one, with three deliberate reshapes:</p>
     <div class="scroll">
     <table>
       <tr><th>Table</th><th>Key</th><th>Maps from / notes</th></tr>
-      <tr><td>tenants</td><td>id</td><td>customers/{id}; name, redirect_domains[], retention_days, monthly_cap, metadata jsonb</td></tr>
+      <tr><td>tenants</td><td>id</td><td>customers/{id}; name, redirect_domains[], retention_days, monthly_cap, review_sla_hours, metadata jsonb; plan (checked enum, default starter), stripe_customer_id (unique, NULL until a billing action needs one)</td></tr>
       <tr><td>api_keys</td><td>prefix</td><td>apiKeys/{prefix}; key_hash, live, revoked, scopes[]; FK tenants</td></tr>
       <tr><td>levels</td><td>id</td><td>levels/{id}; thresholds jsonb; customer_id NULL = shared level</td></tr>
-      <tr><td>sessions</td><td>id</td><td>sessions/{id}; status is a <code>session_status</code> enum (the 12 states above); expires_at_epoch becomes timestamptz expires_at; jsonb for attempts, corners, face, decision, evidence_paths, metadata; face_embed is an opaque bytea + key_version</td></tr>
+      <tr><td>sessions</td><td>id</td><td>sessions/{id}; status is a <code>session_status</code> enum (the 12 states above); expires_at_epoch becomes timestamptz expires_at; jsonb for attempts, corners, face, decision, evidence_paths, metadata, level_snapshot (level config as of creation — G10.8, NULL on pre-G10.8 rows, falls back to the live level); face_embed is an opaque bytea + key_version</td></tr>
       <tr><td>extracted_fields</td><td>(session_id, name)</td><td>reshape 1 — extraction.fields normalized: per-field confidence + edited flag; value is an opaque bytea with nullable key_version so per-field envelope encryption can land without schema change</td></tr>
       <tr><td>session_events</td><td>identity</td><td>sessions/{id}/events; no FK to sessions — the app also writes audit streams under pseudo-ids (settings, keys, offboard)</td></tr>
       <tr><td>tokens</td><td>token</td><td>tokens/{token} journey link tokens; FK sessions, cascade</td></tr>
@@ -833,7 +837,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>files</td><td>id</td><td>files/{id}; FK tenants + sessions</td></tr>
       <tr><td>usage</td><td>(customer_id, month, metric)</td><td>reshape 3 — usage/{cus}_{yyyymm} dynamic counter fields become one row per metric; bump = upsert n+1</td></tr>
       <tr><td>idempotency</td><td>id (sha256)</td><td>24 h TTL reaped by cron on the <code>at</code> index</td></tr>
-      <tr><td>rate_windows</td><td>(rate_key, window_id)</td><td>rateLimits/{key_window}; Firestore TTL reaping becomes a cron delete on expires_at</td></tr>
+      <tr><td>rate_windows</td><td>(rate_key, window_id)</td><td>rateLimits/{key_window}; TTL reaping becomes a cron delete on expires_at</td></tr>
       <tr><td>audit, outbox</td><td>id</td><td>small collections the code writes outside the spec table: level-change audit records; local-mode webhook outbox</td></tr>
     </table>
     </div>
@@ -845,20 +849,27 @@ veritas-evidence/           # per-customer retention
     <div class="scroll">
     <table>
       <tr><th>Endpoint</th><th>Auth</th><th>Purpose</th></tr>
-      <tr><td>POST /v1/sessions</td><td>API key</td><td>Create verification session, returns hosted link + session id</td></tr>
+      <tr><td>POST /v1/sessions</td><td>API key</td><td>Create verification session, returns hosted link + session id; optional applicant result email/phone</td></tr>
       <tr><td>GET /v1/sessions/{id}/result</td><td>API key</td><td>Poll result: status, extracted fields, scores, evidence URLs (signed)</td></tr>
       <tr><td>GET·POST /v1/levels</td><td>API key</td><td>List and configure verification levels</td></tr>
       <tr><td>POST /v1/webhooks/test</td><td>API key</td><td>Fire a signed test event at the configured URL</td></tr>
-      <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, resume state</td></tr>
-      <tr><td>POST /j/consent</td><td>session token</td><td>Record consent (timestamp + text version) before any capture</td></tr>
+      <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, resume state, client capture thresholds</td></tr>
+      <tr><td>POST /j/consent</td><td>session token</td><td>Record consent (timestamp + text version) before any capture; carries the optional <code>signals</code> device-hint payload</td></tr>
       <tr><td>POST /j/upload-url</td><td>session token</td><td>Mint signed PUT URL for doc or selfie object</td></tr>
       <tr><td>POST /j/extract</td><td>session token</td><td>Run rectify + OCR ladder on the uploaded doc, returns fields</td></tr>
       <tr><td>POST /j/portrait</td><td>session token</td><td>Prefetch: portrait crop + embed A, cached on the session</td></tr>
       <tr><td>POST /j/confirm</td><td>session token</td><td>Applicant confirms or edits extracted fields</td></tr>
       <tr><td>POST /j/face</td><td>session token</td><td>Run liveness + match on uploaded frames, triggers decision + webhook</td></tr>
-      <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (plus Firestore listeners client-side)</td></tr>
-      <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue</td></tr>
-      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup</td></tr>
+      <tr><td>GET /d/sessions, /d/insights</td><td>ID token</td><td>Dashboard lists and aggregates (the GUI polls these)</td></tr>
+      <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue; writes one append-only risk label</td></tr>
+      <tr><td>POST /d/sessions/{id}/assign, /notes</td><td>ID token (reviewer)</td><td>Case assignment and an append-only note thread for the review queue — ops metadata that leaves session status alone (only <code>state.transition</code> moves that) and fires no webhook, so it stays invisible to the applicant. Session responses also carry a computed <code>review</code> object (age since the session entered review, breach past the customer's configured SLA window — <code>review_sla_hours</code> in <code>PATCH /d/settings</code>, 24h default) for the queue's SLA badge</td></tr>
+      <tr><td>PATCH /d/levels/{id}</td><td>ID token (admin)</td><td>Flow builder save (G10.6): steps, documents, thresholds, auto-approve. Forwards straight into <code>PATCH /v1/levels/{id}</code>'s own validation server-side, so a builder save and a hand-written API call with the same payload are byte-identical, and an invalid config returns the API's own <code>400</code> message. Snapshots the pre-change config as a revision first</td></tr>
+      <tr><td>POST /d/billing/portal</td><td>ID token</td><td>Creates a Stripe customer portal session and returns its one-time URL, which the dashboard's Billing page opens (G7.4). The tenant's Stripe customer is created on this call if it does not exist yet, so a tenant that never opens billing never gets one. Invoices, receipts, payment methods and plan changes are Stripe's screens, deliberately not rebuilt here; <code>GET /d/settings</code> supplies the half Stripe cannot answer, which is <code>plan</code>, <code>effective_monthly_cap</code> and <code>features</code>. Stripe unreachable answers <code>502 billing_unavailable</code></td></tr>
+      <tr><td>GET /d/levels/{id}/revisions</td><td>ID token</td><td>Revision history for a level, newest first — one row per <code>PATCH /d/levels/{id}</code> or restore, holding the config as it stood immediately before</td></tr>
+      <tr><td>POST /d/levels/{id}/revisions/{rev_id}/restore</td><td>ID token (admin)</td><td>Rollback: reapplies a past revision's snapshot through the same PATCH validation, after snapshotting the current config so the restore is itself one more undoable revision. Never touches <code>sessions</code> — an in-flight session's own stored row is unaffected by a level edit</td></tr>
+      <tr><td>GET·PATCH /d/settings</td><td>ID token (admin to patch)</td><td>Tenant notification toggle, review alert recipient, optional SMS opt-in, retention, redirect and review-SLA settings (<code>review_sla_hours</code>, positive number or <code>null</code> to reset to the 24h default — a per-customer contract term, not a per-level threshold)</td></tr>
+      <tr><td>GET /d/risk-labels.csv</td><td>ID token (admin)</td><td>Reviewer labels as CSV — the training set for a future risk model</td></tr>
+      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, nightly metered-usage report to Stripe, weekly geoip table rebuild, daily OFAC/UN/EU watchlist refresh</td></tr>
     </table>
     </div>
   </section>
@@ -883,7 +894,9 @@ veritas-evidence/           # per-customer retention
   <section id="docai">
     <h2>Document AI setup</h2>
     <h3>Document type registry</h3>
-    <p class="sub">The registry drives S2's options, capture sides, the wrong-document check's marker tokens, and per-type parsing. Adding a doc type is a registry entry plus fixtures, not new code paths.</p>
+    <p class="sub">The registry drives S2's options, capture sides, the wrong-document check's marker tokens, and per-type parsing. Adding a doc type is a registry entry plus fixtures, not new code paths &mdash; one JSON file per document under <code>services/api/app/registry/</code>, schema-validated at import so a malformed entry fails at startup rather than deep in the pipeline.</p>
+    <p class="sub"><b>Coverage ships country by country behind <code>enabled</code>.</b> An entry lands with its fixtures, markers and parser while <code>enabled</code> is false: it is invisible to customers &mdash; naming it in a level's <code>documents</code> returns <code>400 unknown_document</code>, the same answer as an id that does not exist, so the roadmap does not leak through a distinct error &mdash; but still visible to the classifier and the eval harness, which is what makes the pre-flip eval run possible. The flag flips only after that run clears the eval bar below. Turning it back off un-ships the country at the next level write.</p>
+    <p class="sub"><b>Passports are one entry, not one per country.</b> A passport bio-data page is ICAO TD3 wherever it was issued &mdash; one MRZ format, one parser, one prompt &mdash; so <code>passport</code> stays generic and carries a <code>countries</code> allowlist instead. The issuing state comes off the MRZ. Country coverage for passports is an ISO code added to that list; per-country entries are reserved for documents that are genuinely different objects.</p>
     <div class="scroll">
     <table>
       <tr><th>Type id</th><th>Sides</th><th>MRZ</th><th>Key fields</th><th>Wrong-doc markers</th></tr>
@@ -891,12 +904,38 @@ veritas-evidence/           # per-customer retention
       <tr><td>bd_nid_old</td><td>front + back</td><td>none</td><td>name (bn), father/mother name, DOB, NID no. (13/17 digit)</td><td>"জাতীয় পরিচয়পত্র", number shape</td></tr>
       <tr><td>passport</td><td>photo page</td><td>yes (TD3)</td><td>MRZ full set + visual cross-check</td><td>"PASSPORT", MRZ chevrons</td></tr>
       <tr><td>bd_dl</td><td>front + back</td><td>none</td><td>name, DOB, licence no., class, expiry</td><td>"Driving Licence", "BRTA"</td></tr>
+      <tr><td>ph_philid</td><td>front + back</td><td>none</td><td>name, DOB, PhilSys number</td><td>"PhilSys", "Republika ng Pilipinas"</td></tr>
+      <tr><td>id_ktp</td><td>front</td><td>none</td><td>name, DOB, NIK</td><td>"Nomor Induk Kependudukan", "Provinsi"</td></tr>
+      <tr><td>vn_cccd</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, CCCD no., expiry</td><td>"Căn cước công dân", "Socialist Republic of Viet Nam"</td></tr>
+      <tr><td>in_aadhaar</td><td>front + back</td><td>none</td><td>name, DOB, Aadhaar no. (12 digit)</td><td>"Aadhaar", "भारत सरकार"</td></tr>
+      <tr><td>pk_cnic</td><td>front + back</td><td>none</td><td>name, DOB, CNIC no., expiry</td><td>"National Identity Card", "NADRA"</td></tr>
+      <tr><td>ng_nin</td><td>front + back</td><td>none</td><td>name, DOB, NIN</td><td>"National Identity", "NIMC"</td></tr>
+      <tr><td>ke_nid</td><td>front + back</td><td>none</td><td>name, DOB, ID no.</td><td>"Republic of Kenya", "Serial Number"</td></tr>
+      <tr><td>eg_nid</td><td>front + back</td><td>none</td><td>name, DOB, national no., expiry</td><td>"Arab Republic of Egypt", "بطاقة تحقيق الشخصية"</td></tr>
+      <tr><td>mx_ine</td><td>front + back</td><td>none</td><td>name, DOB, clave de elector, expiry</td><td>"Instituto Nacional Electoral", "Credencial para Votar"</td></tr>
+      <tr><td>br_rg</td><td>front + back</td><td>none</td><td>name, DOB, RG no.</td><td>"Registro Geral", "República Federativa do Brasil"</td></tr>
+      <tr><td>co_cedula</td><td>front + back</td><td>none</td><td>name, DOB, cédula no.</td><td>"Cédula de Ciudadanía", "República de Colombia"</td></tr>
+      <tr><td>tr_kimlik</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, T.C. kimlik no., expiry</td><td>"Türkiye Cumhuriyeti", "Kimlik Kartı"</td></tr>
+      <tr><td>sa_nid</td><td>front + back</td><td>none</td><td>name, DOB, national ID no., expiry</td><td>"Kingdom of Saudi Arabia", "National Identity"</td></tr>
+      <tr><td>ae_eid</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, Emirates ID no., expiry</td><td>"United Arab Emirates", "Identity Card"</td></tr>
+      <tr><td>my_mykad</td><td>front + back</td><td>none</td><td>name, DOB, MyKad no.</td><td>"MyKad", "Kad Pengenalan"</td></tr>
+      <tr><td>th_nid</td><td>front + back</td><td>none</td><td>name, DOB, ID no., expiry</td><td>"Thai National ID Card", "บัตรประจำตัวประชาชน"</td></tr>
+      <tr><td>gh_card</td><td>front + back</td><td>back (TD1)</td><td>name, DOB, Ghana Card no., expiry</td><td>"Ghana Card", "Republic of Ghana"</td></tr>
+      <tr><td>tz_nid</td><td>front + back</td><td>none</td><td>name, DOB, NIN</td><td>"National Identification Authority", "United Republic of Tanzania"</td></tr>
+      <tr><td>et_fayda</td><td>front + back</td><td>none</td><td>name, DOB, Fayda no.</td><td>"Fayda", "Federal Democratic Republic of Ethiopia"</td></tr>
     </table>
     </div>
+    <p class="sub">Country coverage (G11): wave&nbsp;1 is complete &mdash; all twenty target markets (BD, PH, ID, VN, IN, PK, NG, KE, EG, MX, BR, CO, TR, SA, AE, MY, TH, GH, TZ, ET) are covered by a national ID of their own plus passports from every one of those issuers, landed five countries per batch. Nineteen national-ID and licence entries, one generic passport entry, 368 fixture specimens.</p>
+
+    <h3>Eval bar</h3>
+    <p class="sub">A document type is enabled only once the offline classification eval clears <b>95% doc-type accuracy and 95% side accuracy</b> over its fixture set &mdash; sixteen synthetic specimens per document spanning four capture-quality tiers (clean, blur, glare, crop). The bar matches the 0.95 precision floor the screening name-matcher already ships under. Run it, and gate on it, with:</p>
+    <pre><code>python services/face/eval/run_classify_eval.py --classifier=real --min-accuracy 0.95</code></pre>
+    <p class="sub">The harness exits non-zero below the bar and prints a confusion matrix plus per-document accuracy, so a batch that regresses an already-covered country fails the same way a bad new one does. Fixtures are validated separately by <code>e2e/fixtures/validate_manifest.py</code>, which reads its list of document types from the registry and requires at least fifteen images across at least three quality tiers per type, every one marked synthetic &mdash; no real applicant document is ever committed.</p>
+    <p class="sub">Offline, the classifier keys on the hue of each document's accent colour, measured around neutral grey and declared per entry as <code>classify_hints.accent</code>. Blur and glare both slide a measured colour towards grey without turning it, so a document's hue moves under a degree across the whole fixture set while entries sit roughly thirty degrees apart &mdash; which is what lets a single colour feature carry the whole catalogue as it grows. Production classification is Gemini vision; the prompt's document list is generated from the registry, so a new country never edits a prompt.</p>
     <ol class="flow">
       <li><div><h3>Enable + create processors</h3><p>Enable <code>documentai.googleapis.com</code>. Create three processors: <span class="mono-note">ocr</span> (Enterprise Document OCR), <span class="mono-note">passport</span> (passport parser), <span class="mono-note">dl</span> (driver-license parser). Store processor IDs in terraform outputs, injected into the API as env vars.</p></div></li>
       <li><div><h3>Endpoint region</h3><p>Document AI serves only <code>us</code> and <code>eu</code> multiregions. Compute can live anywhere; the API calls the chosen multiregion endpoint. Pick <code>eu</code> if EU customers show up, else <code>us</code>. This is the one component that cannot be co-located with the rest of the stack; see <a href="#decisions">open decisions</a>.</p></div></li>
-      <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit). Pass language hints (<span class="mono-note">bn</span> + <span class="mono-note">en</span> for BD NID: Bangla visual zone, English MRZ and Latin fields). No batch pipeline needed. Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
+      <li><div><h3>Call pattern</h3><p>Synchronous <span class="mono-note">process_document</span> with inline image bytes read from GCS (docs are single images, far under the sync size limit, so there is nothing to batch). Pass language hints (<span class="mono-note">bn</span> + <span class="mono-note">en</span> for BD NID: Bangla visual zone, English MRZ and Latin fields). Timeout 30 s, one retry, then the session flags <span class="mono-note">extraction_failed</span> and the applicant recaptures.</p></div></li>
       <li><div><h3>Extraction ladder</h3><p>Three tiers, cheapest first, each with a hard gate. <b>Tier 1</b>: Document OCR + deterministic parsers (MRZ + checksums, field regexes), $0.003/applicant; handles MRZ docs, which are self-validating. Gate: no MRZ for an MRZ doc type, checksum failure, or mean field confidence below <code>ocrConfMin</code> (start 0.85). <b>Tier 2</b>: Gemini Flash (currently 3.6) on Vertex AI with a constrained JSON schema, temperature 0, and a "null if unreadable, never guess" rule; ~$0.005/doc; natively multilingual, so it reads the Bangla visual zone of a BD NID as well as any Latin-script license, and it is doc-type agnostic. Gate: any required field null, or cross-zone disagreement with tier 1 output. <b>Tier 3</b>: the matching Document AI identity processor at $0.10/doc as final arbiter, exactly once. Record <span class="mono-note">extraction.path</span> per session so the dashboard charts tier rates; phase 3 shadow data decides whether tier 3 stays or Gemini alone closes the gap.</p></div></li>
       <li><div><h3>Hallucination and injection guards on tier 2</h3><p>An LLM's failure modes are a plausible wrong value and instruction-following of adversarial text printed on the document itself. So tier 2 output is never trusted bare: MRZ checksums re-validate anything MRZ-derived, the cross-zone consistency check compares Gemini's visual-zone fields against tier 1's OCR text, schema-constrained output prevents format drift, and any field the two sources disagree on drops to tier 3 or the review queue instead of auto-approving. Character-exact fidelity is the one place dedicated OCR still beats LLMs, which is why tier 1 stays primary rather than Gemini-first.</p></div></li>
     </ol>
@@ -906,7 +945,7 @@ veritas-evidence/           # per-customer retention
     <h2>CI/CD and environments</h2>
     <p>Two GCP projects, <code>veritas-dev</code> and <code>veritas-prod</code>, identical Terraform with different tfvars. No shared infra between them; dev uses fake webhook receivers and a test Document AI quota.</p>
     <ol class="flow">
-      <li><div><h3>PR</h3><p>Cloud Build trigger runs lint + unit tests + a docker build of both services. No deploy.</p></div></li>
+      <li><div><h3>PR</h3><p>Cloud Build trigger runs lint + unit tests + a docker build of both services, stopping short of a deploy.</p></div></li>
       <li><div><h3>Merge to main</h3><p>Build images, push to Artifact Registry tagged with the commit SHA, <span class="mono-note">terraform apply</span> on dev, deploy both Cloud Run services, run the e2e smoke (create session, upload fixture NID, assert extraction fields + face scores + webhook received).</p></div></li>
       <li><div><h3>Promote to prod</h3><p>Manual approval step. Deploy with <span class="mono-note">--no-traffic</span>, then shift traffic 10 → 50 → 100 with <span class="mono-note">gcloud run services update-traffic</span>, watching error rate between steps. Rollback is retargeting the previous revision, instant.</p></div></li>
       <li><div><h3>Frontend</h3><p><span class="mono-note">firebase deploy --only hosting</span> from the same pipeline; preview channels per PR replace the old debug harness hosting.</p></div></li>
@@ -931,8 +970,8 @@ veritas-evidence/           # per-customer retention
       <tr><td>3 · Google OCR</td><td>4-5 d</td>
         <td>Document AI processors via Terraform, <code>OCR_PROVIDER=docai</code> flag beside the existing path, MRZ parser rewired to consume Doc OCR text, the Gemini tier, tier-rate metric on the dashboard. <b>Build the labeled fixture set</b>: real doc images + genuine/impostor selfie pairs, with a deliberate old-and-grainy slice; it powers the parity report here and every threshold calibration (match, PAD, OCR confidence) afterward. Shadow-run both paths on dev traffic and compare field parity.</td>
         <td>Parity report ≥ existing accuracy on the fixture set; flag flipped; self-hosted OCR + docaligner server dependency deleted.</td></tr>
-      <tr><td>4 · Firestore + auth</td><td>5-7 d</td>
-        <td>Port data layer from Supabase to Firestore (sessions and results are already document-shaped), migrate customers/keys/levels with a one-off script, dashboard moves from polling to listeners, Supabase Auth to Identity Platform. Biggest rewrite; do it while traffic already runs on Cloud Run.</td>
+      <tr><td>4 · Data layer + auth</td><td>5-7 d</td>
+        <td>Port the data layer off Supabase, migrate customers/keys/levels with a one-off script, Supabase Auth to Identity Platform. Biggest rewrite; do it while traffic already runs on Cloud Run. (History: the interim document store served until the G0 Cloud SQL migration.)</td>
         <td>Dev runs with zero Supabase env vars; login, journey, review queue, insights all green on e2e.</td></tr>
       <tr><td>5 · Async + cutover</td><td>3-4 d</td>
         <td>Webhooks to Cloud Tasks with HMAC + DLQ, cron to Scheduler, frontend to Firebase Hosting with <code>/api/**</code> rewrite, DNS from the VPS to Hosting, monitor, then decommission Dokploy, Traefik, cloudflared, and the VPS.</td>
@@ -954,13 +993,13 @@ veritas-evidence/           # per-customer retention
       <tr><td>project-services</td><td>API enablement for the twelve services, org policies if any</td></tr>
       <tr><td>iam</td><td><code>sa-api</code>, <code>sa-face</code>, <code>sa-scheduler</code>, <code>sa-cloudbuild</code> and their least-privilege bindings</td></tr>
       <tr><td>buckets</td><td><code>veritas-uploads</code> (30d lifecycle), <code>veritas-evidence</code>, uniform access, CORS for signed PUT from the SPA origin</td></tr>
-      <tr><td>firestore</td><td>Database, composite indexes, rules deploy (deny all client writes except listener reads scoped by auth)</td></tr>
+      <tr><td>cloud sql</td><td>veritas-pg instance (IAM connector only), veritas database, IAM user + grants; schema via alembic</td></tr>
       <tr><td>docai</td><td>Three processors (ocr, passport, dl) on the chosen multiregion; processor IDs as outputs</td></tr>
       <tr><td>run-service (x2)</td><td>Both Cloud Run services: image, resources, scaling, ingress, env from Secret Manager, OIDC invoker bindings</td></tr>
-      <tr><td>tasks</td><td>Webhook queue: rate limits, max attempts, dead-letter queue, alert on DLQ depth</td></tr>
+      <tr><td>tasks</td><td>Webhook and notification queues: rate limits, seven-attempt exponential retry, provider delivery outside the decision request</td></tr>
       <tr><td>scheduler</td><td>Cron jobs hitting <code>/internal/cron/*</code> with OIDC as <code>sa-scheduler</code></td></tr>
-      <tr><td>secrets</td><td>Secret shells (values set out-of-band, never in state), accessor bindings</td></tr>
-      <tr><td>monitoring</td><td>The six alert policies, notification channel, uptime check on the journey URL</td></tr>
+      <tr><td>secrets</td><td>Secret shells (values set out-of-band, never in state), including API-key pepper, SendGrid key and optional Twilio token; accessor bindings</td></tr>
+      <tr><td>monitoring</td><td>The eight alert policies &mdash; face 5xx, journey latency, Document AI failures, webhook DLQ, watchlist staleness, status-list availability, credential divergence, revocation rate &mdash; the uptime check and the credential-volume log metric behind them, and the email notification channel</td></tr>
     </table>
     </div>
 
@@ -989,11 +1028,11 @@ veritas-evidence/           # per-customer retention
       <tr><td>FACE_MODEL_PACK</td><td>face env</td><td>ONNX pack name (<code>buffalo_l</code> now, AdaFace pack post-A/B)</td></tr>
       <tr><td>UPLOADS_BUCKET / EVIDENCE_BUCKET</td><td>both services env</td><td>GCS bucket names per environment</td></tr>
       <tr><td>WEBHOOK_QUEUE</td><td>api env</td><td>Cloud Tasks queue path</td></tr>
-      <tr><td>ocrConfMin · livenessMin · matchMin · PAD bands</td><td>Firestore level config</td><td>Runtime-tunable thresholds; changed by ops, never a deploy</td></tr>
+      <tr><td>ocrConfMin · livenessMin · matchMin · PAD bands</td><td>Level config (primary store)</td><td>Runtime-tunable thresholds; changed by ops, never a deploy</td></tr>
       <tr><td>API_KEY_PEPPER · WEBHOOK_SECRET_*</td><td>Secret Manager</td><td>Secrets, mounted at boot; never in env files or state</td></tr>
     </table>
     </div>
-    <p class="sub">Rule of thumb: identifiers and wiring live in env vars set by Terraform; behavioral thresholds live in Firestore level config; secrets live in Secret Manager. Nothing configurable is baked into images.</p>
+    <p class="sub">Rule of thumb: identifiers and wiring live in env vars set by Terraform; behavioral thresholds live in level config in the primary store; secrets live in Secret Manager, so nothing configurable is baked into an image.</p>
 
     <h3>Face image notes</h3>
     <p class="sub">Bake the ONNX weights into the image (no download at cold start); pin <code>onnxruntime</code> and <code>insightface</code> versions together (compiled ABI must match, same constraint as the current <code>requirements.docker.txt</code>); load models in a startup probe so Cloud Run never routes to a cold instance; set <code>OMP_NUM_THREADS=4</code> to match the vCPU allocation. The GPU variant is the same image deployed with <code>--gpu 1</code>; onnxruntime-gpu picks up CUDA at runtime.</p>
@@ -1005,12 +1044,11 @@ veritas-evidence/           # per-customer retention
 <pre><code>gcloud projects create veritas-dev
 gcloud config set project veritas-dev
 gcloud services enable run.googleapis.com documentai.googleapis.com \
-  firestore.googleapis.com storage.googleapis.com cloudtasks.googleapis.com \
+  sqladmin.googleapis.com storage.googleapis.com cloudtasks.googleapis.com \
   cloudscheduler.googleapis.com secretmanager.googleapis.com \
   cloudbuild.googleapis.com artifactregistry.googleapis.com \
   identitytoolkit.googleapis.com
 
-gcloud firestore databases create --location=REGION
 gcloud storage buckets create gs://veritas-dev-tfstate --location=REGION
 cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-file=envs/dev.tfvars
 </code></pre>
@@ -1022,7 +1060,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     <p>OCR is billed per page (Document OCR) or per document (Identity processors). One applicant ≈ 2 doc pages + face work. Assuming an 80% MRZ-success rate on the cheap path:</p>
     <div class="scroll">
     <table class="num">
-      <tr><th>Monthly applicants</th><th>Doc OCR</th><th>ID-processor fallback (20%)</th><th>Cloud Run (api+face)</th><th>Firestore + GCS + rest</th><th>≈ Total</th><th>Per applicant</th></tr>
+      <tr><th>Monthly applicants</th><th>Doc OCR</th><th>ID-processor fallback (20%)</th><th>Cloud Run (api+face)</th><th>Cloud SQL + GCS + rest</th><th>≈ Total</th><th>Per applicant</th></tr>
       <tr><td>1,000</td><td>$3</td><td>$40</td><td>$0-15</td><td>&lt; $5</td><td><b>~$50</b></td><td>$0.05</td></tr>
       <tr><td>10,000</td><td>$30</td><td>$400</td><td>$30-80</td><td>~$20</td><td><b>~$500</b></td><td>$0.05</td></tr>
       <tr><td>100,000</td><td>$300</td><td>$4,000</td><td>$300-800</td><td>~$150</td><td><b>~$5,000</b></td><td>$0.05</td></tr>
@@ -1041,14 +1079,14 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Document AI · ID processor (20% of docs)</td><td>Google API</td><td>$0.10 / doc</td><td>$0.0200 avg</td></tr>
       <tr><td>Face match + liveness (InsightFace)</td><td>Our container · Cloud Run</td><td>~20 vCPU-sec compute</td><td>~$0.0010</td></tr>
       <tr><td><b>AI subtotal</b></td><td></td><td></td><td><b>~$0.024</b></td></tr>
-      <tr><td>Non-AI infra (api, GCS, Firestore, Tasks)</td><td>GCP</td><td>various</td><td>~$0.002</td></tr>
+      <tr><td>Non-AI infra (api, GCS, Cloud SQL, Tasks)</td><td>GCP</td><td>various</td><td>~$0.002</td></tr>
       <tr><td><b>Total marginal cost</b></td><td></td><td></td><td><b>~$0.026</b></td></tr>
     </table>
     </div>
     <p class="sub">Sensitivity: at 0% fallback the AI subtotal is ~$0.004; at 100% it is ~$0.21. Everything else is noise. With the three-tier ladder (Gemini Flash absorbing most of what used to escalate to identity processors), the expected blend is tier 1 ~80%, tier 2 ~18%, tier 3 ~2%, putting the AI subtotal near <b>$0.006-0.010</b>; the tables on this page use the conservative two-tier 20%-fallback numbers as the worst case.</p>
 
     <h3>Per customer</h3>
-    <p>A customer has no fixed cost of their own; they are rows in Firestore. Cost per customer = ~$0.026 × their monthly verifications, plus a share of one platform-wide fixed pot (min-instance API + monitoring, ~$30-50/mo total regardless of customer count).</p>
+    <p>A customer has no fixed cost of their own; they are rows in Cloud SQL. Cost per customer = ~$0.026 × their monthly verifications, plus a share of one platform-wide fixed pot (min-instance API + monitoring, ~$30-50/mo total regardless of customer count).</p>
     <div class="scroll">
     <table class="num">
       <tr><th>Customer volume /mo</th><th>Our cost</th><th>Revenue at $0.50/verif</th><th>Margin</th><th>Revenue at $1.00/verif</th><th>Margin</th></tr>
@@ -1071,10 +1109,10 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Document AI · Enterprise OCR</td><td>$1.50 /1k pages; $0.60 /1k past 5M pages</td><td>none</td><td>Primary extraction path</td></tr>
       <tr><td>Document AI · Identity processors</td><td>$0.10 /document</td><td>none</td><td>Tier 3 arbiter; the dominant cost line if overused</td></tr>
       <tr><td>Gemini Flash 3.6 (Vertex AI)</td><td>$1.50 /M input · $7.50 /M output tokens (~$0.005 /doc image + JSON out)</td><td>none</td><td>Tier 2 extraction: multilingual (Bangla), doc-type agnostic</td></tr>
-      <tr><td>Firestore (standard, regional)</td><td>$0.03 /100k reads · $0.09 /100k writes · $0.18 /GiB-mo</td><td>50k reads + 20k writes per day + 1 GiB</td><td>A verification is ~100 reads + ~60 writes; multi-region roughly doubles the rates</td></tr>
+      <tr><td>Cloud SQL (db-f1-micro, regional)</td><td>~$9/mo flat (instance) + $0.17 /GiB-mo storage</td><td>one shared instance, &lt;10 GiB</td><td>Flat cost dominates until well past 100k verifications/mo; scale the tier then</td></tr>
       <tr><td>Cloud Storage (standard)</td><td>$0.020 /GB-mo · $0.005 /1k class-A ops · egress $0.08-0.12 /GB</td><td>5 GB</td><td>~15 MB per verification before lifecycle delete</td></tr>
       <tr><td>Cloud Tasks</td><td>$0.40 /M operations</td><td>1M ops</td><td>A few ops per verification; effectively free</td></tr>
-      <tr><td>Cloud Scheduler</td><td>$0.10 /job-mo</td><td>3 jobs</td><td>We need ~3 jobs; free</td></tr>
+      <tr><td>Cloud Scheduler</td><td>$0.10 /job-mo</td><td>3 jobs</td><td>6 jobs (expiry, retention, sandbox purge, geoip refresh, watchlist refresh, usage report) — three past free, cents</td></tr>
       <tr><td>Secret Manager</td><td>$0.06 /version-mo · $0.03 /10k accesses</td><td>6 versions</td><td>Pennies</td></tr>
       <tr><td>Firebase Hosting</td><td>$0.15 /GB transfer after free</td><td>10 GB storage + 360 MB/day transfer</td><td>SPA is a few MB; free until real traffic</td></tr>
       <tr><td>Identity Platform</td><td>tiered after free</td><td>50k MAU</td><td>Dashboard users only; free for years</td></tr>
@@ -1095,7 +1133,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>veritas-api</td><td>Cloud Run adds instances in seconds; stateless, concurrency 80</td><td>Quota-limited max instances (raiseable to 1000+); not the bottleneck</td></tr>
       <tr><td>veritas-face</td><td>Concurrency 4, ~5 s of inference per verification → ~48 verifications/min/instance; scales horizontally</td><td>max-instances × 48/min. 10 instances ≈ 480/min ≈ 690k/day. Raise max-instances or add the L4 GPU (~10x embed throughput) before this ever binds</td></tr>
       <tr><td>Document AI</td><td>Managed; sync limit 15 pages / 20 MB per request (ours are 1-page images)</td><td>Default quota ~120 requests/min per processor. Fine to ~50k/mo average, but request a quota raise before big-customer spikes</td></tr>
-      <tr><td>Firestore</td><td>Auto-scales; our random session IDs avoid write hotspots</td><td>Soft 10k writes/s per database; sustained 1 write/s per document (session docs see bursts of ~10 writes over minutes; fine)</td></tr>
+      <tr><td>Cloud SQL</td><td>Small pooled connections per API instance (pre-ping, pool 2+3); row-locked CAS on sessions</td><td>db-f1-micro tops out around low hundreds of writes/s — orders of magnitude above current load; the tier is one tfvars change</td></tr>
       <tr><td>Cloud Storage</td><td>Effectively unlimited; per-prefix ramp-up is automatic</td><td>None at any volume we will see</td></tr>
       <tr><td>Cloud Tasks</td><td>Queue dispatches up to 500/s</td><td>500 webhooks/s per queue; shard queues per customer tier if ever needed</td></tr>
       <tr><td>Firebase Hosting</td><td>Global CDN</td><td>None</td></tr>
@@ -1117,22 +1155,22 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     <p class="callout">No GKE, no Kubernetes, no Podman, at any stage of this plan. Containers exist only as a packaging format: Cloud Build builds the two images, Artifact Registry stores them, Cloud Run runs them. Cloud Run is Google's managed serverless container platform; it already provides what teams run Kubernetes to get (autoscaling, rolling deploys, traffic splitting, health probes, per-revision rollback) with zero cluster to patch, upgrade, or capacity-plan, and it scales to zero, which a GKE node pool never does. The escape hatch, if it is ever needed, is GKE Autopilot with the exact same images, no rebuild. The only realistic triggers: a sustained dedicated GPU fleet where per-second Cloud Run GPU pricing loses to committed nodes (roughly beyond 1M verifications/mo, and only if the GPU path is on), or exotic networking/stateful serving needs this product does not have. Until a trigger is measured, Kubernetes would add an ops surface and a monthly floor cost while removing scale-to-zero: strictly worse.</p>
 
     <h3>Spikes and cold starts</h3>
-    <p class="sub">A burst (a customer batch-onboarding users) scales the API in seconds; the face service adds instances in ~5-10 s each (model load is in the startup probe, so no request ever lands on a cold model). Document AI quota is the only spike ceiling that needs a support ticket rather than a config change, so raise it ahead of announced batches. Failure isolation: if Document AI errors, sessions queue in <code>extraction_failed</code> for retry (runbook); if the face service degrades, sessions hold at <code>face_pending</code>; nothing loses data because every step is idempotent against GCS objects + Firestore state.</p>
+    <p class="sub">A burst (a customer batch-onboarding users) scales the API in seconds; the face service adds instances in ~5-10 s each (model load is in the startup probe, so no request ever lands on a cold model). Document AI quota is the only spike ceiling that needs a support ticket rather than a config change, so raise it ahead of announced batches. Failure isolation: if Document AI errors, sessions queue in <code>extraction_failed</code> for retry (runbook); if the face service degrades, sessions hold at <code>face_pending</code>; nothing loses data because every step is idempotent against GCS objects + SQL state.</p>
   </section>
 
   <section id="security">
     <h2>Security model</h2>
     <div class="grid2">
       <dl class="kv">
-        <dt>API keys</dt><dd>Hashed + peppered in Firestore, prefix lookup, per-key rate limits (carried over from the KYaaS build).</dd>
+        <dt>API keys</dt><dd>Hashed + peppered in the primary store, prefix lookup, per-key rate limits (carried over from the KYaaS build).</dd>
         <dt>Buckets</dt><dd>No public access, uniform IAM, V4 signed URLs with minutes-scale TTL and pinned content type.</dd>
         <dt>Webhooks</dt><dd>HMAC-SHA256 signature header, per-customer secret from Secret Manager, replay-window timestamp.</dd>
         <dt>Service accounts</dt><dd>One per Cloud Run service, least privilege as listed in the Run config table. Face service gets storage only.</dd>
       </dl>
       <dl class="kv">
         <dt>Internal calls</dt><dd>api to face and Scheduler to api use OIDC ID tokens; face service allows no unauthenticated ingress.</dd>
-        <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for reviewer vs admin; Firestore rules deny all client writes.</dd>
-        <dt>PII residency</dt><dd>Pin Run, GCS, and Firestore to one region. Document AI is us/eu only, so ID images transit the chosen multiregion; disclose in the DPA.</dd>
+        <dt>Dashboard</dt><dd>Identity Platform ID tokens verified server-side; role claims for admin/reviewer/viewer; clients never talk to the database at all. Admins self-serve team membership through <code>GET/POST /d/team</code> (list, invite, set-role, remove) instead of the old one-off <code>set-dashboard-claims.py</code> script (kept as a break-glass fallback) — every change is admin-gated and writes an audit event.</dd>
+        <dt>PII residency</dt><dd>Pin Run, GCS, and Cloud SQL to one region. Document AI is us/eu only, so ID images transit the chosen multiregion; disclose in the DPA.</dd>
         <dt>Retention</dt><dd>Raw uploads 30d lifecycle delete; evidence per customer policy; audit events append-only.</dd>
         <dt>Abuse ceilings</dt><dd>Signed PUTs pin content-type and an 8 MB cap; per-stage attempt caps bound any one session's OCR spend under $1; per-customer monthly usage caps (plan setting) alert and then block, so a leaked key cannot run up unbounded Document AI cost.</dd>
         <dt>SSRF</dt><dd>Customer-supplied URLs (webhook, redirect) validated at config time and delivery time: https only, public IPs only, metadata addresses blocked, redirects never followed; redirect domains come from a pre-registered allowlist.</dd>
@@ -1158,7 +1196,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>Directory listing · default admin routes</td><td>No public buckets (uniform IAM), no server filesystem. FastAPI's default <code>/docs</code>, <code>/redoc</code>, <code>/openapi.json</code> are disabled in prod images. Retiring Dokploy removes the standing admin panel</td><td>build · ph 1</td></tr>
       <tr><td>Security event log</td><td>Structured events for: failed logins, API-key auth failures, key creation/revocation, webhook config changes, threshold changes, signed-URL issuance, erasures. Alert on anomalous rates</td><td>build · ph 6</td></tr>
       <tr><td>Secure cookie flags</td><td>The design is cookieless; if any cookie ever appears it ships <code>Secure; HttpOnly; SameSite=Lax</code> or it does not ship</td><td>design</td></tr>
-      <tr><td>Database permissions</td><td>Per-service least-privilege SAs; Firestore rules deny all client writes and scope dashboard listener reads to the authenticated tenant's own documents</td><td>covered</td></tr>
+      <tr><td>Database permissions</td><td>Per-service least-privilege SAs; the database accepts IAM-connector connections only (no client access path exists), and every /d read is tenant-scoped server-side</td><td>covered</td></tr>
       <tr><td>Payment webhooks · server-side prices</td><td>No payment processing in v1. When billing lands: verify the processor's webhook signatures and treat all pricing as server-side config — noted here so the future integration inherits the rule</td><td>n/a v1</td></tr>
     </table>
     </div>
@@ -1168,12 +1206,12 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     <table>
       <tr><th>Item</th><th>How</th><th>Status</th></tr>
       <tr><td>Document screen-replay detection</td><td>Liveness protects the selfie, but nothing yet stops photographing an ID displayed on a screen. Client capture already fights it obliquely (glare gating catches most screens); add a moiré/specular heuristic on the doc frame that flags — not blocks — suspected screen captures for review</td><td>build · ph 6</td></tr>
-      <tr><td>Portrait substitution tamper</td><td>A genuine card with a pasted-over photo defeats naive matching. Compensating stack: <code>veritas-face</code> <span class="mono-note">POST /tamper-signals</span> scores the raw upload with four independent 0-1 signals (G2.2, decision-engine wiring is a follow-up). Two are live on today's journey uploads: JPEG double-compression (quantization-table check) and ELA hotspots. Two are EXIF-dependent and currently dormant — every in-journey capture is re-encoded through a client-side <code>&lt;canvas&gt;</code> before upload, which strips EXIF unconditionally, so <span class="mono-note">exif_software</span> and <span class="mono-note">missing_camera_metadata</span> only activate once a path exists that forwards the applicant's original file bytes intact. Tier-3 identity processors return tamper/proofing signals when invoked, cross-zone consistency catches the usual accompanying field edits, and borderline face matches route to review where a human sees the physical edge artifacts</td><td>build · ph 3 (2/4 signals live) · design (decision wiring, EXIF-preserving upload path)</td></tr>
+      <tr><td>Portrait substitution tamper</td><td>A genuine card with a pasted-over photo defeats naive matching. Compensating stack: <code>veritas-face</code> <span class="mono-note">POST /tamper-signals</span> scores the raw upload with independent 0-1 signals and stores copy-move/splicing boxes. The dashboard overlays those boxes on the raw front capture so a reviewer sees the exact manipulated region. Two metadata signals are EXIF-dependent and currently dormant — every in-journey capture is re-encoded through a client-side <code>&lt;canvas&gt;</code> before upload, which strips EXIF unconditionally, so <span class="mono-note">exif_software</span> and <span class="mono-note">missing_camera_metadata</span> only activate once a path exists that forwards the applicant's original file bytes intact. Tier-3 identity processors return tamper/proofing signals, and cross-zone consistency catches the usual accompanying field edits</td><td>build · ph 3 (review overlay + pixel signals live) · design (EXIF-preserving upload path)</td></tr>
       <tr><td>Duplicate-identity velocity</td><td>Same document number in multiple sessions is the cheapest fraud-ring tell: hash of doc number checked per customer at decision time, repeat within a window flags review. Face-embedding dedupe across sessions is the stronger version, deliberately deferred (it means retaining embeddings, which the privacy doc currently forbids — a real tradeoff to decide with customers, not default into)</td><td>build · ph 4 (hash) · deferred (face)</td></tr>
       <tr><td>IP and device risk signals</td><td>Datacenter/VPN exit, IP country vs document country, impossible-travel across a customer's sessions. Signals attach to the session as review-weighting, never auto-decline</td><td>roadmap</td></tr>
       <tr><td>Session token strength</td><td>Hosted-link tokens are ≥128-bit random, single-completion, expiring; token in URL is accepted (industry norm) because completion requires the live face match anyway</td><td>design</td></tr>
       <tr><td>Reviewer insider risk</td><td>The review queue is a PII firehose by necessity: every evidence view is audit-logged with reviewer identity, roles separate reviewer from admin, no bulk image export exists in the UI or API, and erasure tombstones survive reviewer accounts</td><td>build · ph 4</td></tr>
-      <tr><td>Disaster recovery</td><td>Firestore point-in-time recovery enabled; evidence bucket soft-delete window ≥ 7 days so a bad deploy or bad actor cannot irreversibly destroy audit evidence inside its retention period</td><td>build · ph 0 (Terraform)</td></tr>
+      <tr><td>Disaster recovery</td><td>Cloud SQL automated backups + point-in-time recovery enabled; evidence bucket soft-delete window ≥ 7 days so a bad deploy or bad actor cannot irreversibly destroy audit evidence inside its retention period</td><td>build · ph 0 (Terraform)</td></tr>
     </table>
     </div>
 
@@ -1200,6 +1238,9 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><td>fallback-spike</td><td>ID-processor fallback rate &gt; 40% over 1 h</td><td>Cost regression or capture-quality regression</td></tr>
       <tr><td>journey-latency</td><td>p95 of /j/extract or /j/face &gt; 8 s over 15 min</td><td>Abandonment risk; possibly needs the GPU</td></tr>
       <tr><td>docai-failures</td><td>Document AI error rate &gt; 5% over 10 min</td><td>Upstream outage; runbook queues extraction</td></tr>
+      <tr><td>status-list-down</td><td>Uptime checks for the published revocation list failing from most regions over 10 min</td><td>Outside verifiers cannot learn what has been revoked; the published policy gives them 24 h of grace and then they refuse</td></tr>
+      <tr><td>credential-divergence</td><td>Credentials issued outrunning approvals by more than 5 in an hour</td><td>Every credential comes from an approval, so it cannot happen honestly &mdash; a stolen issuer key looks exactly like this</td></tr>
+      <tr><td>credential-revocation-rate</td><td>More than 25 revocations in an hour</td><td>The other shape a key compromise takes: mass revocation by someone who should not be able to</td></tr>
       <tr><td>budget</td><td>Monthly spend &gt; forecast + 30%</td><td>Catches fallback-rate and abuse surprises</td></tr>
     </table>
     </div>
@@ -1212,7 +1253,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
     <table>
       <tr><th>Decision</th><th>Options</th><th>Default</th></tr>
       <tr><td>Region</td><td>Compute near users (e.g. <code>asia-southeast1</code> for BD-heavy traffic) vs co-located with Document AI (<code>us</code>/<code>eu</code> only)</td><td>Compute in <code>asia-southeast1</code>, Document AI on the <code>eu</code> endpoint; revisit if extract latency hurts</td></tr>
-      <tr><td>Database</td><td>Firestore (true scale-to-zero, listeners) vs Cloud SQL Postgres (SQL, but always-on cost) vs keep Supabase</td><td>Firestore; the data is document-shaped and the dashboard gains live updates</td></tr>
+      <tr><td>Database</td><td>Document store (scale-to-zero, listeners) vs Cloud SQL Postgres (SQL, always-on cost) vs keep Supabase</td><td>Document store first for the MVP; superseded by G0 — the compliance workload proved relational and Cloud SQL is now the primary store</td></tr>
       <tr><td>Face GPU</td><td>CPU-only vs serverless L4</td><td>CPU; add GPU only if journey-latency alert proves it</td></tr>
       <tr><td>Face-model licensing</td><td>InsightFace commercial license vs vendor SDK (Innovatrics/Regula class) vs cleanly-licensed weights</td><td>InsightFace commercial license, negotiated during phases 3-4 so the phase 5 gate never blocks on paperwork</td></tr>
       <tr><td>Gemini tier weighting</td><td>Decided: Gemini Flash is tier 2 of the extraction ladder. Open: whether tier 3 (identity processors) earns its keep, and whether Gemini ever takes tier 1 from Document OCR</td><td>Keep all three tiers through phase 3 shadow parity; drop or promote by measured tier rates and field accuracy, not by guess</td></tr>

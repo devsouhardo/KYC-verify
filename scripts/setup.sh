@@ -11,6 +11,18 @@ echo "==> python venv + api deps (services/api/requirements.txt, the real list)"
 [ -d .venv ] || python3 -m venv .venv
 ./.venv/bin/pip -q install -r services/api/requirements.txt
 
+# The face tests importorskip cv2/numpy/Pillow; without them the vision suite
+# (tamper, doc-quality, rectify) silently skips itself and only ~15 tests run.
+# Versions come from the face requirements so they can't drift; the model
+# runtimes (insightface, onnxruntime) stay in the face image — no test imports them.
+echo "==> face vision test deps"
+./.venv/bin/pip -q install -r <(grep -E '^(numpy|opencv-python-headless|Pillow)' services/face/requirements.txt)
+
+# Record what these deps were installed from. scripts/check.sh compares against
+# this so a venv that predates a new dependency gets refreshed instead of
+# failing the gate with an ImportError.
+sha256sum services/api/requirements.txt services/face/requirements.txt | sha256sum | cut -d' ' -f1 > .venv/.deps-stamp
+
 echo "==> frontend deps"
 [ -d frontend/node_modules ] || (cd frontend && npm ci --no-audit --no-fund)
 

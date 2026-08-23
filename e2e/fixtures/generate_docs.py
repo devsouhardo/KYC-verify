@@ -9,6 +9,16 @@ every doc type carries the marker text the app's wrong-document gate keys on
   bd_nid_smart / bd_nid_old  ->  "BANGLADESH NATIONAL ID"      ("national id")
   bd_dl                      ->  "DRIVING LICENCE" + "BRTA"
   passport                   ->  "PASSPORT" + an MRZ line with "<<"
+  ph_philid / id_ktp / ...   ->  the entry's own Latin marker (STYLE below)
+
+Marker text is Latin-only on purpose: the fonts these images are drawn with
+carry no Bangla, Devanagari or Arabic glyphs, so each entry's non-Latin marker
+is represented by its Latin counterpart from the same registry entry.
+
+Each card's accent band is the colour the classifier keys on, and the
+classifier reads it from `classify_hints.accent` in the registry — so the band
+here and the reference there must stay the same colour. `test_classify.py`
+measures the fixtures back and fails if the two drift apart.
 
 Quality tiers degrade the finished card: blur = gaussian, glare = white hot
 band, crop = the card shifted so an edge is cut off. Run from anywhere:
@@ -17,6 +27,7 @@ band, crop = the card shifted so an edge is cut off. Run from anywhere:
 """
 
 import json
+import math
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -24,11 +35,67 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 ROOT = Path(__file__).resolve().parent / "docs"
 W, H = 400, 260
 
+# app.doc_quality counts pixels at or above this luminance as blown-out glare.
+GLARE_LUMA = 245
+
+
+def _luma(rgb: tuple) -> float:
+    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
+
+
+# Basis of the plane chromaticities live in, matching app.classify: a card's
+# identity to the offline classifier is the angle of its accent around neutral
+# grey, so a new document is placed by choosing an unused angle.
+_E1 = (2**-0.5, -(2**-0.5), 0.0)
+_E2 = (6**-0.5, 6**-0.5, -2 * 6**-0.5)
+
+
+def colours(hue: float) -> dict:
+    """(band, bg) for a card whose accent sits at `hue` degrees.
+
+    Derived rather than hand-picked, because both of the ways a hand-picked
+    pair goes wrong are silent: a band too close to a neighbour's angle only
+    shows up as an eval regression, and a background bright enough to read as
+    blown-out glare only shows up as a capture-quality failure in another
+    service. The background is a pale wash of the same hue, held well under
+    GLARE_LUMA so the clean tier stays clean."""
+    t = math.radians(hue)
+    chroma = [1 / 3 + 0.16 * (math.cos(t) * _E1[i] + math.sin(t) * _E2[i]) for i in range(3)]
+    band = tuple(max(8, min(200, round(c * 300))) for c in chroma)
+    bg = tuple(round(c + (238 - c) * 0.94) for c in band)
+    return {"band": band, "bg": bg}
+
+
 STYLE = {
     "bd_nid_smart": {"band": (10, 106, 94), "bg": (232, 244, 242), "title": "BANGLADESH NATIONAL ID", "tag": "SMART NID"},
     "bd_nid_old": {"band": (150, 82, 34), "bg": (247, 240, 227), "title": "BANGLADESH NATIONAL ID", "tag": "NID"},
     "passport": {"band": (78, 60, 112), "bg": (240, 237, 246), "title": "PASSPORT", "tag": "P"},
     "bd_dl": {"band": (16, 96, 148), "bg": (232, 240, 250), "title": "BANGLADESH DRIVING LICENCE", "tag": "BRTA"},
+    # G11.2 wave 1, batch 1. Band hues are spaced ~30 degrees apart around
+    # neutral grey; that spacing, not the exact colour, is what keeps the
+    # classifier's nearest-hue match unambiguous as the catalogue grows.
+    "ph_philid": {"band": (135, 128, 67), "bg": (240, 239, 226), "title": "REPUBLIKA NG PILIPINAS", "tag": "PHILSYS"},
+    "id_ktp": {"band": (115, 145, 71), "bg": (236, 241, 228), "title": "PROVINSI ▪ KARTU TANDA PENDUDUK", "tag": "NIK"},
+    "vn_cccd": {"band": (92, 153, 85), "bg": (232, 242, 231), "title": "SOCIALIST REPUBLIC OF VIET NAM", "tag": "CCCD"},
+    "in_aadhaar": {"band": (75, 149, 105), "bg": (230, 242, 235), "title": "AADHAAR", "tag": "UIDAI"},
+    "pk_cnic": {"band": (125, 67, 137), "bg": (241, 230, 243), "title": "NATIONAL IDENTITY CARD", "tag": "NADRA"},
+    # G11.2 wave 1, batch 2.
+    "ng_nin": {**colours(70), "title": "FEDERAL REPUBLIC OF NIGERIA", "tag": "NIN"},
+    "ke_nid": {**colours(99), "title": "REPUBLIC OF KENYA", "tag": "ID"},
+    "eg_nid": {**colours(129), "title": "ARAB REPUBLIC OF EGYPT", "tag": "NID"},
+    "mx_ine": {**colours(159), "title": "INSTITUTO NACIONAL ELECTORAL", "tag": "INE"},
+    "br_rg": {**colours(188), "title": "REPUBLICA FEDERATIVA DO BRASIL", "tag": "RG"},
+    # G11.2 wave 1, batch 3.
+    "co_cedula": {**colours(218), "title": "REPUBLICA DE COLOMBIA", "tag": "CC"},
+    "tr_kimlik": {**colours(252), "title": "TURKIYE CUMHURIYETI", "tag": "TCKK"},
+    "sa_nid": {**colours(271), "title": "KINGDOM OF SAUDI ARABIA", "tag": "NID"},
+    "ae_eid": {**colours(306), "title": "UNITED ARAB EMIRATES", "tag": "EID"},
+    "my_mykad": {**colours(337), "title": "MALAYSIA ▪ KAD PENGENALAN", "tag": "MYKAD"},
+    # G11.2 wave 1, batch 4.
+    "th_nid": {**colours(352), "title": "THAI NATIONAL ID CARD", "tag": "NID"},
+    "gh_card": {**colours(7), "title": "REPUBLIC OF GHANA", "tag": "GHA"},
+    "tz_nid": {**colours(22), "title": "UNITED REPUBLIC OF TANZANIA", "tag": "NIDA"},
+    "et_fayda": {**colours(37), "title": "FEDERAL DEMOCRATIC REP. ETHIOPIA", "tag": "FAYDA"},
 }
 
 FONT_CANDIDATES = [
@@ -74,6 +141,14 @@ def _card(doc_type: str, side: str, serial: str) -> Image.Image:
             d.text((185, y), name, font=small, fill=s["band"])
             d.text((185, y + 12), value, font=label, fill=(40, 40, 40))
             y += 34
+        if doc_type == "ph_philid":
+            d.text((185, 230), "PHILSYS ▪ SYNTHETIC", font=small, fill=s["band"])
+        if doc_type == "id_ktp":
+            d.text((185, 230), "NOMOR INDUK KEPENDUDUKAN", font=small, fill=s["band"])
+        if doc_type == "in_aadhaar":
+            d.text((185, 230), "AADHAAR ▪ UIDAI ▪ SYNTHETIC", font=small, fill=s["band"])
+        if doc_type == "pk_cnic":
+            d.text((185, 230), "NADRA ▪ SYNTHETIC", font=small, fill=s["band"])
         if doc_type == "passport":
             # MRZ zone: the "<<" filler is itself a doc marker (extraction.py)
             d.text((22, 206), f"P<SYNTHETIC<<TEST<APPLICANT<{serial.replace('-', '<')}<<<", font=_font(12), fill=(40, 40, 40))
@@ -86,12 +161,15 @@ def _card(doc_type: str, side: str, serial: str) -> Image.Image:
                 d.text((185, 230), "ISSUED BY BRTA ▪ SYNTHETIC", font=small, fill=s["band"])
     else:
         d.text((22, 72), f"REVERSE SIDE ▪ {s['tag']} ▪ SYNTHETIC SECURITY GRAPHICS", font=small, fill=s["band"])
-        # deterministic QR-ish block keyed off the serial
-        seed = sum(ord(c) * (i + 1) for i, c in enumerate(serial))
-        # checkerboard-dominant so the side detector's 2-D alternation survives blur
+        # QR-ish block: a full checkerboard, every cell painted. The side
+        # detector reads 2-D alternation, and thinning the grid off the serial
+        # (as this once did) left some backs sparse enough to read as fronts —
+        # a coin flip per specimen, which is not what a fixture is for. The
+        # serial's variation belongs in the text below, not in the one feature
+        # the classifier keys on.
         for row in range(6):
             for col in range(8):
-                if (row + col) % 2 == 0 and (seed >> ((row * 8 + col) % 29)) & 3 != 0:
+                if (row + col) % 2 == 0:
                     d.rectangle([30 + col * 16, 96 + row * 16, 44 + col * 16, 110 + row * 16], fill=(15, 15, 15))
         y = 96
         for i in range(1, 6):
@@ -108,8 +186,15 @@ def _apply_tier(img: Image.Image, tier: str, index: int) -> Image.Image:
     if tier == "glare":
         glare = Image.new("L", (W, H), 0)
         gd = ImageDraw.Draw(glare)
-        x = 60 + (index % 4) * 70
-        gd.ellipse([x, -40, x + 220, H - 60], fill=170)
+        # Keep the whole hot spot on the card: at W=400 an ellipse 220 wide has
+        # to start at or before 180, or the highest index paints most of its
+        # glare into the margin and the "glare" tier quietly stops degrading.
+        x = 20 + (index % 4) * 50
+        # Bright enough that the hot spot saturates over card background rather
+        # than merely lightening it: the capture-quality gate counts pixels at
+        # 245+, so a softer wash leaves a "glare" specimen grading as clean
+        # wherever it happens to fall over darker artwork.
+        gd.ellipse([x, -40, x + 220, H - 60], fill=210)
         glare = glare.filter(ImageFilter.GaussianBlur(28))
         return Image.composite(Image.new("RGB", (W, H), (255, 255, 255)), img, glare)
     if tier == "crop":
@@ -122,6 +207,18 @@ def _apply_tier(img: Image.Image, tier: str, index: int) -> Image.Image:
 
 def main() -> int:
     manifest = json.loads((ROOT / "manifest.json").read_text())
+    styled = {entry["doc_type"] for entry in manifest} - set(STYLE)
+    if styled:
+        raise SystemExit(f"manifest names doc types with no STYLE entry: {sorted(styled)}")
+    # A card whose background is bright enough to count as a blown-out pixel
+    # fails the capture-quality gate's glare axis on its own clean tier, which
+    # shows up as a baffling test failure three services away. Catch it here.
+    blown = {doc: bg for doc, style in STYLE.items()
+             if _luma(bg := style["bg"]) >= GLARE_LUMA}
+    if blown:
+        raise SystemExit(
+            f"background too bright (>= {GLARE_LUMA} luma, reads as glare): {blown}"
+        )
     for entry in manifest:
         stem = Path(entry["file"]).stem
         serial = f"BD-SYNTH-{sum(ord(c) * (i + 1) for i, c in enumerate(stem)) % 10000:04d}"

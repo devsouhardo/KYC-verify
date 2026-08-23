@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Icon } from "../../components/Icon";
-import { Logo } from "../../components/Logo";
 import { ProcessingIndicator } from "../../components/ProcessingIndicator";
+import { SecuredFooter } from "../../components/SecuredFooter";
+import { TenantLogo } from "../../components/TenantLogo";
 import { api } from "../../lib/api";
 import type { SessionStatus } from "../../lib/api";
 import { isInAppWebview } from "../../lib/device";
@@ -11,14 +12,16 @@ import { journey } from "../../lib/journey";
 import s from "./Resolve.module.css";
 
 /** Where an applicant belongs given the session's server-side status. Resume is
-    a pure function of status — the client never remembers where it left off. */
-export function routeForStatus(status: SessionStatus): string {
+    a pure function of what the server says — the client never remembers where
+    it left off. A fast pass (G6.5) has no document leg, so the one status it
+    shares with a full verification routes somewhere else. */
+export function routeForStatus(status: SessionStatus, mode: "full" | "fast_pass" = "full"): string {
   switch (status) {
     case "created":
       return "/welcome";
     case "doc_captured":
     case "extraction_failed":
-      return "/document";
+      return mode === "fast_pass" ? "/disclose" : "/document";
     case "extracting":
       return "/extracting";
     case "face_pending":
@@ -58,7 +61,7 @@ export function ResolveSession() {
         if (cancelled) return;
         setLocale(boot.locale || "en");
         journey.emit("ready", { status: boot.status });
-        navigate(routeForStatus(boot.status), { replace: true });
+        navigate(routeForStatus(boot.status, boot.mode ?? "full"), { replace: true });
       })
       .catch(() => {
         if (cancelled) return;
@@ -72,7 +75,7 @@ export function ResolveSession() {
 
   return (
     <main className={s.splash}>
-      <Logo />
+      <TenantLogo />
 
       <div className={s.hero}>
         {/* Security motif — decorative; the headline already names "secure". */}
@@ -86,10 +89,7 @@ export function ResolveSession() {
         </div>
       </div>
 
-      <p className="journey__secured">
-        <Icon name="lock" size={12} />
-        Secured by Veritas
-      </p>
+      <SecuredFooter />
     </main>
   );
 }

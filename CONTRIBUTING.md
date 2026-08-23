@@ -32,6 +32,27 @@ cd frontend && pnpm build      # typecheck + bundle
 Seeded local identity: key `vk_test_localdevlocaldevlocal000`, customer
 `cus_local`, level `lv_local`.
 
+### iOS/macOS SDK verification
+
+The iOS SDK route runs on the maintainer's macOS development machine, where
+Xcode and the iOS Simulator are installed; it is not run in CI. From the repo
+root, run the SwiftPM unit tests with:
+
+```bash
+cd sdks/ios && swift test
+```
+
+For XCTest on a simulator, first choose an available or booted device from
+`xcrun simctl list devices`, then run (replacing `<device>` with its name):
+
+```bash
+cd sdks/ios
+xcodebuild test -scheme VeritasSDK -destination 'platform=iOS Simulator,name=<device>'
+```
+
+When `sdks/ios/README.md` is created in the SDK work, it should point back to
+this section for the maintainer-machine verification route.
+
 ## The loop (no drift, no early exit)
 
 1. **Read** every file your issue names before writing code.

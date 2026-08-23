@@ -33,13 +33,13 @@
   tr:last-child td { border-bottom: none; }
   .scroll { overflow-x: auto; }
   .scroll table { min-width: 700px; }
-  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
-  .callout.warn { border-left-color: var(--warn); }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 </style>
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 9 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 9 of 12</p>
   <h1>Data protection</h1>
   <p class="sub">The data inventory, retention rules, deletion rights, consent model, and sub-processor disclosures for Veritas. This is an engineering doc, not legal advice: every row here maps to a concrete mechanism (a lifecycle rule, an endpoint, a config), and legal review before launch adapts the customer-facing DPA from it.</p>
   <nav class="suite">
@@ -52,6 +52,9 @@
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <span class="here">data protection</span>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
   </nav>
 
   <section>
@@ -61,15 +64,42 @@
       <tr><th>Data</th><th>Category</th><th>Where</th><th>Why</th><th>Retention</th></tr>
       <tr><td>Raw doc captures, selfie frames</td><td>Biometric-adjacent PII</td><td><code>veritas-uploads</code> (GCS)</td><td>Pipeline input only</td><td>30-day lifecycle delete, non-negotiable</td></tr>
       <tr><td>Portrait crop, best selfie frame</td><td>Biometric PII</td><td><code>veritas-evidence</code> (GCS)</td><td>Audit evidence for the decision</td><td>Per-customer policy: 90 d default, configurable 30 d-2 y</td></tr>
-      <tr><td>Face embeddings (A and B)</td><td>Biometric template</td><td>Session doc, Firestore</td><td>Match computation; cached for retries</td><td>Deleted at session terminal state + 24 h; never reused across sessions</td></tr>
-      <tr><td>Extracted fields (name, DOB, ID number)</td><td>PII</td><td>Firestore session + result</td><td>The verification outcome itself</td><td>Follows evidence retention</td></tr>
+      <tr><td>Face embeddings (A and B)</td><td>Biometric template</td><td>Session row, Cloud SQL</td><td>Match computation; cached for retries</td><td>Deleted at session terminal state + 24 h. Never reused across sessions except by a fast pass, which reads the template behind the credential the applicant themselves presented, with their consent recorded on this session — see below</td></tr>
+      <tr><td>Extracted fields (name, DOB, ID number)</td><td>PII</td><td>Cloud SQL session + result</td><td>The verification outcome itself</td><td>Follows evidence retention</td></tr>
+      <tr><td>Applicant notification email / phone</td><td>Contact PII</td><td>Cloud SQL session metadata; Cloud Tasks while delivery is pending</td><td>Optional result delivery — supplied by the customer at session creation, or by the applicant's own opt-in checkbox at consent (email only)</td><td>Erased with the session; omitted entirely when neither side supplies one</td></tr>
       <tr><td>OCR raw JSON</td><td>PII</td><td><code>veritas-evidence</code></td><td>Extraction audit + parity measurement</td><td>Follows evidence retention</td></tr>
-      <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Firestore</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
+      <tr><td>Decision, scores, reason codes, audit events</td><td>Derived</td><td>Cloud SQL</td><td>Customer record, compliance trail</td><td>Kept for the account lifetime (scores are not biometrics)</td></tr>
       <tr><td>Consent record (timestamp, text version, IP)</td><td>Compliance</td><td>Session events, append-only</td><td>Proof of lawful basis</td><td>Account lifetime</td></tr>
-      <tr><td>Usage counters</td><td>Non-PII</td><td>Firestore <code>usage/</code></td><td>Billing, COGS</td><td>Indefinite</td></tr>
+      <tr><td>Device signals</td><td>Device / derived</td><td>Session row, Cloud SQL <code>signals</code></td><td>Fraud-risk input (automation and spoofed-device detection)</td><td>Wiped by erasure and by the retention sweep, with evidence</td></tr>
+      <tr><td>Network facts (country, ASN, hosting/VPN flags)</td><td>Derived</td><td>Session row, <code>signals.network</code></td><td>Fraud-risk input; derived from the IP, which is not stored a second time</td><td>Same as device signals</td></tr>
+      <tr><td>Repeat keys (device bucket, address hash)</td><td>Pseudonymous</td><td>Session row, <code>signals.device_hash</code> and <code>signals.network.ip_hash</code></td><td>Counting repeats without keeping what was repeated</td><td>Same as device signals — once wiped, the session can no longer be matched to any other</td></tr>
+      <tr><td>Risk record (feature counts, risk score, flags, category)</td><td>Derived, non-identifying</td><td>Session row, <code>risk_features</code></td><td>The numbers the decision was made on, and what they scored to; frozen at decision time</td><td>Kept with the decision (counts, weights and booleans, no identifiers)</td></tr>
+      <tr><td>Reviewer labels (features + human verdict)</td><td>Derived, non-identifying</td><td>Cloud SQL <code>risk_labels</code>, append-only</td><td>Training data for a future risk model; the disagreement between machine and reviewer is the signal</td><td>Account lifetime — outlives session erasure, which it can because it holds counts and an outcome, never applicant data</td></tr>
+      <tr><td>Usage counters</td><td>Non-PII</td><td>Cloud SQL <code>usage</code> counters</td><td>Billing, COGS</td><td>Indefinite</td></tr>
     </table>
     </div>
-    <p class="callout">Minimization stance: webhooks carry no PII (see <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>), evidence is served by short-TTL signed URL instead of being copied to customers, embeddings die with the session, and nothing about an applicant is ever used across sessions or customers.</p>
+    <p class="callout">Minimization stance: webhooks carry no PII (see <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>), evidence is served by short-TTL signed URL instead of being copied to customers, embeddings die with the session, and nothing about an applicant is used across sessions or customers except the one comparison a fast pass exists to make — which the applicant carries the credential for, is told about in its own words, and agrees to on the record.</p>
+  </section>
+
+  <section>
+    <h2>Device signals — the exact list</h2>
+    <p class="sub">Sent by the journey once, in the <code>POST /j/consent</code> body, under the consent that same call records. Declining collects nothing. The API stores these eleven fields and drops every other key in the payload, so this table is the whole set — not a summary of it.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Field</th><th>Source</th><th>Why it is kept</th></tr>
+      <tr><td>user_agent</td><td><code>navigator.userAgent</code></td><td>Browser/OS family the session claims to be; the baseline every other hint is checked against</td></tr>
+      <tr><td>platform</td><td><code>navigator.platform</code></td><td>Same, and it is the first thing an emulated device contradicts</td></tr>
+      <tr><td>language</td><td><code>navigator.language</code></td><td>Locale plausibility against the document's country</td></tr>
+      <tr><td>timezone, timezone_offset</td><td><code>Intl.DateTimeFormat</code>, <code>Date</code></td><td>Same, against the IP's geography</td></tr>
+      <tr><td>screen_w, screen_h, pixel_ratio</td><td><code>window.screen</code>, <code>devicePixelRatio</code></td><td>Whether the screen matches the device the UA names</td></tr>
+      <tr><td>webdriver</td><td><code>navigator.webdriver</code></td><td>The browser saying it is being driven by automation</td></tr>
+      <tr><td>touch_points, cores</td><td><code>navigator.maxTouchPoints</code>, <code>hardwareConcurrency</code></td><td>The two properties headless and emulated browsers most often get wrong for the device they claim to be</td></tr>
+    </table>
+    </div>
+    <p class="sub">Alongside them the API derives <b>network facts</b> from the connection's own address — <code>{country, asn, is_datacenter, is_vpn}</code>, looked up once at consent and again at the face submit that decides. The address itself is already inventoried above as part of the consent record and is not stored a second time; the derived facts answer "is this connection a residential ISP or a rented server", nothing about who the person is. The lookup table is the free public ip2asn dataset plus a published hosting/VPN ASN list, rebuilt weekly into our own bucket by <code>/internal/cron/geoip-refresh</code> — no lookup ever leaves our infrastructure, so no third party learns that this applicant connected.</p>
+    <p class="sub">Two <b>repeat keys</b> are derived from the values above so that "how many verifications came from this device or this address today" is answerable — the velocity features in the risk section. <code>device_hash</code> is a one-way hash of the hardware fields only (user agent, platform, screen, cores, touch points, timezone; deliberately not language or network, so the same phone on wifi and on mobile data lands in the same bucket). <code>ip_hash</code> is a peppered HMAC of the address. Both are scoped to one customer's sessions, both are peppered with a deployment secret so the digests mean nothing anywhere else, and both are wiped with the session — after which it can no longer be matched to any other.</p>
+    <p class="callout"><code>device_hash</code> is a <b>bucket, not an identifier</b>, and the distinction is the whole design: it is computed from coarse, shared attributes, so every same-model phone in the same timezone hashes identically. It can say "twelve verifications from this kind of device in an hour"; it cannot say "this is the same person". Building something that could would mean the canvas and font probing this doc rules out.</p>
+    <p class="callout">Explicitly <b>not</b> collected: no canvas, WebGL, font, or audio fingerprinting; no third-party or analytics script anywhere in the journey; no cookie, storage, or advertising identifier; no cross-site identifier, and nothing that follows an applicant to another customer's verification. Every value above is something the browser already discloses to any server it talks to. It is used to score this one verification, is never sold or shared, and is wiped with the rest of the session's data.</p>
   </section>
 
   <section>
@@ -77,18 +107,25 @@
     <div class="scroll">
     <table>
       <tr><th>Mechanism</th><th>Behavior</th></tr>
-      <tr><td>DELETE /v1/sessions/{id}/data</td><td>Customer-initiated erasure for one applicant: deletes evidence objects, raw uploads (if still inside 30 d), extracted fields, and embeddings; keeps a tombstone (session id, decision outcome, deletion timestamp, actor) so the audit trail proves both the verification and the erasure. Returns 202; completion visible in the session's event log and confirmed by a <code>verification.data_deleted</code> webhook event.</td></tr>
+      <tr><td>DELETE /v1/sessions/{id}/data</td><td>Customer-initiated erasure for one applicant: deletes evidence objects, raw uploads (if still inside 30 d), extracted fields, and embeddings; keeps a tombstone (session id, decision outcome and its reasons, who decided and when, the screening record stripped of the name that was screened, the level configuration the session was decided against, deletion timestamp, actor) so the audit trail proves both the verification and the erasure. Returns 202; completion visible in the session's event log and confirmed by a <code>verification.data_deleted</code> webhook event.</td></tr>
       <tr><td>Dashboard erasure</td><td>Same operation, button on session detail, admin role only, reason required.</td></tr>
-      <tr><td>Retention engine</td><td>Cloud Scheduler sweep applies each customer's retention policy daily; GCS lifecycle rules are the backstop for raw uploads even if the sweep fails.</td></tr>
+      <tr><td>Retention engine</td><td>Cloud Scheduler sweep applies each customer's retention policy daily, clearing extraction, face scores, and signals; GCS lifecycle rules are the backstop for raw uploads even if the sweep fails.</td></tr>
       <tr><td>Account offboarding</td><td>Customer termination = bulk erasure of all their sessions' PII within 30 days, tombstones retained.</td></tr>
       <tr><td>Applicant-initiated requests</td><td>Routed through the customer (they own the applicant relationship); Veritas executes via the same deletion API. Documented in the DPA so the responsibility split is explicit.</td></tr>
     </table>
     </div>
+    <p class="callout warn"><b>An access log is a store, and erasure cannot reach it.</b> Request logs are written by the runtime, shipped to Cloud Logging and expire on their own schedule &mdash; a deletion API cannot go back and edit them, and there are two of them: the one the API container writes, and the platform's own request log, written outside the process where no application code can touch it. So the rule is that nothing personal goes into a URL in the first place, because a request body is the only thing that stays out of both. The one endpoint that screens a name outside a session takes it that way. As a second line, query-parameter <b>values</b> are stripped from the access log the API itself writes, keeping the parameter names so a line still says what was called.</p>
+    <p class="sub"><b>Known gap.</b> The journey token still rides in <code>?token=</code>, so the platform's request log records it for that log's retention period. It is a live credential scoped to one session and it dies with the session, but a log is a poor place to keep one; moving it out of the URL means changing the web client and the Android SDK together and is tracked separately.</p>
   </section>
 
   <section>
     <h2>Consent and lawful basis</h2>
-    <p class="sub">Consent is captured on the journey's first screen (S1 in the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>) before any camera access or upload: explicit checkbox naming ID and face processing, versioned consent text, record written to the session's append-only event log with timestamp and text version. Declining fires <code>verification.abandoned</code> so the customer knows consent was refused, and nothing was collected. <b>Separate consent gate:</b> using verified ID-selfie pairs for model fine-tuning (the accuracy plan in the spec) requires its own DPA clause with per-customer opt-in; the training pipeline reads only from customers whose contract includes it. No opt-in, no training data, no exceptions.</p>
+    <p class="sub">Consent is captured on the journey's first screen (S1 in the <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>) before any camera access or upload: explicit checkbox naming ID and face processing, versioned consent text, record written to the session's append-only event log with timestamp and text version. The device signals listed above ride in that same request and only in it, so nothing about the applicant's device is recorded before they agree. A second, separate checkbox on the same screen — off by default — opts the applicant into a decision email for a session that never carried a customer-supplied one, so a slow or dropped connection doesn't require the tab to stay open. Declining fires <code>verification.abandoned</code> so the customer knows consent was refused, and nothing was collected. <b>Separate consent gate:</b> using verified ID-selfie pairs for model fine-tuning (the accuracy plan in the spec) requires its own DPA clause with per-customer opt-in; the training pipeline reads only from customers whose contract includes it. No opt-in, no training data, no exceptions. That gate is about <i>images</i>. The reviewer labels in the inventory above are a different thing and need no such clause: they are counts, flags and an outcome, with no image, no field value and nothing that identifies a person — which is also why they can outlive erasure of the sessions they describe.</p>
+
+    <h3>The biometric read behind a fast pass</h3>
+    <p class="sub">A fast pass compares the applicant's fresh selfie against the face template held on the earlier verification their credential came from. That earlier verification was very likely run by a different customer, so this is the one place a biometric is read across a customer boundary, and it is the reading a biometric-consent regime cares about more than the claims choice beside it.</p>
+    <p class="sub"><b>What is compared:</b> the numeric face template from the anchor verification, against the template computed from the selfie taken in this session. <b>Against what:</b> nothing else — not a gallery, not other applicants, not a watchlist of faces. <b>Where it stays:</b> on our servers. Neither template leaves them, neither enters the credential (a token handed to strangers must not carry a biometric, because a face cannot be reissued the way a password can), and the presenting customer is told whether it matched and nothing more. They do not learn the anchor session, the issuing customer, or any claim the holder withheld.</p>
+    <p class="sub"><b>The consent record.</b> The disclosure screen names the comparison in its own words — not as a line in the claims list, because it is a different consent about a different kind of data — and continuing writes a <code>biometric_consent</code> record to this session's append-only event log with a timestamp and a text version, exactly as the S1 consent does. It carries nothing about the anchor, because the presenting customer reads that log. Refusing means leaving: a fast pass <i>is</i> that comparison, so there is no version of it to continue with the comparison switched off, and the screen says so rather than offering a toggle that cannot move.</p>
   </section>
 
   <section>
@@ -96,10 +133,12 @@
     <div class="scroll">
     <table>
       <tr><th>Sub-processor</th><th>What it sees</th><th>Where</th></tr>
-      <tr><td>Google Cloud Run / Storage / Firestore</td><td>All session data at rest and in compute</td><td>Pinned to one region (region decision in the spec); encrypted at rest and in transit by default</td></tr>
+      <tr><td>Google Cloud Run / Storage / Cloud SQL</td><td>All session data at rest and in compute</td><td>Pinned to one region (region decision in the spec); encrypted at rest and in transit by default</td></tr>
       <tr><td>Google Document AI</td><td>Document images during extraction (tiers 1 and 3)</td><td><code>us</code> or <code>eu</code> multiregion only — the one component that cannot be region-pinned with the rest; disclosed explicitly in the DPA</td></tr>
       <tr><td>Google Vertex AI (Gemini)</td><td>Document images during tier 2 extraction</td><td>Regional endpoint; prompt/response logging disabled; not used for Google model training per Vertex data-governance terms</td></tr>
       <tr><td>Identity Platform</td><td>Dashboard user accounts only, never applicant data</td><td>Global</td></tr>
+      <tr><td>SendGrid</td><td>Applicant email address and minimal result copy, or tenant review-alert address and session reference; never documents, fields, scores, or evidence</td><td>Provider processing region under the customer DPA; used only when tenant notifications are enabled</td></tr>
+      <tr><td>Twilio (optional)</td><td>Applicant phone number and minimal result copy; never documents, fields, scores, or evidence</td><td>Provider processing region under the customer DPA; disabled globally by default and requires a second tenant opt-in</td></tr>
     </table>
     </div>
     <p class="sub">That is the whole list: one cloud vendor. No analytics SDKs, no error-tracking service receiving request bodies, no cross-cloud calls (AWS/Azure explicitly ruled out in the spec).</p>
@@ -111,7 +150,7 @@
     <table>
       <tr><th>Phase</th><th>Item</th></tr>
       <tr><td>1-2</td><td>Bucket lifecycle rules (30 d uploads) in Terraform from day one; embeddings carry a TTL field from the first schema</td></tr>
-      <tr><td>4</td><td>Consent record in the session event schema; tombstone shape in Firestore; <code>DELETE /v1/sessions/{id}/data</code> endpoint + <code>verification.data_deleted</code> event</td></tr>
+      <tr><td>4</td><td>Consent record in the session event schema; tombstone shape in the session store; <code>DELETE /v1/sessions/{id}/data</code> endpoint + <code>verification.data_deleted</code> event</td></tr>
       <tr><td>5</td><td>Retention sweep in Scheduler; DPA text (retention options, sub-processors, fine-tune opt-in clause) to legal review before cutover</td></tr>
       <tr><td>6</td><td>Erasure drill in the game day: delete a session, verify objects gone, tombstone present, webhook fired</td></tr>
     </table>

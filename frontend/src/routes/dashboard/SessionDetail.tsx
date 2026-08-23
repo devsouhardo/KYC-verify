@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
@@ -7,8 +7,9 @@ import { EmptyState } from "../../components/EmptyState";
 import { Icon } from "../../components/Icon";
 import { StatusPill } from "../../components/StatusPill";
 import { Bento, Cell, SkeletonTable, StatTile } from "../../components/dashboard";
-import { api, isApiError, type SessionDetail as Detail } from "../../lib/api";
-import { formatDateTime, formatPercent, statusLabel, statusToPill } from "../../lib/format";
+import { api, isApiError, type Screening, type SessionDetail as Detail } from "../../lib/api";
+import { formatAge, formatDateTime, formatPercent, statusLabel, statusToPill } from "../../lib/format";
+import { screeningState } from "../../lib/screening";
 import s from "./SessionDetail.module.css";
 
 const LOW_CONFIDENCE = 0.9;
@@ -23,6 +24,154 @@ const EVIDENCE_LABELS: Record<string, string> = {
   doc_front_raw: "Front — as captured",
   doc_back_raw: "Back — as captured",
 };
+
+type TamperRegion = NonNullable<NonNullable<Detail["tamper"]>["regions"]>[number];
+
+const FLAG_CLASS = { hit: s.flagHit, clear: s.flagClear, gap: s.flagGap } as const;
+
+/** Watchlist screening (G5.3) for the person resolving the review.
+
+    The compliance doc promises a hit is "a person's judgement call, made with
+    the matched name, the list it came from and the score in front of them" —
+    so all three are here, one row per match, strongest first. The list block
+    below them is the provenance of the search itself: "no matches" means
+    nothing without what was searched and how fresh it was.
+
+    Renders nothing at all when the level never asked for a screening, which
+    is most sessions. */
+function ScreeningCard({ screening }: { screening: Screening }) {
+  const state = screeningState(screening);
+  if (!state) return null;
+
+  const hits = [...screening.hits].sort((a, b) => b.score - a.score);
+
+  // Each list carries its own load time. The oldest is the one that matters:
+  // it is the freshness the whole search is only as good as.
+  const oldest = screening.lists.reduce<string | null>(
+    (worst, l) => (l.loaded_at && (!worst || l.loaded_at < worst) ? l.loaded_at : worst),
+    null,
+  );
+
+  return (
+    <Card className={s.screening}>
+      <div className={s.panelHead}>
+        <p className="t-body-strong">Watchlist screening</p>
+        <span className={`${s.flag} ${FLAG_CLASS[state.kind]}`}>
+          <span className={s.flagDot} aria-hidden="true" />
+          {state.label}
+        </span>
+      </div>
+
+      {hits.length ? (
+        <ul className={s.hits}>
+          {hits.map((hit) => (
+            <li key={`${hit.list}:${hit.entry_id}`} className={s.hit}>
+              <div>
+                <div className={s.hitName}>{hit.name}</div>
+                <div className={s.hitMeta}>
+                  {[hit.list, hit.entry_id, hit.dob ? `born ${hit.dob}` : null].filter(Boolean).join(" · ")}
+                </div>
+                {hit.programs?.length ? <div className={s.hitMeta}>{hit.programs.join(", ")}</div> : null}
+              </div>
+              <div className={s.hitScore}>
+                <span className={s.hitScoreNum}>{hit.score.toFixed(2)}</span>
+                <span className={s.hitScoreLabel}>match</span>
+                <span className={s.bar} aria-hidden="true">
+                  <span style={{ width: `${Math.round(Math.min(1, Math.max(0, hit.score)) * 100)}%` }} />
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {screening.checked ? (
+        <p className={s.provenance}>
+          Searched {screening.lists.map((l) => `${l.list} ${l.version}`).join(", ") || "nothing"}
+          {oldest ? ` — oldest copy loaded ${formatDateTime(oldest)}` : ""}
+        </p>
+      ) : (
+        <p className="t-small">
+          This level requires a screening and none ran.{" "}
+          {screening.provider
+            ? "Nothing was loaded to search at the time, so no list was consulted."
+            : "No name reached the screening step — extraction did not complete, or the provider was unreachable."}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function TamperEvidenceImage({ url, label, regions }: { url: string; label: string; regions: TamperRegion[] }) {
+  const frameRef = useRef<HTMLSpanElement>(null);
+  const [naturalSize, setNaturalSize] = useState<[number, number] | null>(null);
+  const [frameSize, setFrameSize] = useState<[number, number] | null>(null);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || !naturalSize) return;
+    const measure = () => setFrameSize([frame.clientWidth, frame.clientHeight]);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [naturalSize]);
+
+  const regionStyle = (region: TamperRegion): CSSProperties | null => {
+    if (!region.bbox || !naturalSize || !frameSize || !frameSize[0] || !frameSize[1]) return null;
+    const [naturalWidth, naturalHeight] = naturalSize;
+    const [frameWidth, frameHeight] = frameSize;
+    const [x, y, width, height] = region.bbox;
+    const x1 = Math.max(0, Math.min(naturalWidth, x));
+    const y1 = Math.max(0, Math.min(naturalHeight, y));
+    const x2 = Math.max(x1, Math.min(naturalWidth, x + width));
+    const y2 = Math.max(y1, Math.min(naturalHeight, y + height));
+    const scale = Math.min(frameWidth / naturalWidth, frameHeight / naturalHeight);
+    const offsetX = (frameWidth - naturalWidth * scale) / 2;
+    const offsetY = (frameHeight - naturalHeight * scale) / 2;
+    return {
+      position: "absolute",
+      left: `${((offsetX + x1 * scale) / frameWidth) * 100}%`,
+      top: `${((offsetY + y1 * scale) / frameHeight) * 100}%`,
+      width: `${(((x2 - x1) * scale) / frameWidth) * 100}%`,
+      height: `${(((y2 - y1) * scale) / frameHeight) * 100}%`,
+      border: "2px solid var(--negative)",
+      background: "rgba(208, 50, 56, 0.16)",
+      boxShadow: "0 0 0 1px rgba(255, 255, 255, 0.8)",
+      pointerEvents: "none",
+      zIndex: 1,
+    };
+  };
+
+  return (
+    <a className={s.thumb} href={url} target="_blank" rel="noopener noreferrer">
+      <span
+        ref={frameRef}
+        style={{ position: "relative", width: "100%", height: "100%", minHeight: 0, overflow: "hidden" }}
+      >
+        <img
+          src={url}
+          alt={label}
+          style={{ objectFit: "contain" }}
+          onLoad={(event) => setNaturalSize([event.currentTarget.naturalWidth, event.currentTarget.naturalHeight])}
+        />
+        {regions.map((region, index) => {
+          const style = regionStyle(region);
+          return style ? (
+            <div
+              key={`${region.kind ?? "tamper"}-${index}`}
+              role="img"
+              aria-label={`Suspected ${region.kind?.replaceAll("_", " ") ?? "tamper"} region${region.score === undefined ? "" : `, score ${formatPercent(region.score)}`}`}
+              data-tamper-region
+              style={style}
+            />
+          ) : null;
+        })}
+      </span>
+      <span className="t-caption">{label}</span>
+    </a>
+  );
+}
 
 function scoreClass(score: number, floor: number): string {
   if (score >= floor) return s.scoreOk;
@@ -78,7 +227,9 @@ function DiagnosisCard({
     ] as [string, string | undefined][]
   ).filter((e): e is [string, string] => !!e[1] && /^https?:/.test(e[1]));
 
-  const log = (detail.events ?? []).filter((e) => e.type !== "evidence_url_issued");
+  // Notes get their own card below (Case management) — this timeline is the
+  // decision-relevant event stream, not the whole session_events firehose.
+  const log = (detail.events ?? []).filter((e) => e.type !== "evidence_url_issued" && e.type !== "note");
   const evidenceViews = (detail.events ?? []).length - log.length;
 
   const jsonBlocks: [label: string, obj: unknown][] = [
@@ -272,6 +423,12 @@ export function SessionDetail() {
   // fields the operator actually changed are sent.
   const [tweaks, setTweaks] = useState<Record<string, string>>({});
   const [tweakMsg, setTweakMsg] = useState<string | null>(null);
+  // Case management (G10.7): assignment + note thread.
+  const [assignInput, setAssignInput] = useState("");
+  const [assignBusy, setAssignBusy] = useState(false);
+  const [noteText, setNoteText] = useState("");
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -285,6 +442,39 @@ export function SessionDetail() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    setAssignInput(detail?.assigned_to ?? "");
+  }, [detail?.assigned_to]);
+
+  async function assign() {
+    setAssignBusy(true);
+    setError(null);
+    try {
+      await api.assignSession(id, assignInput.trim() || null);
+      await load();
+    } catch (e) {
+      setError(isApiError(e) ? e.message : "Couldn't update the assignment.");
+    } finally {
+      setAssignBusy(false);
+    }
+  }
+
+  async function addNote() {
+    const text = noteText.trim();
+    if (!text) return;
+    setNoteBusy(true);
+    setNoteError(null);
+    try {
+      await api.addSessionNote(id, text);
+      setNoteText("");
+      await load();
+    } catch (e) {
+      setNoteError(isApiError(e) ? e.message : "Couldn't add that note.");
+    } finally {
+      setNoteBusy(false);
+    }
+  }
 
   async function saveThresholds() {
     const current = detail?.diagnosis?.thresholds ?? {};
@@ -358,7 +548,71 @@ export function SessionDetail() {
         <span className={s.metaChip}>{detail.level}</span>
         {detail.created_at ? <span className={s.metaChip}>{formatDateTime(detail.created_at)}</span> : null}
         {detail.erased ? <span className={s.metaChip}>PII erased</span> : null}
+        {detail.review ? (
+          <span className={detail.review.breach ? "pill pill--rejected" : "pill pill--processing"}>
+            <span className="pill__glyph" aria-hidden="true">
+              ⏱
+            </span>
+            <span>
+              {formatAge(detail.review.age_hours)} in review{detail.review.breach ? " — SLA breached" : ""}
+            </span>
+          </span>
+        ) : null}
       </div>
+
+      {detail.status === "review" || detail.assigned_to ? (
+        <Card className={s.decision}>
+          <p className="t-body-strong">Case management</p>
+          <div className={s.matchRow}>
+            <label className="field" style={{ flex: 1 }}>
+              <span className="field__label">Assigned to</span>
+              <input
+                className="field__input"
+                value={assignInput}
+                onChange={(e) => setAssignInput(e.target.value)}
+                placeholder="Unassigned"
+              />
+            </label>
+            <Button variant="secondary" loading={assignBusy} onClick={() => void assign()}>
+              Save
+            </Button>
+          </div>
+
+          <p className="t-body-strong">Notes</p>
+          {(detail.events ?? []).filter((e) => e.type === "note").length ? (
+            <ul className={s.noteList}>
+              {(detail.events ?? [])
+                .filter((e) => e.type === "note")
+                .map((n, i) => (
+                  <li key={i} className={s.note}>
+                    <span className={`t-caption ${s.dim}`}>
+                      {n.by} · {fmtTime(n.at)}
+                    </span>
+                    <p className="t-body">{n.text}</p>
+                  </li>
+                ))}
+            </ul>
+          ) : (
+            <p className={`t-small ${s.dim}`}>No notes yet.</p>
+          )}
+          <div className={s.matchRow}>
+            <input
+              className="field__input"
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder="Add a note for the team…"
+            />
+            <Button variant="secondary" loading={noteBusy} disabled={!noteText.trim()} onClick={() => void addNote()}>
+              Add note
+            </Button>
+          </div>
+          {noteError ? (
+            <p className={`t-small ${s.dim}`} role="alert">
+              <Icon name="alert" size={14} /> {noteError}
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
 
       {empty ? (
         <EmptyState
@@ -414,6 +668,8 @@ export function SessionDetail() {
         </Card>
       ) : null}
 
+      {detail.screening ? <ScreeningCard screening={detail.screening} /> : null}
+
       {fields.length ? (
         <Card className={s.fields}>
           <p className="t-body-strong">Read from the document</p>
@@ -453,6 +709,10 @@ export function SessionDetail() {
                     <span className="t-caption">{label}</span>
                   </span>
                 );
+              }
+              const tamperRegions = detail.tamper?.regions ?? [];
+              if (key === "doc_front_raw" && tamperRegions.length) {
+                return <TamperEvidenceImage key={key} url={url} label={label} regions={tamperRegions} />;
               }
               return (
                 <a key={key} className={s.thumb} href={url} target="_blank" rel="noopener noreferrer">

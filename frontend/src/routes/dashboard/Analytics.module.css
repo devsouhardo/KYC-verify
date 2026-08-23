@@ -1,0 +1,47 @@
+/* One filter row, above everything it scopes (dataviz skill: no per-chart
+   filters) — same chip treatment as the sessions list toolbar. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xl);
+}
+.chip {
+  appearance: none;
+  border: 1px solid var(--forest);
+  background: var(--canvas);
+  color: var(--ink);
+  padding: 8px 16px;
+  border-radius: var(--r-pill);
+  font-weight: 600;
+  font-size: 0.875rem;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.chip:hover {
+  background: var(--canvas-soft);
+}
+.chipActive {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--forest);
+}
+
+.blocks {
+  display: grid;
+  gap: var(--space-xl);
+}
+
+.legendGap {
+  margin-top: var(--space-lg);
+}
+
+.subLabel {
+  margin-bottom: var(--space-xs);
+}
+
+.latencyPair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-lg);
+}

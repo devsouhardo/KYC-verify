@@ -38,13 +38,13 @@
   .scroll { overflow-x: auto; }
   .scroll table { min-width: 660px; }
   .num { font-variant-numeric: tabular-nums; }
-  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
-  .callout.warn { border-left-color: var(--warn); }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 </style>
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 6 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 6 of 12</p>
   <h1>Webhooks</h1>
   <p class="sub">How Veritas tells your backend that a verification finished. Delivered by Cloud Tasks with retries and a dead-letter queue (see the <a href="https://pp.tuiber.com/veritas">architecture spec</a>); configured via the <a href="https://pp.tuiber.com/veritas-api">API</a> (<code>PATCH /v1/webhook</code>) or the dashboard.</p>
   <nav class="suite">
@@ -57,6 +57,9 @@
     <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
   </nav>
 
   <section>
@@ -70,10 +73,12 @@
       <tr><td>verification.review.resolved</td><td>A reviewer decided: <code>outcome</code> is <code>approved</code> or <code>declined</code>, <code>decided_by: "reviewer"</code></td><td>yes</td></tr>
       <tr><td>verification.expired</td><td>Session passed <code>expires_at</code> without completing</td><td>yes</td></tr>
       <tr><td>verification.abandoned</td><td>Applicant declined consent or explicitly exited</td><td>yes</td></tr>
+      <tr><td>credential.issued</td><td>An approved session on a credential-issuing level produced a verifiable credential (<a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>). Carries <code>vc_id</code>, <code>subject_id</code>, <code>trust_level</code>, <code>expires_at</code> &mdash; never the claims, which go to the holder and not to your endpoint</td><td>&mdash;</td></tr>
       <tr><td>verification.data_deleted</td><td>PII erasure for a session completed (<code>DELETE /v1/sessions/{id}/data</code> or dashboard/retention deletion)</td><td>—</td></tr>
       <tr><td>test.ping</td><td><code>POST /v1/webhook/test</code></td><td>—</td></tr>
     </table>
     </div>
+    <p class="sub">A session created with <code>mode: "fast_pass"</code> (see the <a href="https://pp.tuiber.com/veritas-credentials">credentials doc</a>) carries <code>"mode": "fast_pass"</code> on every payload it produces, so a bill can be reconciled from the event stream alone. A full verification carries no <code>mode</code> at all.</p>
     <p class="sub">Every session produces exactly one terminal event. Subscribe to everything or filter with the <code>events</code> list on the webhook config; unknown future event types must be ignored, not errored.</p>
   </section>
 
@@ -93,10 +98,12 @@ Veritas-Signature: t=1755266621,v1=6f3a9c…
     "reference": "user-8812",
     "status": "approved",
     "outcome": "approved",
-    "decided_by": "auto"
+    "decided_by": "auto",
+    "risk_score": 0.31,                  // aggregate risk (G3.5), so you can triage from the webhook alone
+    "risk_flags": ["datacenter_network"] // which rules fired; never applicant data
   }
 }</code></pre>
-    <p class="callout">Payloads are deliberately thin: identifiers and outcome only, no PII, no scores, no evidence URLs. On receipt, fetch <code>GET /v1/sessions/{id}/result</code> for the full record. This keeps your webhook endpoint out of PII scope and makes a leaked payload worthless.</p>
+    <p class="callout">Payloads are deliberately thin: identifiers, outcome, and the aggregate risk score with the rule names behind it. No PII, no biometric or extraction scores, no evidence URLs. A score and a list of rule names say nothing about who the applicant is, so this keeps your webhook endpoint out of PII scope and a leaked payload stays worthless — while still letting you route a high-risk approval to your own review queue without a second API call. On receipt, fetch <code>GET /v1/sessions/{id}/result</code> for the full record.</p>
     <p class="sub"><strong>Environments.</strong> Endpoints are configured per environment: <code>PATCH /v1/webhook</code> with a <code>vk_test_</code> key sets the sandbox endpoint, with a <code>vk_live_</code> key the production one — each with its own secret, so integration traffic can never reach a production handler. Every payload also carries <code>live</code> for defense in depth.</p>
   </section>
 

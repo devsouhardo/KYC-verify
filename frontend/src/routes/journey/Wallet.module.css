@@ -1,0 +1,142 @@
+.gate {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-md);
+  text-align: center;
+  margin-block: var(--space-2xl);
+}
+
+.stamp {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--mute);
+  margin-top: var(--space-sm);
+}
+
+.stamp svg {
+  flex: none;
+}
+
+.heading {
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin: 0 0 var(--space-xs);
+}
+
+.claims {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.claim {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--forest-wash);
+  cursor: pointer;
+}
+
+.claims li:last-child .claim {
+  border-bottom: none;
+}
+
+.claimText {
+  display: grid;
+  gap: var(--space-xxs);
+  min-width: 0;
+}
+
+.claimValue {
+  color: var(--mute);
+  overflow-wrap: anywhere;
+}
+
+/* Same switch as the fast-pass disclosure screen: a real checkbox with a skin,
+   so focus, screen readers and form semantics come for free. */
+.control {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 26px;
+}
+
+.input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.track {
+  pointer-events: none;
+  width: 44px;
+  height: 26px;
+  border-radius: var(--r-pill);
+  background: rgba(14, 15, 12, 0.18);
+  transition: background var(--dur) var(--ease-out);
+}
+
+.knob {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 3px;
+  border-radius: var(--r-full);
+  background: var(--canvas);
+  transition: transform var(--dur) var(--ease-out);
+}
+
+.input:checked + .track {
+  background: var(--forest);
+}
+
+.input:checked + .track .knob {
+  transform: translateX(18px);
+}
+
+.input:focus-visible + .track {
+  box-shadow: var(--focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .knob {
+    transition: none;
+  }
+}
+
+.token {
+  font-family: var(--font-mono);
+  word-break: break-all;
+  color: var(--body);
+  margin: 0;
+}
+
+.only {
+  color: var(--mute);
+  margin: var(--space-sm) 0 0;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  max-width: 40ch;
+  margin-inline: auto;
+  color: var(--mute);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.note svg {
+  flex: none;
+}

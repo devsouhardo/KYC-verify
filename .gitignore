@@ -15,3 +15,12 @@ sdks/ios/.build/
 
 # firebase deploy cache
 .firebase/
+
+# crabbox (remote heavy work — see CLAUDE.md)
+evidence/
+.crabbox/
+.cbx-*.id
+.cbx-*.sandbox
+.playwright-cli/
+e2e/fixtures/midv/data/
+e2e/fixtures/golden/local/

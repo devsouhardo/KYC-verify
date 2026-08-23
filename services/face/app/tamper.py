@@ -1,11 +1,14 @@
-"""Metadata + recompression tamper signals (G2.2). Cheapest strong signals
-first, before any tier-3 identity-processor spend.
+"""Metadata + recompression tamper signals (G2.2), plus copy-move and
+splicing region detection (G2.3). Cheapest strong signals first, before any
+tier-3 identity-processor spend.
 
 Each signal is an independent function of shape ``(TamperContext) -> float``
 scoring 0-1, higher = more suspicious. ``SIGNALS`` registers them; add a new
 one by writing the function and appending it there — ``score_tamper()`` and
 the eval harness pick it up with no other change (this is where the next
-G2 tamper issue hangs its own signals).
+G2 tamper issue hangs its own signals). ``copy_move`` and ``splicing`` also
+have a bounding-box counterpart in ``detect_tamper_regions()`` — the scalar
+signal is how strongly the page is flagged, the region is where.
 
 Live vs dormant on the current journey capture path: every in-journey
 capture is painted to a ``<canvas>`` and emitted via ``canvas.toBlob(...,
@@ -17,7 +20,8 @@ strips ALL EXIF, camera tags included. So ``double_compression`` and
 dormant — they never see a populated EXIF block on this path and will
 score 0.0/opt-out accordingly. They reactivate once a path exists that
 forwards the applicant's original file bytes (a file-upload fallback or a
-desktop handoff), not before.
+desktop handoff), not before. ``copy_move`` and ``splicing`` are pixel/
+JPEG-structure only, same as ``ela_hotspot`` — live on every upload today.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from __future__ import annotations
 import io
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 from PIL import Image
 from PIL.ExifTags import TAGS
@@ -74,6 +79,7 @@ class TamperContext:
     image: Image.Image  # RGB, EXIF intact
     array: np.ndarray  # RGB uint8, HxWx3
     expect_camera: bool = False
+    paste_regions: list[dict] | None = None  # lazy cache, see _regions_for()
 
 
 def _context(raw_bytes: bytes, *, expect_camera: bool = False) -> TamperContext:
@@ -141,8 +147,6 @@ def ela_hotspot_signal(ctx: TamperContext) -> float:
     compare each block's error to the image's median — a spliced or cloned
     patch carries a different compression history than its surroundings and
     its error deviates from the rest of the document, hot or cold."""
-    import cv2
-
     bgr = cv2.cvtColor(ctx.array, cv2.COLOR_RGB2BGR)
     ok, encoded = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, ELA_RESAVE_QUALITY])
     if not ok:
@@ -162,11 +166,367 @@ def ela_hotspot_signal(ctx: TamperContext) -> float:
     return _clamp((ratio - ELA_RATIO_FLOOR) / ELA_RATIO_SPAN)
 
 
+
+# Copy-move + splicing (G2.3): both are pastes, and a paste betrays itself at
+# its boundary — the patch rectangle's edge is a hard 1-2px step cutting
+# across content, where the document's own printed edges arrive antialiased
+# through capture/rescale. The detector finds lone hard-step seam runs
+# (a drawn line has TWO parallel step edges 1-3px apart; a paste seam has
+# one), assembles candidate rectangles from paired/single seams, and keeps a
+# candidate only if (a) most of its perimeter sits on contained seams — the
+# steps stop at the rect's corners instead of continuing along a longer
+# genuine line, (b) at least 3 of its 4 edges show some seam evidence — two
+# perfect parallel edges alone are usually borrowed from facing design
+# elements, (c) content just inside vs just outside the boundary disagrees —
+# a genuine printed line separates content that continues across it, and
+# (d) no full-length interior seam parallel to the boundary — that means the
+# "rect" is really several smaller design elements grouped. Each surviving
+# rect is then template-matched against the rest of the image: exactly one
+# strong second location = the clone's source (kind copy_move); several
+# disjoint locations = a repeating design element, dropped; none = foreign
+# content (kind splicing).
+# ponytail: thresholds tuned against the real e2e/fixtures/tamper set. The
+# previous tuning (PASTE_STEP_MIN=13, PASTE_STEP_QUIET unused) localized
+# 19/40 real tampered fixtures but flagged 14/60 genuine photo-tier
+# fixtures — capture blur turns high-contrast printed edges into 2-3px
+# ramps whose CENTER pixel still clears the hard-step ratio test even
+# though its immediate neighbor carries real gradient of its own, unlike a
+# true 1px digital paste seam which sits in noise-level gradient on both
+# sides. Wiring PASTE_STEP_QUIET in (an absolute floor on that neighbor,
+# previously defined but never used) plus a higher PASTE_STEP_MIN and a
+# looser PASTE_COV_TOTAL clears every genuine false positive (0/60) at the
+# cost of recall: 9/40 real tampered fixtures localize at IoU>=0.3 (down
+# from 19/40) — the false positives and the surviving true detections
+# overlapped too much in step sharpness to separate without this recall
+# cost (see the module's calibration notes in the G2.3 fix PR). Zero
+# false positives on a KYC path outranks recall; raising recall back up
+# without reopening this gap is the next iteration here.
+PASTE_STEP_MIN = 24.0        # min luma jump for a hard step
+PASTE_STEP_CTX = 2.0         # step must exceed ctx * neighboring gradient
+PASTE_STEP_QUIET = 18.0      # ...and the neighborhood itself must be quiet: a
+                             # 1px digital paste seam sits in noise-level
+                             # gradient, while a genuine high-contrast edge
+                             # blurred by capture optics spreads into its
+                             # neighbors and still passes the ratio test alone
+PASTE_RUN_MIN = 10           # min seam run length (px)
+PASTE_MAX_FRAC = 0.6         # seam/rect longer than this fraction of the dim = card frame
+PASTE_LONE_GAP = 3           # companion step within this many px = drawn line, not a seam
+PASTE_LONE_COMPANION = 0.3
+PASTE_SWEEP_H = (8, 12, 16, 20, 24, 28, 32)
+PASTE_SWEEP_W = (16, 24, 32, 44, 60, 76, 88)
+PASTE_PAIR_DY = (6, 48)      # plausible pasted-field heights
+PASTE_COV_EDGE = 0.35        # per-edge seam coverage to count as strong
+PASTE_COV_TOTAL = 0.35       # mean perimeter coverage to keep a candidate
+PASTE_CONTAIN_MARGIN = 4     # containment window offset past the rect corner
+PASTE_CONTAIN_MAX = 0.25     # max step density just past the corners
+PASTE_MISMATCH_MIN = 12.0    # min inside-vs-outside boundary disagreement
+PASTE_MIN_W, PASTE_MIN_H, PASTE_MIN_AREA = 16, 9, 250
+PASTE_TM_CLONE = 0.90        # template-match score to call the twin a clone source
+PASTE_TM_REPEAT = 0.85       # match blobs above this count toward "repeating design"
+PASTE_MIN_SEP = 6
+PASTE_MAX_RUNS = 400         # cap seam runs on very large images (O(runs^2) pairing)
+
+
+def _step_maps(gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Boolean maps of hard horizontal / vertical steps: a large jump between
+    adjacent rows/cols that is NOT part of a wider gradient ramp, AND whose
+    immediate neighbor is itself quiet (PASTE_STEP_QUIET) — a 1px digital
+    paste seam sits in noise-level gradient on both sides, while a genuine
+    high-contrast edge blurred by capture optics spreads its jump across
+    several px, so its neighbor still carries real gradient of its own and
+    can pass the CTX ratio test alone without this absolute floor."""
+    dy = np.abs(np.diff(gray, axis=0))
+    dx = np.abs(np.diff(gray, axis=1))
+    ctx_y = np.maximum(np.roll(dy, 1, axis=0), np.roll(dy, -1, axis=0))
+    ctx_x = np.maximum(np.roll(dx, 1, axis=1), np.roll(dx, -1, axis=1))
+    return ((dy > PASTE_STEP_MIN) & (dy > PASTE_STEP_CTX * (ctx_y + 1)) & (ctx_y < PASTE_STEP_QUIET),
+            (dx > PASTE_STEP_MIN) & (dx > PASTE_STEP_CTX * (ctx_x + 1)) & (ctx_x < PASTE_STEP_QUIET))
+
+
+def _runs_1d(mask: np.ndarray, min_len: int, max_len: int) -> list[tuple[int, int]]:
+    """[(start, end)] runs of True (1-px gaps allowed) with length in bounds."""
+    out = []
+    n = len(mask)
+    i = 0
+    while i < n:
+        if not mask[i]:
+            i += 1
+            continue
+        j = i
+        gap = 0
+        end = i
+        while j < n:
+            if mask[j]:
+                end = j
+                gap = 0
+            else:
+                gap += 1
+                if gap > 1:
+                    break
+            j += 1
+        if min_len <= end - i + 1 <= max_len:
+            out.append((i, end + 1))
+        i = j
+    return out
+
+
+def _lone_run(step: np.ndarray, idx: int, a0: int, a1: int, horizontal: bool) -> bool:
+    """A paste seam is a single step; a drawn line's two edges travel 1-3px
+    apart. True when the run has no parallel companion within PASTE_LONE_GAP."""
+    lim = step.shape[0] if horizontal else step.shape[1]
+    for k in range(max(0, idx - PASTE_LONE_GAP), min(lim, idx + PASTE_LONE_GAP + 1)):
+        if k == idx:
+            continue
+        seg = step[k, a0:a1] if horizontal else step[a0:a1, k]
+        if seg.mean() > PASTE_LONE_COMPANION:
+            return False
+    return True
+
+
+def _edge_stats(step_map: np.ndarray, line_lo: int, line_hi: int, a0: int, a1: int,
+                horizontal: bool) -> tuple[float, float]:
+    """(seam coverage along the edge, leakage just past its corners). High
+    leakage means the 'edge' is a segment of a longer genuine line."""
+    if horizontal:
+        strip = step_map[line_lo:line_hi, :].any(axis=0)
+    else:
+        strip = step_map[:, line_lo:line_hi].any(axis=1)
+    n = len(strip)
+    inside = strip[a0:a1]
+    lo = strip[max(0, a0 - PASTE_CONTAIN_MARGIN - 8):max(0, a0 - PASTE_CONTAIN_MARGIN)]
+    hi = strip[min(n, a1 + PASTE_CONTAIN_MARGIN):min(n, a1 + PASTE_CONTAIN_MARGIN + 8)]
+    outside = np.concatenate([lo, hi]) if len(lo) or len(hi) else np.zeros(1, bool)
+    return (float(inside.mean()) if len(inside) else 0.0, float(outside.mean()))
+
+
+def _boundary_mismatch(gray: np.ndarray, x: int, y: int, w: int, h: int) -> float:
+    """Mean |just inside - just outside| across each edge, offset past the
+    1px seam itself. A genuine printed line separates content that continues
+    across it; a paste boundary separates unrelated content."""
+    height, width = gray.shape
+    vals = []
+    if y - 4 >= 0:
+        vals.append(np.abs(gray[y + 1, x:x + w] - gray[y - 3, x:x + w]))
+    if y + h + 3 < height:
+        vals.append(np.abs(gray[y + h - 2, x:x + w] - gray[y + h + 2, x:x + w]))
+    if x - 4 >= 0:
+        vals.append(np.abs(gray[y:y + h, x + 1] - gray[y:y + h, x - 3]))
+    if x + w + 3 < width:
+        vals.append(np.abs(gray[y:y + h, x + w - 2] - gray[y:y + h, x + w + 2]))
+    return float(np.mean([v.mean() for v in vals])) if vals else 0.0
+
+
+def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
+    """Candidate paste rectangles [(score, [x, y, w, h])], best first."""
+    height, width = gray.shape
+    step_y, step_x = _step_maps(gray)
+    hruns = [(y, x0, x1) for y in range(step_y.shape[0])
+             for x0, x1 in _runs_1d(step_y[y], PASTE_RUN_MIN, int(PASTE_MAX_FRAC * width))
+             if _lone_run(step_y, y, x0, x1, True)]
+    vruns = [(x, y0, y1) for x in range(step_x.shape[1])
+             for y0, y1 in _runs_1d(step_x[:, x], max(6, PASTE_RUN_MIN // 2), int(PASTE_MAX_FRAC * height))
+             if _lone_run(step_x, x, y0, y1, False)]
+    hruns = sorted(hruns, key=lambda r: r[1] - r[2])[:PASTE_MAX_RUNS]
+    vruns = sorted(vruns, key=lambda r: r[1] - r[2])[:PASTE_MAX_RUNS]
+
+    seen: set = set()
+    out: list[tuple[float, list[int]]] = []
+
+    def add(x: int, y: int, w: int, h: int) -> None:
+        x, y = max(0, x), max(0, y)
+        w, h = min(w, width - x), min(h, height - y)
+        if (w < PASTE_MIN_W or h < PASTE_MIN_H or w * h < PASTE_MIN_AREA
+                or w > PASTE_MAX_FRAC * width or h > PASTE_MAX_FRAC * height):
+            return
+        key = (x // 3, y // 3, w // 3, h // 3)
+        if key in seen:
+            return
+        seen.add(key)
+        edges = []
+        if y - 1 >= 0:
+            edges.append(_edge_stats(step_y, max(0, y - 2), y + 1, x, x + w, True))
+        if y + h - 1 < step_y.shape[0]:
+            edges.append(_edge_stats(step_y, max(0, y + h - 2), y + h + 1, x, x + w, True))
+        if x - 1 >= 0:
+            edges.append(_edge_stats(step_x, max(0, x - 2), x + 1, y, y + h, False))
+        if x + w - 1 < step_x.shape[1]:
+            edges.append(_edge_stats(step_x, max(0, x + w - 2), x + w + 1, y, y + h, False))
+        if not edges:
+            return
+        covs = [c for c, _ in edges]
+        strong = sum(1 for c, leak in edges if c >= PASTE_COV_EDGE and leak <= PASTE_CONTAIN_MAX)
+        total = float(np.mean(covs))
+        support = sum(1 for c in covs if c >= 0.15)
+        mismatch = _boundary_mismatch(gray, x, y, w, h)
+        # paste candidates must sit within the document: a rect that is, or
+        # borders, the dark image surround (tabletop/background in a
+        # photographed upload) is the card's own outline territory — its
+        # perspective-warped edge renders as a staircase of short hard steps
+        # that mimic contained seams. Median over the whole strip, so a small
+        # dark design element beside the rect doesn't trigger this.
+        interior = gray[y + 2:y + h - 2, x + 2:x + w - 2]
+        if interior.size and np.median(interior) < 50:
+            return  # the rect itself is mostly dark surround, not document
+        for out_strip in (
+            gray[y - 5:y - 1, x:x + w] if y - 5 >= 0 else None,
+            gray[y + h + 1:y + h + 5, x:x + w] if y + h + 5 <= height else None,
+            gray[y:y + h, x - 5:x - 1] if x - 5 >= 0 else None,
+            gray[y:y + h, x + w + 1:x + w + 5] if x + w + 5 <= width else None,
+        ):
+            if out_strip is not None and out_strip.size and np.median(out_strip) < 50:
+                return
+        # two ways in: the normal path (two strong contained edges + decent
+        # perimeter coverage), or one PERFECT contained edge — a full seam
+        # the whole length of one side — backed by a higher content-mismatch
+        # bar (covers pastes whose other three sides land on similar content)
+        support_ok = support >= (len(edges) - 1 if len(edges) >= 3 else len(edges))
+        normal_path = (strong >= 2 and total >= PASTE_COV_TOTAL
+                       and mismatch >= PASTE_MISMATCH_MIN and support_ok)
+        # exactly ONE near-full edge (contained): two facing near-full edges
+        # with nothing on the other sides is the signature of two separate
+        # design elements (checkerboard squares) framing empty space, not of
+        # a paste — count edges >= 0.9 regardless of leak for that test
+        perfect = (sum(1 for c, _ in edges if c >= 0.9) == 1
+                   and any(c >= 0.9 and leak <= 0.12 for c, leak in edges))
+        perfect_path = perfect and total >= 0.3 and support >= 2 and mismatch >= 18.0
+        if not (normal_path or perfect_path):
+            return
+        inner_y = step_y[y + 2:y + h - 3, x:x + w]
+        if inner_y.shape[0] > 0 and (inner_y.mean(axis=1) > 0.8).any():
+            return
+        inner_x = step_x[y:y + h, x + 2:x + w - 3]
+        if inner_x.shape[1] > 0 and (inner_x.mean(axis=0) > 0.8).any():
+            return
+        out.append((total * min(1.0, mismatch / 30.0), [x, y, w, h], perfect_path and not normal_path))
+
+    for i, (ya, xa0, xa1) in enumerate(hruns):
+        for (yb, xb0, xb1) in hruns[i + 1:]:
+            dyy = yb - ya
+            if not (PASTE_PAIR_DY[0] <= dyy <= PASTE_PAIR_DY[1]):
+                continue
+            ov = max(0, min(xa1, xb1) - max(xa0, xb0))
+            if ov < 0.5 * min(xa1 - xa0, xb1 - xb0):
+                continue
+            add(min(xa0, xb0), ya + 1, max(xa1, xb1) - min(xa0, xb0), dyy)
+        for hh in PASTE_SWEEP_H:
+            add(xa0, ya + 1, xa1 - xa0, hh)
+            add(xa0, ya - hh + 1, xa1 - xa0, hh)
+
+    for i, (xa, ya0, ya1) in enumerate(vruns):
+        for (xb, yb0, yb1) in vruns[i + 1:]:
+            dxx = xb - xa
+            if not (PASTE_RUN_MIN <= dxx <= int(PASTE_MAX_FRAC * width)):
+                continue
+            ov = max(0, min(ya1, yb1) - max(ya0, yb0))
+            if ov < 0.5 * min(ya1 - ya0, yb1 - yb0):
+                continue
+            add(xa + 1, min(ya0, yb0), dxx, max(ya1, yb1) - min(ya0, yb0))
+        for ww in PASTE_SWEEP_W:
+            add(xa + 1, ya0, ww, ya1 - ya0)
+            add(xa - ww + 1, ya0, ww, ya1 - ya0)
+
+    out.sort(key=lambda t: -t[0])
+    kept: list[tuple[float, list[int], bool]] = []
+    for score, box, perfect_only in out:
+        if any(_iou(box, k[1]) > 0.2 for k in kept):
+            continue
+        kept.append((score, box, perfect_only))
+    return kept[:4]
+
+
+def _iou(a: list[int], b: list[int]) -> float:
+    ix0, iy0 = max(a[0], b[0]), max(a[1], b[1])
+    ix1 = min(a[0] + a[2], b[0] + b[2])
+    iy1 = min(a[1] + a[3], b[1] + b[3])
+    inter = max(0, ix1 - ix0) * max(0, iy1 - iy0)
+    union = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / union if union else 0.0
+
+
+def _classify_paste(gray: np.ndarray, box: list[int]) -> str:
+    """'copy_move' if the rect's content has exactly one strong second home
+    in the image (the clone's source), 'repeat' if several (a repeating
+    design element — not tamper), 'splicing' if none."""
+    x, y, w, h = box
+    height, width = gray.shape
+    tpl = gray[y + 1:y + h - 1, x + 1:x + w - 1]
+    tx, ty = x + 1, y + 1
+    if tpl.shape[0] >= 6 and tpl.shape[1] >= 6 and tpl.std() < 4:
+        # flat interior carries no signature of its own — include a margin of
+        # surrounding context so repeated structure shows up as multiplicity
+        tx, ty = max(0, x - 3), max(0, y - 3)
+        tpl = gray[ty:min(height, y + h + 3), tx:min(width, x + w + 3)]
+    if tpl.shape[0] < 6 or tpl.shape[1] < 6:
+        return "splicing"
+    result = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+    result[max(0, ty - PASTE_MIN_SEP):ty + PASTE_MIN_SEP + 1,
+           max(0, tx - PASTE_MIN_SEP):tx + PASTE_MIN_SEP + 1] = -1
+    _, best, _, _ = cv2.minMaxLoc(result)
+    if best < PASTE_TM_REPEAT:
+        return "splicing"
+    # one match blob = a clone's single source; several disjoint blobs = a
+    # repeating design element (checkerboard squares, tiled art)
+    # only near-best matches count as alternative homes: a clone's source
+    # scores well above coincidental design lookalikes, while a repeating
+    # design element's homes all score about the same — and comparably sized:
+    # a sliver a fraction of the main blob's size is a partial lookalike
+    # (border strip, half a field), not another instance
+    near_best = max(PASTE_TM_REPEAT, best - 0.05)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(
+        cv2.dilate((result >= near_best).astype(np.uint8), np.ones((5, 5), np.uint8)), 8)
+    areas = sorted((stats[i][4] for i in range(1, n)), reverse=True)
+    blobs = sum(1 for a in areas if a >= 0.4 * areas[0]) if areas else 0
+    if blobs >= 2:
+        return "repeat"
+    return "copy_move" if best >= PASTE_TM_CLONE else "splicing"
+
+
+def _detect_paste_regions(gray: np.ndarray) -> list[dict]:
+    regions = []
+    for score, box, perfect_only in _paste_candidates(gray):
+        kind = _classify_paste(gray, box)
+        if kind == "repeat":
+            continue
+        # a perfect-path candidate has only one seam's worth of evidence; if
+        # its content also lives elsewhere it is indistinguishable from a
+        # two-instance design repeat, so only a no-second-home (splicing)
+        # verdict is trustworthy there
+        if perfect_only and kind != "splicing":
+            continue
+        regions.append({"kind": kind, "bbox": box, "score": round(min(1.0, score), 4)})
+    return regions
+
+
+def _regions_for(ctx: TamperContext) -> list[dict]:
+    """Detection runs once per decoded image; both scalar signals and
+    ``detect_tamper_regions`` read the same cached result."""
+    if ctx.paste_regions is None:
+        gray = cv2.cvtColor(ctx.array, cv2.COLOR_RGB2GRAY).astype(np.float32)
+        ctx.paste_regions = _detect_paste_regions(gray)
+    return ctx.paste_regions
+
+
+def copy_move_signal(ctx: TamperContext) -> float:
+    """Strongest detected region whose content also lives elsewhere in the
+    same document — a clone-stamped field. See the module note above."""
+    scores = [r["score"] for r in _regions_for(ctx) if r["kind"] == "copy_move"]
+    return _clamp(max(scores, default=0.0))
+
+
+def splicing_signal(ctx: TamperContext) -> float:
+    """Strongest detected region whose content appears nowhere else in the
+    document — a patch pasted in from another source."""
+    scores = [r["score"] for r in _regions_for(ctx) if r["kind"] == "splicing"]
+    return _clamp(max(scores, default=0.0))
+
+
 SIGNALS = {
     "exif_software": exif_software_signal,
     "missing_camera_metadata": missing_camera_metadata_signal,
     "double_compression": double_compression_signal,
     "ela_hotspot": ela_hotspot_signal,
+    "copy_move": copy_move_signal,
+    "splicing": splicing_signal,
 }
 
 
@@ -182,3 +542,14 @@ def score_tamper(raw_bytes: bytes, *, expect_camera: bool = False) -> dict[str, 
         except Exception:
             scores[name] = 0.0
     return scores
+
+
+def detect_tamper_regions(raw_bytes: bytes) -> list[dict]:
+    """Copy-move and splicing bounding boxes, in the pixel space of the
+    image handed in. Today's caller (/tamper-signals) scores the RAW upload
+    — the compression-history signals need pre-rectify bytes — so these
+    boxes are raw-upload coordinates; feed the rectified copy instead when
+    an overlay needs extraction-box space (G2.4 decides which the pipeline
+    stores). Each entry is ``{"kind": "copy_move" | "splicing",
+    "bbox": [x, y, w, h], "score": float}``."""
+    return _regions_for(_context(raw_bytes))

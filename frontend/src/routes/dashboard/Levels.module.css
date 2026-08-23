@@ -32,3 +32,89 @@
   gap: 2px;
   color: var(--body);
 }
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--negative-deep);
+  margin: 0;
+}
+
+.confirmActions {
+  display: flex;
+  gap: var(--space-sm);
+  justify-content: flex-end;
+}
+
+.builder {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+  /* The shared Modal has no height cap of its own (it's sized for short
+     forms like Team's invite dialog) — this form is long enough to run off
+     the viewport, so it scrolls internally instead, keeping Save/Close
+     reachable in the modal's own footer below. */
+  max-height: min(65vh, 640px);
+  overflow-y: auto;
+  padding-right: var(--space-xs);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.sliderRow {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.sliderControls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+.sliderControls input[type="range"] {
+  flex: 1;
+}
+
+.sliderValue {
+  min-width: 3ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.revisions {
+  border-top: 1px solid var(--canvas-soft);
+  padding-top: var(--space-lg);
+}
+
+.revisionsTitle {
+  margin: 0 0 var(--space-sm);
+}
+
+.revisionList {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.revisionRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  justify-content: space-between;
+}

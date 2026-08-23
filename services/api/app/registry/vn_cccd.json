@@ -1,0 +1,22 @@
+{
+  "id": "vn_cccd",
+  "name": "Vietnam Căn cước công dân (chip)",
+  "country": "VN",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": ["căn cước công dân", "socialist republic of viet nam"],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [86, 133, 81]
+  }
+}

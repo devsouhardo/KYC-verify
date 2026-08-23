@@ -15,10 +15,10 @@ Veritas KYC rebuilt on a fully serverless Google Cloud stack: scale-to-zero GCP 
 
 ```bash
 scripts/dev-local.sh up          # ~2s: in-memory API :8000 + built GUI :8088, stub face
-scripts/dev-local.sh up full     # compose: Firestore/GCS emulators + the real face container
+scripts/dev-local.sh up full     # compose: Postgres + GCS emulator + the real face container
 ```
 
-Quick mode swaps Firestore/GCS/Tasks/face-service for in-memory fakes and stub
+Quick mode swaps Postgres/GCS/Tasks/face-service for in-memory fakes and stub
 scores; the full journey (session → consent → uploads → extract → confirm →
 face → decision → webhook outbox) runs end to end locally, seeded with test key
 `vk_test_localdevlocaldevlocal000`. Unit tests are hermetic and sub-second:
@@ -78,7 +78,7 @@ Everything scale-to-zero, no Kubernetes. Browsers hit **Firebase Hosting**
 (`frontend/`), which rewrites `/api/**` to **veritas-api** on Cloud Run
 (`services/api`: `/v1` customer API, `/j` journey, `/d` dashboard, decisions,
 webhooks). It calls **veritas-face** (`services/face`) over OIDC for
-rectify/portrait/match. State in **Firestore**, images in **Cloud Storage**
+rectify/portrait/match. State in **Cloud SQL Postgres**, images in **Cloud Storage**
 via signed URLs (the browser uploads direct — the API never proxies bytes),
 OCR in **Document AI + Gemini**, webhooks delivered by **Cloud Tasks**.
 
@@ -105,7 +105,7 @@ review, never silent decline.
 ![pipeline](docs/diagrams/pipeline.gif)
 
 `scripts/dev-local.sh` runs the same code locally (in-memory quick mode, or
-compose with Firestore/GCS emulators + the real face container). Pushing `dev`
+compose with Postgres + a GCS emulator + the real face container). Pushing `dev`
 runs tests-only CI; merging `dev → main` auto-deploys the single live
 environment end to end and gates it with an e2e smoke. (The diagram still
 shows the future dev/prod split with staged traffic — `cloudbuild.prod.yaml`
@@ -125,7 +125,7 @@ pages Aug 2026. Every figure maps to a line of code, not an estimate of one.
 | Tier 3 · ID processor (only on disagreement) | `_tier3`, once per doc | $0.10 / doc | $0.10 |
 | Face compute (rectify + portrait + ghost + 20 frames, threaded) | `services/face`, ~10 s on 4 vCPU | $0.000024 / vCPU-s | ~$0.0010 |
 | API compute (~30 requests) | `services/api` | free tier → $0.40 / M req | ~$0.0002 |
-| Firestore (~60 writes, ~100 reads) | `app/db.py` | $0.09 / $0.03 per 100k | ~$0.0001 |
+| Cloud SQL Postgres (db-f1-micro) | `app/db.py` | ~$9/mo flat | ~$0 marginal |
 | Storage (~25 MB at 2560px, 30-day lifecycle) | uploads + evidence buckets | $0.020 / GB-mo | ~$0.0006 |
 | Webhook (Cloud Tasks) | `app/webhooks.py` | $0.40 / M ops | ~$0 |
 
@@ -156,7 +156,7 @@ scale-to-zero, so the standing bill is close to nothing:
 | Cloud Run idle (api + face) | `min_instance_count = 0` — no traffic, no bill | $0 |
 | Artifact Registry (~4 GB of images, old tags pruned) | api + face images per deploy | ~$0.40 |
 | Secret Manager (pepper, e2e key, CI connection) | 6 secret versions × $0.06 | ~$0.36 |
-| Firestore + Hosting + Logging | inside free tiers at this scale | ~$0 |
+| Hosting + Logging | inside free tiers at this scale | ~$0 |
 | Cloud Scheduler (retention + sandbox purge crons) | 2 jobs | ~$0.20 |
 | CI builds (deploy ≈ 22 min, ci-dev ≈ 3 min, default e2 pool) | $0.003 / build-min after free tier | ~$0.07 per merge, ~$0.01 per dev push |
 
@@ -187,7 +187,7 @@ Nine-doc suite in `docs/`, published at pp.tuiber.com:
 
 - GCP service map and architecture diagram
 - End-to-end KYC dataflow (text extraction, portrait extraction, liveness + face match)
-- Repo layout, Firestore data model, GCS object layout, API surface
+- Repo layout, SQL data model, GCS object layout, API surface
 - Cloud Run configuration, Document AI setup and the confidence-gated fallback
 - CI/CD, environments, phased build plan with exit criteria
 - Cost model (per verification, per AI service, per customer), security, monitoring, open decisions
@@ -200,7 +200,7 @@ Nine-doc suite in `docs/`, published at pp.tuiber.com:
 | Face match + liveness | Cloud Run `veritas-face` (InsightFace `buffalo_l`, CPU first, L4 GPU optional) |
 | OCR | Document AI: Enterprise OCR primary, Identity processors as confidence-gated fallback |
 | Files | Cloud Storage (`veritas-uploads`, `veritas-evidence`), V4 signed URLs |
-| Database | Firestore (live listeners drive the dashboard) |
+| Database | Cloud SQL Postgres (the dashboard polls the /d API) |
 | Frontend | Firebase Hosting + CDN, `/api/**` rewrite to Cloud Run |
 | Auth | Identity Platform (dashboard/dev); token links for applicants |
 | Async | Cloud Tasks (webhooks), Cloud Scheduler (cron) |
@@ -214,6 +214,6 @@ Phases 0-6, each with hard exit criteria (see the spec's build plan):
 1. Lift the existing containers onto Cloud Run (still on Supabase + R2)
 2. Storage to GCS
 3. Google OCR behind `OCR_PROVIDER` flag, shadow parity, then flip
-4. Firestore + Identity Platform migration
+4. Data-store + Identity Platform migration
 5. Async + Hosting + DNS cutover, decommission VPS
 6. Hardening: alerts, load test, runbooks

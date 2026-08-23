@@ -1,6 +1,6 @@
 """Hardening coverage: stage-scoped uploads, challenge TTL, the
-returning-applicant fast pass, the face-reuse review flag, and the screening
-no-op. Uses its own customer so stored embeddings never leak into other
+returning-applicant fast pass, the face-reuse review flag, and screening
+leaving a clean name alone. Uses its own customer so stored embeddings never leak into other
 modules' journeys."""
 
 import os
@@ -115,7 +115,14 @@ def test_low_quality_portrait_never_auto_declines():
     assert outcome == "review" and "selfie_quality_low" in reasons
 
 
-def test_screening_disabled_is_noop():
+def test_a_name_on_no_watchlist_produces_no_flag():
+    """G5.3 changed screen() from a reason list to a structured outcome, so the
+    audit export can tell "we screened and found nothing" from "we never
+    screened". Either way a clean name must never raise a flag."""
     from app.screening import screen
 
-    assert screen("Md. Example Name", "1990-01-31") == []
+    # Deliberately not the stub extractor's name: the watchlist is global by
+    # nature (one copy of OFAC serves every tenant), so another module seeding
+    # a fixture entry must not be able to decide this assertion.
+    out = screen("Zzyzx Nonexistent Person", "1990-01-31")
+    assert out["hits"] == [] and out["flags"] == []

@@ -106,14 +106,25 @@ export function SegmentBar({ segments }: { segments: Segment[] }) {
   );
 }
 
-/** Tiny bar chart of per-day volume; the busiest day(s) render in lime. */
-export function Sparkbars({ data, height = 72 }: { data: Array<{ label: string; count: number; key: string }>; height?: number }) {
+/** Tiny bar chart of a per-day metric; the highest day(s) render in lime.
+    `count` names the volume use this was built for; `ariaLabel` lets other
+    per-day metrics (pass rate, latency) reuse it under their own name rather
+    than misreporting "Sessions per day". */
+export function Sparkbars({
+  data,
+  height = 72,
+  ariaLabel = "Sessions per day",
+}: {
+  data: Array<{ label: string; count: number; key: string }>;
+  height?: number;
+  ariaLabel?: string;
+}) {
   const max = Math.max(1, ...data.map((d) => d.count));
   const first = data[0]?.label ?? "";
   const last = data[data.length - 1]?.label ?? "";
   return (
     <div>
-      <div className={s.spark} style={{ height }} role="img" aria-label="Sessions per day">
+      <div className={s.spark} style={{ height }} role="img" aria-label={ariaLabel}>
         {data.map((d) => (
           <div
             key={d.key}
@@ -146,7 +157,7 @@ export function BreakdownBars({ items, empty }: { items: BreakItem[]; empty?: Re
   return (
     <div className={s.breakdown}>
       {items.map((it) => (
-        <div key={it.key} className={s.breakRow}>
+        <div key={it.key} className={s.breakRow} title={`${it.label}: ${it.count} (${Math.round(it.share * 100)}%)`}>
           <div className={s.breakHead}>
             <span className={s.breakLabel}>
               {it.dot && it.color ? (

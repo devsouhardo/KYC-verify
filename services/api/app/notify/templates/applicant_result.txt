@@ -1,0 +1,6 @@
+{{ customer_name }} has completed your identity check.
+
+Result: {{ outcome }}
+Reference: {{ reference }}
+
+For questions about this result, contact {{ customer_name }}. This message does not include identity details or internal verification scores.

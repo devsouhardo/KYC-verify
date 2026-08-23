@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from app.auth import mint_key
 from app.db import store
 from app.main import app
-from app.routers import journey
+from app import pipeline
 
 client = TestClient(app)
 
@@ -62,7 +62,7 @@ def _capture(key: str, reference: str) -> str:
 
 
 def _with_fixture(monkeypatch, tier: str) -> None:
-    monkeypatch.setattr(journey, "_doc_quality", lambda _sid: grade(*FIXTURES[tier]))
+    monkeypatch.setattr(pipeline, "_doc_quality", lambda _sid: grade(*FIXTURES[tier]))
 
 
 @pytest.mark.parametrize("tier", ["blur", "glare", "crop"])

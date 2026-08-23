@@ -220,6 +220,15 @@
   letter-spacing: -0.01em;
   color: var(--ink);
 }
+/* Tenant white-label logo (G10.3): same footprint as the mark it replaces,
+   width free so a wordmark-shaped upload doesn't get squeezed square. */
+.logo__tenant {
+  display: block;
+  height: 28px;
+  width: auto;
+  max-width: 160px;
+  object-fit: contain;
+}
 
 /* ============ Journey shell ============ */
 body {

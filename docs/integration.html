@@ -40,12 +40,12 @@
   .diagram { overflow-x: auto; margin: 8px 0 4px; }
   .diagram svg { display: block; min-width: 860px; width: 100%; height: auto; }
   svg text { font-family: var(--mono); }
-  .callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
 </style>
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 7 of 9</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 7 of 12</p>
   <h1>Integration guide</h1>
   <p class="sub">How a business adds Veritas identity verification to their website or app — the Persona/Sumsub-style hosted model: one server-side API call, hand the user a link, receive a webhook. No SDK required for v1.</p>
   <nav class="suite">
@@ -58,6 +58,9 @@
     <span class="here">integration guide</span>
     <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
     <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
   </nav>
 
   <section>
@@ -114,13 +117,15 @@ const res = await fetch("https://api.veritas.example/v1/sessions", {
     level: "lv_default_kyc",
     reference: user.id,                                  // your ID, echoed everywhere
     redirect_url: `https://app.acme.com/verify/done?state=${nonce}`,
+    applicant_email: user.email,                         // optional result email
+    applicant_phone: user.phoneE164,                     // optional; SMS is flag-gated
   }),
 });
 const { id, url } = await res.json();
 // store id against the user, then send them to url</code></pre>
 
     <h3>2 · Hand the user the URL</h3>
-    <p class="sub">Redirect the browser, open it from your mobile app (SFSafariViewController / Chrome Custom Tabs — not a bare webview), or send it by SMS/email for async onboarding. Desktop users get an automatic QR handoff to their phone (see <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>).</p>
+    <p class="sub">Redirect the browser, open it from your mobile app (SFSafariViewController / Chrome Custom Tabs — not a bare webview), or send it by SMS/email for async onboarding. When tenant notifications are enabled, an optional <code>applicant_email</code> receives the final approved/declined result; review states alert the tenant address configured in dashboard settings. Delivery runs through Cloud Tasks, so SendGrid or Twilio downtime never blocks the decision. Desktop users get an automatic QR handoff to their phone (see <a href="https://pp.tuiber.com/veritas-ux">UX flow</a>).</p>
 
     <h3>3 · Receive the webhook, fetch the result</h3>
 <pre><code>// Express — the only webhook handler you need
@@ -186,6 +191,21 @@ app.post("/hooks/veritas", express.raw({ type: "*/*" }), async (req, res) => {
     <p class="sub">Payloads carry status strings only, never applicant data. In embedded mode the journey suppresses its own <code>redirect_url</code> hand-back — your page owns what happens after <code>completed</code>, so <code>redirect_url</code> can be omitted from the session.</p>
     <p class="sub"><strong>Closing and resuming.</strong> The applicant's progress lives server-side, never in the frame: if they close the tab, navigate away, or you call <code>unmount()</code>, nothing is lost. Re-mount the SDK (or open the hosted URL) with the same session <code>url</code> and the journey resumes at the first incomplete step, until the session's <code>expires_in</code> passes — after which the frame shows the expired screen, <code>completed</code> fires with <code>expired</code>, and the <code>verification.expired</code> webhook tells your backend to mint a fresh session for the re-invite. Store the session <code>url</code> against your user for the session's lifetime instead of creating a new session per page view (or set <code>cancel_existing</code> and always create — either prevents orphan half-done sessions).</p>
     <p class="callout">Camera in an iframe: the SDK sets <code>allow="camera; microphone"</code> on the frame, but if your page sends a <code>Permissions-Policy</code> header it must delegate camera to the verify origin, e.g. <code>camera=(self "https://&lt;verify-domain&gt;")</code> — a blanket <code>camera=()</code> breaks capture even after the user grants permission. Desktop visitors inside the frame get the same QR phone-handoff as the hosted flow, so a small desktop container is fine.</p>
+  </section>
+
+  <section>
+    <h2>Custom domain (enterprise)</h2>
+    <p class="sub">By default every session <code>url</code> is hosted on the shared verify domain. An enterprise tenant can instead have their own hosted-journey hostname, e.g. <code>verify.acme.com</code> — same API, same session shape, just a different host in the <code>url</code> field. Provisioning is an ops step, not self-service: talk to your Veritas contact to have the hostname added.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>#</th><th>Step</th></tr>
+      <tr><td>1</td><td>You tell Veritas the hostname you want (e.g. <code>verify.acme.com</code>) — it must be one you control DNS for.</td></tr>
+      <tr><td>2</td><td>Veritas provisions the managed cert and gives you back two DNS records: a one-time CNAME that proves domain ownership, and the hostname's CNAME/A record pointing at the load balancer.</td></tr>
+      <tr><td>3</td><td>You add both records at your DNS provider. The cert issues automatically once the ownership record resolves — typically minutes, occasionally longer depending on your DNS TTL.</td></tr>
+      <tr><td>4</td><td>Once <code>curl -v https://verify.acme.com/</code> shows a valid cert, Veritas flips your tenant over — every session created after that returns a <code>url</code> on your domain.</td></tr>
+    </table>
+    </div>
+    <p class="callout">Existing integrations keep working unchanged: nothing about the API, webhooks, or the embedded SDK depends on which host serves the session — only the <code>url</code> your backend receives from <code>POST /v1/sessions</code> changes.</p>
   </section>
 
   <section>

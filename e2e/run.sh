@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The e2e gate: layered assertions over the REAL flows (no bypasses).
 #   1. smoke.sh   — API-level: approve + decline journeys via /v1 + /j, webhook test
-#   2. gui-walk   — browser-level: GUI renders each journey state (needs
+#   2. api-only   — the no-browser door: document upload straight to /v1
+#   3. gui-walk   — browser-level: GUI renders each journey state (needs
 #                   playwright CLI + a GUI server; auto-skipped when absent)
 # Runs against any environment: dev-local, dev project, or a prod stage revision.
 #   API_URL=... TEST_KEY=... [GUI_URL=http://localhost:8088] ./e2e/run.sh
@@ -10,6 +11,7 @@ cd "$(dirname "$0")"
 : "${API_URL:?}" "${TEST_KEY:?}"
 
 API_URL="$API_URL" TEST_KEY="$TEST_KEY" ./smoke.sh
+API_URL="$API_URL" TEST_KEY="$TEST_KEY" ./api-only.sh
 
 if command -v playwright >/dev/null && [ -n "${GUI_URL:-}" ]; then
   API_URL="$API_URL" TEST_KEY="$TEST_KEY" GUI_URL="$GUI_URL" ./gui-walk.sh
