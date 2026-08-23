@@ -15,7 +15,8 @@ android {
 dependencies {
     // The host React Native app supplies the matching react-android version.
     compileOnly 'com.facebook.react:react-android'
-    // Link sdks/android in the host app; this package intentionally does not
-    // publish a second copy of the native capture library.
-    compileOnly project(':veritas-sdk')
+    // Package the native SDK with the bridge so JourneyClient and the capture
+    // classes are available at runtime in generated RN hosts. Gradle resolves
+    // a host's existing :veritas-sdk project to the same single dependency.
+    implementation project(':veritas-sdk')
 }
