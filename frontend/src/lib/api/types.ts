@@ -32,13 +32,11 @@ export function isTerminal(status: SessionStatus): status is TerminalStatus {
   return (TERMINAL_STATUSES as readonly SessionStatus[]).includes(status);
 }
 
-/** Documents the levels config can require. */
+/** Dashboard's current built-in editor options; the hosted journey receives
+    registry-owned IDs from the session bootstrap instead of using this list. */
 export const DOCUMENT_TYPES = ["bd_nid_smart", "bd_nid_old", "passport", "bd_dl"] as const;
-export type DocumentType = (typeof DOCUMENT_TYPES)[number];
-
-export function isDocumentType(value: string): value is DocumentType {
-  return (DOCUMENT_TYPES as readonly string[]).includes(value);
-}
+/** Document IDs are registry-owned strings, not a closed client-side list. */
+export type DocumentType = string;
 
 /** Which sides the applicant must photograph. `passport` is single-sided. */
 export type DocumentSide = "doc-front" | "doc-back";
@@ -54,7 +52,10 @@ export type UploadKind = DocumentSide | "selfie";
 export interface SessionBootstrap {
   status: SessionStatus;
   locale: string;
-  documents: string[];
+  documents: DocumentType[];
+  /** Optional level-owned client pre-check policy. Missing quality is a
+      supported legacy/bootstrap fallback and must never strand an applicant. */
+  quality?: CaptureQualityPolicy;
   /** Level step list (e.g. ["document","face"]). Informational for now: the API
       has no path to a decision that skips /j/face, so the journey always runs
       both steps. */
@@ -75,6 +76,13 @@ export interface SessionBootstrap {
       Lets the slow-wait screens tell a resuming applicant they can close
       the tab. */
   notify_opt_in?: boolean;
+}
+
+/** Thresholds for the cheap browser-side capture pre-check. The server's
+    quality gate remains authoritative after upload. */
+export interface CaptureQualityPolicy {
+  blur_min: number;
+  glare_max: number;
 }
 
 export interface SessionTheme {

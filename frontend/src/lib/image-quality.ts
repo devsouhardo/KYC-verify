@@ -1,3 +1,5 @@
+import type { CaptureQualityPolicy } from "./api/types";
+
 /**
  * Image capture settings shared by the document and selfie paths.
  *
@@ -22,6 +24,12 @@ const ANALYSIS_MAX_SIDE = 320;
 export const CLIENT_BLUR_MIN = 180;
 export const CLIENT_GLARE_MAX = 0.08;
 
+/** Legacy/default policy for sessions whose bootstrap predates this field. */
+const FALLBACK_QUALITY_POLICY: CaptureQualityPolicy = {
+  blur_min: CLIENT_BLUR_MIN,
+  glare_max: CLIENT_GLARE_MAX,
+};
+
 export type ImageQualityWarning = "blur" | "glare";
 
 export interface ImageQuality {
@@ -31,10 +39,14 @@ export interface ImageQuality {
 }
 
 /** Pure scoring function so the capture policy can be tested without a DOM. */
-export function scoreImageQuality(blurVariance: number, glareRatio: number): ImageQuality {
+export function scoreImageQuality(
+  blurVariance: number,
+  glareRatio: number,
+  policy: CaptureQualityPolicy = FALLBACK_QUALITY_POLICY,
+): ImageQuality {
   const warnings: ImageQualityWarning[] = [];
-  if (blurVariance < CLIENT_BLUR_MIN) warnings.push("blur");
-  if (glareRatio > CLIENT_GLARE_MAX) warnings.push("glare");
+  if (blurVariance < policy.blur_min) warnings.push("blur");
+  if (glareRatio > policy.glare_max) warnings.push("glare");
   return { blurVariance, glareRatio, warnings };
 }
 
@@ -44,7 +56,7 @@ export function scoreImageQuality(blurVariance: number, glareRatio: number): Ima
  * Returns null when the browser cannot provide a canvas/bitmap, so a browser
  * capability gap never strands an applicant.
  */
-export async function measureImageQuality(blob: Blob): Promise<ImageQuality | null> {
+export async function measureImageQuality(blob: Blob, policy?: CaptureQualityPolicy): Promise<ImageQuality | null> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(blob);
@@ -100,7 +112,7 @@ export async function measureImageQuality(blob: Blob): Promise<ImageQuality | nu
   }
   const mean = count ? sum / count : 0;
   const blurVariance = count ? Math.max(0, sumSquares / count - mean * mean) : 0;
-  return scoreImageQuality(blurVariance, bright / luminance.length);
+  return scoreImageQuality(blurVariance, bright / luminance.length, policy);
 }
 
 export function imageQualityMessage(warnings: ImageQualityWarning[]): string {

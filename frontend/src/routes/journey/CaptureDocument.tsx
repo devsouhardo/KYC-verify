@@ -265,7 +265,9 @@ export function CaptureDocument() {
     const [width, height] = [bmp.width, bmp.height];
     bmp.close();
     const corners = await detectCorners(blob);
-    const quality = await measureImageQuality(blob);
+    // The level controls the browser pre-check through the session bootstrap;
+    // an absent policy deliberately falls back to the legacy defaults.
+    const quality = await measureImageQuality(blob, journey.bootstrap?.quality);
     const p: Pending = {
       blob,
       width,

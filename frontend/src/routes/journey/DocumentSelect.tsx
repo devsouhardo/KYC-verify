@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
-import { Icon, type IconName } from "../../components/Icon";
+import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
-import { isDocumentType, type DocumentType } from "../../lib/api";
+import type { DocumentType } from "../../lib/api";
 import { journey } from "../../lib/journey";
 import s from "./DocumentSelect.module.css";
 
@@ -13,22 +13,25 @@ const STEPS = [
   { id: "result", label: "Result" },
 ];
 
-/** Everything the level config can ask for. The session only offers the subset
-    in `documents`; an unknown id from the server is ignored rather than shown
-    as a raw slug. */
-const DOCS: Record<DocumentType, { icon: IconName; name: string; note: string }> = {
-  bd_nid_smart: { icon: "id", name: "National ID (smart card)", note: "We'll need the front and back." },
-  bd_nid_old: { icon: "id", name: "National ID (laminated)", note: "We'll need the front and back." },
-  passport: { icon: "doc", name: "Passport", note: "We'll need just the photo page." },
-  bd_dl: { icon: "id", name: "Driving licence", note: "We'll need the front and back." },
-};
+/** Present a registry ID without maintaining a second client-side catalogue.
+    The exact ID remains the radio value sent back to the API. */
+function documentLabel(type: DocumentType): string {
+  return type
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(" ");
+}
 
 export function DocumentSelect() {
   const navigate = useNavigate();
   const [selected, setSelected] = useState<DocumentType | "">("");
 
-  const offered = (journey.bootstrap?.documents ?? []).filter(isDocumentType);
-  const docs: DocumentType[] = offered.length ? offered : ["bd_nid_smart"];
+  // The API owns the enabled registry and level selection. Do not filter this
+  // list through a stale client allowlist; wave additions must appear here on
+  // their first session. Keep only the legacy fallback for a pre-bootstrap
+  // render before ResolveSession has populated journey.bootstrap.
+  const docs: DocumentType[] = journey.bootstrap?.documents ?? ["bd_nid_smart"];
 
   // A single allowed document is not a choice — don't make the applicant tap
   // through a one-option list.
@@ -71,7 +74,6 @@ export function DocumentSelect() {
 
         <div className={`${s.group} stagger`} role="radiogroup" aria-labelledby="doc-heading">
           {docs.map((type) => {
-            const d = DOCS[type];
             const isSel = selected === type;
             return (
               <label key={type} className={s.option}>
@@ -85,11 +87,11 @@ export function DocumentSelect() {
                 />
                 <span className={`${s.card} ${isSel ? s.selected : ""}`}>
                   <span className="icon-chip" aria-hidden="true">
-                    <Icon name={d.icon} size={24} />
+                    <Icon name="id" size={24} />
                   </span>
                   <span className={s.text}>
-                    <span className={`t-body-strong ${s.name}`}>{d.name}</span>
-                    <span className={`t-small ${s.note}`}>{d.note}</span>
+                    <span className={`t-body-strong ${s.name}`}>{documentLabel(type)}</span>
+                    <span className={`t-small ${s.note}`}>We&apos;ll guide you through the required photos.</span>
                   </span>
                   <span className={`${s.dot} ${isSel ? s.dotOn : ""}`} aria-hidden="true">
                     <Icon name="check" size={16} />
