@@ -1,0 +1,22 @@
+{
+  "id": "ae_eid",
+  "name": "United Arab Emirates Emirates ID",
+  "country": "AE",
+  "class": "national_id",
+  "enabled": true,
+  "sides": ["front", "back"],
+  "fields": [
+    {"name": "full_name", "type": "string", "validators": ["required"]},
+    {"name": "date_of_birth", "type": "date", "validators": ["required"]},
+    {"name": "id_number", "type": "string", "validators": ["required"]},
+    {"name": "expires", "type": "date", "validators": []}
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": ["united arab emirates", "identity card"],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [103, 72, 125]
+  }
+}

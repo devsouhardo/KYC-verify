@@ -85,6 +85,12 @@ STYLE = {
     "eg_nid": {**colours(129), "title": "ARAB REPUBLIC OF EGYPT", "tag": "NID"},
     "mx_ine": {**colours(159), "title": "INSTITUTO NACIONAL ELECTORAL", "tag": "INE"},
     "br_rg": {**colours(188), "title": "REPUBLICA FEDERATIVA DO BRASIL", "tag": "RG"},
+    # G11.2 wave 1, batch 3.
+    "co_cedula": {**colours(218), "title": "REPUBLICA DE COLOMBIA", "tag": "CC"},
+    "tr_kimlik": {**colours(252), "title": "TURKIYE CUMHURIYETI", "tag": "TCKK"},
+    "sa_nid": {**colours(271), "title": "KINGDOM OF SAUDI ARABIA", "tag": "NID"},
+    "ae_eid": {**colours(306), "title": "UNITED ARAB EMIRATES", "tag": "EID"},
+    "my_mykad": {**colours(337), "title": "MALAYSIA ▪ KAD PENGENALAN", "tag": "MYKAD"},
 }
 
 FONT_CANDIDATES = [
