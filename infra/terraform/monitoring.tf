@@ -113,8 +113,8 @@ resource "google_logging_metric" "watchlist_age" {
   name   = "veritas/watchlist_age_hours"
   filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND jsonPayload.event=\"watchlist_freshness\""
   metric_descriptor {
-    metric_kind = "GAUGE"
-    value_type  = "DOUBLE"
+    metric_kind = "DELTA"
+    value_type  = "DISTRIBUTION"
     unit        = "h"
     labels {
       key         = "list"
@@ -122,7 +122,18 @@ resource "google_logging_metric" "watchlist_age" {
       description = "ofac | un | eu"
     }
   }
-  value_extractor  = "EXTRACT(jsonPayload.age_hours)"
+  # A distribution, not a gauge, because that is the only logs-based shape a
+  # value can be extracted into. The job reports one point per list per run, so
+  # the distribution in any hour holds that run's age and the p99 below reads
+  # back as "the age the job last reported".
+  value_extractor = "EXTRACT(jsonPayload.age_hours)"
+  bucket_options {
+    exponential_buckets {
+      num_finite_buckets = 24
+      growth_factor      = 1.4
+      scale              = 1
+    }
+  }
   label_extractors = { "list" = "EXTRACT(jsonPayload.list)" }
 }
 
@@ -136,7 +147,7 @@ resource "google_monitoring_alert_policy" "watchlist_staleness" {
       filter = "metric.type = \"logging.googleapis.com/user/veritas/watchlist_age_hours\" AND resource.type = \"cloud_run_revision\""
       aggregations {
         alignment_period     = "3600s"
-        per_series_aligner   = "ALIGN_MAX"
+        per_series_aligner   = "ALIGN_PERCENTILE_99"
         cross_series_reducer = "REDUCE_MAX"
         group_by_fields      = ["metric.label.list"]
       }
@@ -151,9 +162,11 @@ resource "google_monitoring_alert_policy" "watchlist_staleness" {
       filter = "metric.type = \"logging.googleapis.com/user/veritas/watchlist_age_hours\" AND resource.type = \"cloud_run_revision\""
       aggregations {
         alignment_period   = "3600s"
-        per_series_aligner = "ALIGN_MAX"
+        per_series_aligner = "ALIGN_PERCENTILE_99"
       }
-      duration = "86400s"
+      # 23h30m is the API ceiling on an absence window; a day of silence from a
+      # daily job is the signal either way.
+      duration = "84600s"
     }
   }
 }
@@ -260,10 +273,12 @@ resource "google_monitoring_alert_policy" "credential_divergence" {
         fetch cloud_run_revision
         | metric 'logging.googleapis.com/user/veritas/vc_volume'
         | align delta(1h)
-        | group_by [metric.vc_event],
-            [value_vc_volume_aggregate: aggregate(value.vc_volume)]
-        | { filter metric.vc_event == 'issued'; filter metric.vc_event == 'approved' }
-        | sub | condition val() > 5 '1'
+        | group_by [metric.vc_event], [v: aggregate(value.vc_volume)]
+        | { filter metric.vc_event == 'issued' | group_by [], [issued: aggregate(v)]
+          ; filter metric.vc_event == 'approved' | group_by [], [approved: aggregate(v)] }
+        | outer_join 0, 0
+        | value [diff: val(0) - val(1)]
+        | condition diff > 5
       EOT
     }
   }
