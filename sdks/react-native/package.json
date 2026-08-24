@@ -16,7 +16,11 @@
     "build": "tsc",
     "test": "node --test lib/index.test.js",
     "example:typecheck": "tsc -p example",
-    "pack:check": "npm pack --dry-run"
+    "pack:check": "npm pack --dry-run",
+    "example:host": "node scripts/example-host.mjs host",
+    "example:android": "node scripts/example-host.mjs android",
+    "example:ios": "node scripts/example-host.mjs ios",
+    "example:check": "node scripts/example-host.mjs check"
   },
   "peerDependencies": {
     "react": "*",
