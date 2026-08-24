@@ -307,6 +307,7 @@ function checkSource() {
     "LivenessCapture.swift",
     "VeritasSDK.swift",
   ];
+  if (existsSync(join(iosSdkRoot, "UploadCompression.swift"))) swiftSources.push("UploadCompression.swift");
   if (hasStaticIosBackgroundTaskRegistration()) swiftSources.push("OfflineUploadQueue.swift");
   const missingLinks = swiftSources.filter((name) => {
     const path = join(exampleRoot, "Sources/VeritasSDK", name);
