@@ -51,7 +51,9 @@ echo "Applying offline capture profile"
 "$ADB_BIN" -s "$AVD_SERIAL" shell svc wifi disable
 "$ADB_BIN" -s "$AVD_SERIAL" shell svc data disable
 "$ADB_BIN" -s "$AVD_SERIAL" shell settings put global airplane_mode_on 1
-"$ADB_BIN" -s "$AVD_SERIAL" shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null
+if ! "$ADB_BIN" -s "$AVD_SERIAL" shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state true >/dev/null 2>&1; then
+  echo "AIRPLANE_MODE broadcast is protected on this emulator; settings + svc controls remain active" >&2
+fi
 
 echo "Driving host capture while offline"
 sh -c "$CAPTURE_COMMAND"
@@ -66,7 +68,9 @@ echo "Applying 2G profile before reconnect"
 
 echo "Reconnecting; WorkManager delivers the persisted JPEG and the host resumes its persisted decision continuation"
 "$ADB_BIN" -s "$AVD_SERIAL" shell settings put global airplane_mode_on 0
-"$ADB_BIN" -s "$AVD_SERIAL" shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null
+if ! "$ADB_BIN" -s "$AVD_SERIAL" shell am broadcast -a android.intent.action.AIRPLANE_MODE --ez state false >/dev/null 2>&1; then
+  echo "AIRPLANE_MODE broadcast is protected on this emulator; settings + svc controls remain active" >&2
+fi
 "$ADB_BIN" -s "$AVD_SERIAL" shell svc wifi enable
 "$ADB_BIN" -s "$AVD_SERIAL" shell svc data enable
 
