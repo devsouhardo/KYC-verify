@@ -1,0 +1,6 @@
+# Test-only dependencies for the e2e gate. Deliberately NOT in
+# services/api/requirements.txt: that file is the API container's runtime
+# image, and nothing here ships to production.
+#
+# Installed into .venv by scripts/setup.sh.
+schemathesis>=4.0,<5    # property-based check of /v1 against its own openapi.json

@@ -4,15 +4,19 @@
 # shared static Hetzner box via crabbox. See "Crabbox" in CLAUDE.md.
 #
 #   bash cbx.sh up   <name>            # sync + setup.sh on the box → STACK READY
-#   bash cbx.sh test <name>            # scripts/check.sh on the box (pytest + tsc)
+#   bash cbx.sh test <name>            # scripts/check.sh on the box (api+face pytest, frontend tests+bundle)
+#   bash cbx.sh sql  <name>            # scripts/sql-gate.sh: alembic up/down/up + SQLStore tests
+#   bash cbx.sh face <name>            # e2e/face-service.sh against the running face container
 #   bash cbx.sh android <name>         # sdks/android: ./gradlew build (AAR + unit tests + lint)
 #   bash cbx.sh apk  <name>            # sdks/android: the Firebase Test Lab artifact
-#   bash cbx.sh rn   <name>            # sdks/react-native: build + test + example typecheck + pack guard
-#   bash cbx.sh tf   <name>            # infra/check.sh: terraform fmt/validate + trivy
+#   bash cbx.sh ios  <name>            # sdks/ios: swift build+test on Linux, in Docker (the CI half)
+#   bash cbx.sh rn   <name>            # sdks/react-native: build + test + example typecheck + pack + contract
+#   bash cbx.sh contract <name>        # the shared event contract + the RN package guard
+#   bash cbx.sh tf   <name>            # infra/check.sh: terraform fmt/validate + trivy (required)
 #   bash cbx.sh spec <name> [project]  # e2e/specs: journey | journey-blur | web-sdk | dashboard
 #   bash cbx.sh quick <name>           # quick in-memory stack on :8001/:8089 (what dashboard specs need)
-#   bash cbx.sh ios  <name>            # refused here — macOS only, see CLAUDE.md
 #   bash cbx.sh e2e  <name>            # e2e/run.sh on the box against the running stack
+#   bash cbx.sh gate <name>            # every surface the box can gate, in one run (see below)
 #   bash cbx.sh logs <name>            # tail setup/GUI logs
 #   bash cbx.sh tunnel <name> &        # localhost:8000/:8088 → box (use YOUR browser)
 #   bash cbx.sh pw   <name> -- <args>  # playwright-cli IN the box workdir
@@ -24,6 +28,7 @@ set -euo pipefail
 API_PORT=8000                        # compose host ports are fixed in docker-compose.yml
 GUI_PORT=8088
 GCS_PORT=4588                        # floci-gcp; the browser PUTs its captures straight at it
+FACE_PORT=8100                       # the face container, direct (docker-compose.yml)
 QUICK_API_PORT=8001                  # quick mode runs beside compose, never instead of it
 QUICK_GUI_PORT=8089
 TUNNEL_PORTS="8000:localhost:8000 8088:localhost:8088 4588:localhost:4588 8001:localhost:8001 8089:localhost:8089"
@@ -47,11 +52,27 @@ up)
 
 test)   crabbox run -- ./scripts/check.sh ;;
 
+# The migration gate, which lived only in GitHub Actions: alembic up/down/up on
+# a throwaway Postgres, then the 22 SQLStore integration tests that skip
+# themselves whenever no DSN is set (and did, in every local run).
+sql)    crabbox run -- ./scripts/sql-gate.sh ;;
+
+# The one gate that actually talks to services/face. Everything else passes
+# with the container stopped — `_doc_quality` and `_tamper_signals` fail open
+# by design, so the whole e2e suite went green on a dead face service.
+face)   crabbox run -- bash -c \
+          "FACE_URL=http://localhost:${FACE_PORT} GCS_URL=http://localhost:${GCS_PORT} ./e2e/face-service.sh" ;;
+
 # Compile → AAR → JVM unit tests → lint. The box carries the Android SDK at
 # ~/Android/Sdk; Gradle comes from the checked-in wrapper, so nothing to
 # install. Instrumented tests are NOT here: no /dev/kvm on the box means no
 # emulator — they stay a local device gate (CLAUDE.md → Mobile SDKs).
-android) crabbox run -- bash -c 'cd sdks/android && ANDROID_HOME=$HOME/Android/Sdk ./gradlew build --console=plain' ;;
+# `build` alone never compiles src/androidTest — it only builds that source
+# set's lint model — so all 628 lines of instrumented tests could fail to
+# compile and every gate stayed green. assembleDebugAndroidTest compiles them
+# (23s warm). Running them still needs a device; compiling them does not.
+android) crabbox run -- bash -c 'set -e; cd sdks/android && export ANDROID_HOME=$HOME/Android/Sdk \
+          && ./gradlew build --console=plain && ./gradlew assembleDebugAndroidTest --console=plain' ;;
 
 # The one thing the box CAN do for the instrumented suite: build its APK. It is
 # self-instrumenting, so it is both --app and --test to Firebase Test Lab.
@@ -59,10 +80,23 @@ android) crabbox run -- bash -c 'cd sdks/android && ANDROID_HOME=$HOME/Android/S
 apk)    crabbox run -- bash -c 'cd sdks/android && ANDROID_HOME=$HOME/Android/Sdk ./gradlew assembleDebugAndroidTest --console=plain \
           && ls -la build/outputs/apk/androidTest/debug/*.apk' ;;
 
-rn)     crabbox run -- bash -c 'cd sdks/react-native && npm ci --no-audit --no-fund && npm run build && npm test \
-          && npm run example:typecheck && cd ../.. && python3 sdks/scripts/check-rn-package.py' ;;
+# The contract check rides along: the verify skill pairs Contract with npm test
+# for an RN diff, and an agent that ran only this target used to skip the one
+# gate that catches an event rename across the four SDKs.
+rn)     crabbox run -- bash -c 'set -e; cd sdks/react-native && npm ci --no-audit --no-fund && npm run build && npm test \
+          && npm run example:typecheck && cd ../.. && python3 sdks/scripts/check-rn-package.py \
+          && python3 sdks/scripts/check-event-contract.py' ;;
 
-tf)     crabbox run -- ./infra/check.sh ;;
+# The cross-SDK gates on their own, for a diff that touches the contract but no
+# single SDK (sdks/README-contract.md, frontend/public/veritas.js, docs/integration.html).
+contract) crabbox run -- bash -c 'set -e; python3 sdks/scripts/check-event-contract.py \
+          && python3 sdks/scripts/check-rn-package.py' ;;
+
+# REQUIRE_TRIVY: infra/check.sh skips the policy scan and still prints PASS
+# when trivy is absent, and two docs describe this target as running it. The
+# box has trivy, so a skip here means the box changed, not that the scan is
+# optional.
+tf)     crabbox run -- bash -c 'REQUIRE_TRIVY=1 ./infra/check.sh' ;;
 
 # Browser e2e against the stack that is already up. Deliberately DOES sync:
 # specs change constantly, and a run of yesterday's spec against today's code
@@ -75,33 +109,91 @@ spec)   PROJECT="${3:-}"
           dashboard) SPEC_API=$QUICK_API_PORT; SPEC_GUI=$QUICK_GUI_PORT ;;
           *)         SPEC_API=$API_PORT;       SPEC_GUI=$GUI_PORT ;;
         esac
+        # set -e matters here: without it a failed fixture build fell through into
+        # the Playwright run, and journey-blur then passed for the wrong reason —
+        # Chromium substitutes its own fake device for a missing
+        # --use-file-for-fake-video-capture file, and the quality gate rejects
+        # that too, which is the spec's only assertion.
+        # `up` builds images and the GUI but never a venv, and the venv is a sync
+        # exclude — so on a fresh box workdir the fixture build had no python.
         crabbox run -- bash -c \
-          "cd e2e && { [ -d node_modules ] || npm ci --no-audit --no-fund; }; \
+          "set -e; \
+           [ -x .venv/bin/python ] || ./scripts/setup.sh; \
+           cd e2e && { [ -d node_modules ] || npm ci --no-audit --no-fund; }; \
            npx playwright install --with-deps chromium >/dev/null 2>&1 || npx playwright install chromium; \
            [ -f fixtures/camera/bd_nid_smart-front-clean.y4m ] \
              || ../.venv/bin/python fixtures/make-camera-feed.py --tier clean --index 00; \
            [ -f fixtures/camera/bd_nid_smart-front-defocus8.y4m ] \
              || ../.venv/bin/python fixtures/make-camera-feed.py --tier clean --index 00 --blur 8; \
            API_URL=http://localhost:${SPEC_API} GUI_URL=http://localhost:${SPEC_GUI} \
-           GCS_URL=http://localhost:${GCS_PORT} \
+           GCS_URL=http://localhost:${GCS_PORT} CI=1 \
            npx playwright test ${PROJECT:+--project=$PROJECT}" ;;
 
 # Quick mode (VERITAS_LOCAL=1) on its own ports, so it can sit beside compose.
 # The dashboard specs need it: _dashboard_auth only trusts X-Dev-Customer here.
 quick)  crabbox run -- bash -c "QUICK_API_PORT=${QUICK_API_PORT} QUICK_GUI_PORT=${QUICK_GUI_PORT} ./scripts/quick-box.sh" ;;
 
-# Not a TODO — a fact. There is no macOS on the box and no way to put one there.
-ios)    echo "✗ iOS cannot run on crabbox: no macOS, and Xcode does not exist for Linux."
-        echo "  The gate is ./sdks/scripts/ios-e2e.sh on @nasifsafwan's Mac (CLAUDE.md -> Mobile SDKs)."
-        echo "  What the box CAN check is the Linux build, which CI already does — and that only"
-        echo "  compiles the capture *out*, because every Apple framework is behind #if canImport."
-        exit 2 ;;
+# There is no macOS on the box and no way to put one there — but there is
+# Docker, and swift on Linux compiles this package. That is the same half CI
+# compiles, and it is not nothing: JourneyClient, OfflineUploadQueue and the
+# quality thresholds are ~1200 lines of pure Foundation that had no runnable
+# gate anywhere before a push. Run that half here; name the half it cannot
+# reach rather than refusing the whole surface.
+# First run pulls the ~1.5 GB swift image; .build stays out of the sync.
+ios)    crabbox run -- bash -c \
+          'docker run --rm -v "$PWD/sdks/ios":/pkg -w /pkg swift:5.9-jammy swift test' \
+        && cat <<'EOT'
+
+⚠ Linux only — every Apple framework in this package is behind #if canImport,
+  so AVFoundation capture, the UIKit/SwiftUI overlays and BackgroundTasks were
+  compiled OUT of the run above. A symbol that exists only on a Mac still
+  passes here, and 3 tests skip themselves for the same reason.
+  The full gate is ./sdks/scripts/ios-e2e.sh on @nasifsafwan's Mac, and
+  --device is the only thing that ever touches a camera (the Simulator has none).
+EOT
+        ;;
 
 # Syncs first, for the same reason `spec` does: running the previous version of
 # a test script against the current stack reports on neither.
 e2e)    crabbox run -- bash -c \
           "API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} GUI_URL=http://localhost:${GUI_PORT} \
-           GCS_URL=http://localhost:${GCS_PORT} ./e2e/run.sh" ;;
+           GCS_URL=http://localhost:${GCS_PORT} FACE_URL=http://localhost:${FACE_PORT} \
+           E2E_REQUIRE_ALL=1 ./e2e/run.sh" ;;
+
+# Every surface the box can gate, cheapest first, stopping at the first red.
+# This is the answer to "did I miss a service?" — the list is the repo's
+# services, and the two it cannot reach are named at the end rather than
+# quietly absent. Run `up` first (and `quick` too, for the dashboard specs).
+gate)
+  echo "▸ gate: every surface the box can reach. Needs \`up\` (and \`quick\` for the dashboard specs)."
+  for t in contract tf test sql face e2e rn ios android; do
+    echo; echo "══════ cbx.sh $t $NAME"
+    bash "$0" "$t" "$NAME" || { echo "✗ gate FAILED at: $t"; exit 1; }
+  done
+  for project in journey journey-blur web-sdk dashboard; do
+    echo; echo "══════ cbx.sh spec $NAME $project"
+    bash "$0" spec "$NAME" "$project" || { echo "✗ gate FAILED at: spec $project"; exit 1; }
+  done
+  cat <<'EOT'
+
+✓ gate PASS — every surface the box can reach.
+
+  NOT covered here. Both are hardware, not gaps in the harness:
+    · iOS past the Linux half — Xcode, the Simulator and a device all need
+      macOS: ./sdks/scripts/ios-e2e.sh on @nasifsafwan's Mac.
+    · Android instrumented tests — no /dev/kvm on the box, so no AVD boots:
+      ./sdks/scripts/android-e2e.sh on an emulator or a plugged-in phone
+      (`cbx.sh apk` builds the Firebase Test Lab artifact here).
+EOT
+  ;;
+
+# Schemathesis against the API's own /v1/openapi.json. NOT in `gate`: it is red
+# today for a pre-existing reason — the published schema under-declares its own
+# error responses (400/404 on operations documented as 200/422 only) — and a
+# gate nobody can turn green is a gate everybody learns to skip. Run it on a
+# /v1 shape change and read the findings.
+api-contract) crabbox run -- bash -c \
+          "API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} ./e2e/api-contract.sh" ;;
 
 logs)   ssh "$SSH_ALIAS" "tail -40 /tmp/setup-${REPO}.log /tmp/dev-${REPO}.log 2>/dev/null" ;;
 
@@ -130,5 +222,5 @@ down)
   crabbox stop --id 46-62-232-186 2>/dev/null | tail -1 || true
   ;;
 
-*)      echo "usage: bash cbx.sh {up|quick|test|android|apk|rn|tf|e2e|spec|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
+*)      echo "usage: bash cbx.sh {up|quick|test|sql|face|android|apk|ios|rn|contract|tf|e2e|spec|gate|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
 esac

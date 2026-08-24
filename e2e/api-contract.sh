@@ -12,14 +12,19 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${API_URL:?}" "${TEST_KEY:?}"
 
-command -v schemathesis >/dev/null || { echo "schemathesis not installed — pip install schemathesis"; exit 1; }
+# Prefer the repo venv: scripts/setup.sh installs it there from
+# e2e/requirements.txt, so this runs without a global install.
+SCHEMATHESIS="$(cd .. && pwd)/.venv/bin/schemathesis"
+[ -x "$SCHEMATHESIS" ] || SCHEMATHESIS="$(command -v schemathesis || true)"
+[ -n "$SCHEMATHESIS" ] && [ -x "$SCHEMATHESIS" ] \
+  || { echo "schemathesis not installed — run ./scripts/setup.sh"; exit 1; }
 
 # Read-only operations only. The generated bodies are nonsense by design, and
 # pointing them at POST /v1/sessions would fill the store with junk sessions
 # and bill metered counters on a live environment.
 # ponytail: -E filters by operation path; widen it once there is a scratch
 # customer whose junk can be dropped.
-schemathesis run "$API_URL/v1/openapi.json" \
+"$SCHEMATHESIS" run "$API_URL/v1/openapi.json" \
   --url "$API_URL" \
   --header "Authorization: Bearer $TEST_KEY" \
   --include-method GET \

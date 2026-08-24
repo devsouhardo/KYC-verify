@@ -130,6 +130,117 @@ jobs:
         if: failure()
         run: tail -50 /tmp/api.log
 
+  # The browser gate. Until this job existed the four Playwright specs — the
+  # only thing in the repo that drives getUserMedia -> the on-device quality
+  # gate -> a V4-signed PUT — ran only when a human typed `bash cbx.sh spec`,
+  # so a capture or dashboard regression reached main green.
+  #
+  # No face container here, deliberately: the capture specs stop at the upload
+  # (the session sits at doc_captured), so they need the API, the bucket and the
+  # GUI — not the 2.8 GB vision image. services/face has its own gate,
+  # e2e/face-service.sh, which needs compose and runs on the box.
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: x
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      gcs:
+        image: floci/floci-gcp:latest
+        ports: ["4588:4588"]
+    env:
+      VERITAS_SQL_DSN: postgresql://postgres:x@localhost:5432/postgres
+      GCP_PROJECT: local
+      STORAGE_EMULATOR_HOST: http://localhost:4588
+      STORAGE_PUBLIC_HOST: http://localhost:4588
+      # The origin the uploads bucket must allow — the browser PUTs from here.
+      VERIFY_BASE_URL: http://localhost:8088
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/api/requirements.txt
+      - run: pip install -q -r services/api/requirements.txt
+      # The camera feeds are rendered through the same capture_sim the tamper
+      # fixtures use; it needs numpy + Pillow and nothing else.
+      - run: pip install -q -r <(grep -E '^(numpy|Pillow)' services/face/requirements.txt)
+      - run: alembic -c migrations/alembic.ini upgrade head
+
+      # Two APIs, because two auth models: the capture specs need real cloud
+      # paths (VERITAS_LOCAL=0) for a signed PUT, and the dashboard specs need
+      # quick mode, where `_dashboard_auth` trusts X-Dev-Customer. Same reason
+      # scripts/quick-box.sh exists on the shared box.
+      - name: Start both APIs
+        run: |
+          cd services/api
+          VERITAS_LOCAL=0 VERITAS_SEED=1 VERITAS_CORS=1 \
+            nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/api.log 2>&1 &
+          env -u VERITAS_SQL_DSN VERITAS_LOCAL=1 VERITAS_SEED=1 VERIFY_BASE_URL=http://localhost:8088 \
+            nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 >/tmp/quick.log 2>&1 &
+          for port in 8000 8001; do
+            for _ in $(seq 1 40); do
+              curl -sf "http://127.0.0.1:$port/health" >/dev/null && ok=1 && break
+              sleep 1
+            done
+            [ -n "${ok:-}" ] || { echo "API on $port never came up:"; cat /tmp/api.log /tmp/quick.log; exit 1; }
+            unset ok
+          done
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build and serve the GUI
+        run: |
+          cd frontend && npm ci --no-audit --no-fund && npm run build
+          # dist, never src: a static server cannot run /src/main.tsx.
+          nohup python3 -m http.server 8088 -d dist >/tmp/gui.log 2>&1 &
+          for _ in $(seq 1 20); do curl -sf http://localhost:8088/index.html >/dev/null && exit 0; sleep 1; done
+          echo "GUI never came up"; cat /tmp/gui.log; exit 1
+
+      - name: Camera feeds
+        run: |
+          python3 e2e/fixtures/make-camera-feed.py --tier clean --index 00
+          python3 e2e/fixtures/make-camera-feed.py --tier clean --index 00 --blur 8
+      - name: Playwright
+        run: cd e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+
+      # Capture, refusal and the embed against the real-paths API.
+      - name: journey / journey-blur / web-sdk
+        run: cd e2e && npx playwright test --project=journey --project=journey-blur --project=web-sdk
+        env:
+          API_URL: http://localhost:8000
+          GUI_URL: http://localhost:8088
+          GCS_URL: http://localhost:4588
+      # The dashboard against quick mode, same GUI bundle.
+      - name: dashboard
+        run: cd e2e && npx playwright test --project=dashboard
+        env:
+          API_URL: http://localhost:8001
+          GUI_URL: http://localhost:8088
+
+      - name: Traces, video and API logs on failure
+        if: failure()
+        run: tail -60 /tmp/api.log /tmp/quick.log /tmp/gui.log || true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-e2e-artifacts
+          path: |
+            e2e/artifacts/playwright/
+            e2e/playwright-report/
+          retention-days: 7
+
   # Terraform is applied straight to the live project by cloudbuild.yaml, so
   # until this job existed a malformed resource or a dropped `cors` block
   # reached production first. Offline: `init -backend=false`, no credentials,

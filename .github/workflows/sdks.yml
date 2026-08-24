@@ -4,9 +4,12 @@ name: SDKs
 on:
   push:
     branches: [dev]
-    paths: ["sdks/**", "docs/integration.html", ".github/workflows/sdks.yml"]
+    # veritas.js is the reference implementation check-event-contract.py compares
+    # the three native SDKs against — without it here, the Web SDK could rename an
+    # event and drift from all three with no job running.
+    paths: ["sdks/**", "frontend/public/veritas.js", "docs/integration.html", ".github/workflows/sdks.yml"]
   pull_request:
-    paths: ["sdks/**", "docs/integration.html", ".github/workflows/sdks.yml"]
+    paths: ["sdks/**", "frontend/public/veritas.js", "docs/integration.html", ".github/workflows/sdks.yml"]
 
 jobs:
   contract-check:
@@ -40,6 +43,12 @@ jobs:
       # The instrumented tests need an emulator or a device and stay a local
       # gate — see sdks/android/README.md.
       - run: ./gradlew build
+        working-directory: sdks/android
+      # `build` builds only the androidTest LINT MODEL, never its Kotlin — so
+      # the 628 lines of instrumented tests were compiled by nothing and could
+      # rot into a non-compiling state with every gate green. Running them needs
+      # a device (no /dev/kvm on crabbox, none here); compiling them does not.
+      - run: ./gradlew assembleDebugAndroidTest
         working-directory: sdks/android
 
   react-native:

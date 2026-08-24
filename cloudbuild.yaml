@@ -3,8 +3,8 @@
 # terraform apply -> firebase hosting -> e2e smoke against the live API.
 #
 # Loop-safe by construction: nothing in this build writes back to GitHub,
-# so a build can never retrigger itself. Dev pushes run cloudbuild.ci.yaml
-# (tests only, no deploy).
+# so a build can never retrigger itself. Dev pushes run GitHub Actions
+# (.github/workflows/ci.yml) — no Cloud Build config, no deploy.
 steps:
   - id: test-api
     name: python:3.12-slim
@@ -12,9 +12,22 @@ steps:
     args:
       - -c
       - |
-        cd services/api && pip install -q -r requirements.txt \
-        && VERITAS_LOCAL=1 python -m pytest tests/ -q \
-        && cd ../face && python -m pytest tests/ -q
+        set -e
+        cd services/api && pip install -q -r requirements.txt
+        VERITAS_LOCAL=1 python -m pytest tests/ -q
+        # The face vision tests importorskip cv2/numpy/PIL, and none of the
+        # three is in the API requirements — so until this install existed the
+        # deploy gate ran the face suite over its non-vision subset and went
+        # green. That is the PR #135 regression ci.yml was patched for, still
+        # live on the only path that reaches production. Versions come from the
+        # face requirements so they cannot drift; insightface/onnxruntime stay
+        # out (they live in the face image, no test imports them).
+        pip install -q -r <(grep -E '^(numpy|opencv-python-headless|Pillow)' ../face/requirements.txt)
+        cd ../face
+        # The import is the guard: a missing vision dep must fail the deploy,
+        # never quietly shrink the suite back to what it can still run.
+        python -c "import cv2, numpy, PIL"
+        python -m pytest tests/ -q
 
   - id: build-api
     name: gcr.io/cloud-builders/docker
@@ -69,15 +82,26 @@ steps:
         VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini upgrade head
         VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini current
 
+  # `apply -auto-approve` against the live project used to be the first time
+  # anyone — human or machine — saw what the change did. The plan is now printed
+  # first, and `-out` makes the apply run exactly the plan that was shown rather
+  # than re-planning against whatever the project looks like a moment later.
+  # A destroy/replace is now readable in the build log instead of being
+  # reconstructed from the damage.
   - id: terraform
     name: hashicorp/terraform:1.9
     entrypoint: sh
     args:
       - -c
       - |
-        cd infra/terraform && terraform init -input=false -backend-config="bucket=$PROJECT_ID-tfstate" \
-        && terraform apply -auto-approve -input=false \
-             -var-file=envs/dev.tfvars -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
+        set -e
+        cd infra/terraform
+        terraform init -input=false -backend-config="bucket=$PROJECT_ID-tfstate"
+        terraform plan -input=false -out=tfplan \
+          -var-file=envs/dev.tfvars -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
+        echo "──────── the plan this build is about to apply ────────"
+        terraform show -no-color tfplan
+        terraform apply -input=false tfplan
 
   - id: hosting
     name: node:22

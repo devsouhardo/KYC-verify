@@ -47,11 +47,20 @@ test.describe("ops dashboard", () => {
     await page.goto(entryURL({ customer: "" }));
     await page.getByRole("link", { name: /sign in to dashboard/i }).click();
 
+    // First prove we actually got to the gated route. Without this the test
+    // could not fail: "the reference is absent" and "something says sign in"
+    // are both true of the LANDING page we just clicked away from, so a click
+    // that navigated nowhere passed exactly like a gate that held.
+    await expect(page).toHaveURL(/\/dashboard/);
+
     // The session exists and belongs to cus_local. An unauthenticated operator
     // must not see it — asserting the absence of the reference is the whole
     // point, because "the page looked like a login" is not the same as "the
     // data did not leak".
     await expect(page.getByText(reference)).toHaveCount(0);
+    // ...and we are not inside the signed-in shell at all: that shell is what
+    // carries the Sessions nav the first test clicks.
+    await expect(page.getByRole("link", { name: "Sessions", exact: true })).toHaveCount(0);
     await expect(page.getByText(/sign in|sign-in/i).first()).toBeVisible();
   });
 });

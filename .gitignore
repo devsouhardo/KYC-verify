@@ -9,6 +9,7 @@ frontend/dist/
 e2e/artifacts/
 sdks/react-native/node_modules/
 sdks/react-native/lib/
+sdks/react-native/example/.generated/
 sdks/android/.gradle/
 sdks/android/build/
 sdks/android/local.properties
@@ -30,3 +31,4 @@ e2e/fixtures/golden/local/
 e2e/node_modules/
 e2e/fixtures/camera/
 e2e/playwright-report/
+e2e/.schemathesis/
