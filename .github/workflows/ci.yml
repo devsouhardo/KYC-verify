@@ -142,5 +142,9 @@ jobs:
         with:
           terraform_version: "1.9.8"
           terraform_wrapper: false
-      - uses: aquasecurity/setup-trivy@v0.2.3
+      # Pinned: the action tag must exist (v0.2.3 never did), and a floating
+      # trivy would let a new upstream check turn main red with no diff behind it.
+      - uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: v0.74.0
       - run: REQUIRE_TRIVY=1 ./infra/check.sh
