@@ -69,6 +69,80 @@ xcodebuild test -scheme VeritasSDK \
 The maintainer-machine Xcode/Simulator route is also documented in the
 [repository contribution guide](../../CONTRIBUTING.md).
 
+## Offline queue and low-bandwidth mode
+
+`JourneyClient.putOrQueue` JPEG-compresses a frame and writes it to the
+app-private `OfflineUploadQueue` when the signed-slot request or PUT is
+unavailable. The queue stores metadata and compressed bytes durably (and marks
+its Application Support directory excluded from backup), requests a
+fresh signed slot after relaunch, and uses exponential persisted backoff while
+`BGTaskScheduler` supplies background execution. Register the stable identifier
+in the host app's `BGTaskSchedulerPermittedIdentifiers`, then call the static
+registration API from `AppDelegate` during application launch. Registration at
+this point is required: constructing a capture queue later does not register a
+launch handler.
+
+The SDK's documented default identifier is
+`com.veritas.sdk.offline-upload`. The host must expose it in `Info.plist` (the
+#72 React Native host generator adds this entry exactly):
+
+```xml
+<key>BGTaskSchedulerPermittedIdentifiers</key>
+<array>
+  <string>com.veritas.sdk.offline-upload</string>
+</array>
+```
+
+For a Swift AppDelegate:
+
+```swift
+import VeritasSDK
+
+func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+) -> Bool {
+    OfflineUploadQueue.registerBackgroundTask()
+    // Continue host/React Native initialization only after registration.
+    return true
+}
+```
+
+For the React Native 0.76 Objective-C++ AppDelegate used by the repository host:
+
+```objc
+#import <VeritasSDK/VeritasOfflineUploadQueue.h>
+
+- (BOOL)application:(UIApplication *)application
+    didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
+{
+  VeritasRegisterOfflineUploadBackgroundTask();
+  return [super application:application didFinishLaunchingWithOptions:launchOptions];
+}
+```
+
+The static registration call is idempotent within a process. Its handler
+creates and retains a queue at the SDK's stable default Application Support
+root until drain completion or task expiration, so it remains valid even when
+no capture/module object survived the relaunch.
+
+After relaunch, call `drain` while the app is active and consume
+`consumeEvents()`. An expired queued session yields the contract's
+`completed:expired` event and `requiresReinvite`; the host should show its
+re-invite prompt and ask its backend to mint a new session. The Android
+offline, kill/relaunch, reconnect, and 2G-profile command path is documented
+in [`sdks/scripts/offline-queue-device-test.sh`](../scripts/offline-queue-device-test.sh)
+for the Android device rig; iOS queue persistence is covered by `swift test`
+and the BGTaskScheduler route on a host app's simulator/device.
+
+After the queue reports its uploads delivered, construct a new queue and resume
+the matching `decisionContinuations` entry. `.document`, `.confirm`, and a face
+challenge require foreground host UI; seed it with the continuation's
+`kind`/`docType` or `frameCount` so the first side or selfie burst is not
+repeated. The app-private continuation remains when the server is still pending
+and is removed only after completion. Only the server's terminal status is
+surfaced as a decision.
+
 ## Distribution dry-runs
 
 The CocoaPods specification is checked in at

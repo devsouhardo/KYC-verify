@@ -12,5 +12,6 @@ Pod::Spec.new do |s|
 
   # The podspec lives beside the RN example, while the native implementation
   # remains the source of truth in the Swift package at sdks/ios.
-  s.source_files     = 'Sources/VeritasSDK/**/*.swift'
+  s.source_files        = 'Sources/VeritasSDK/**/*.{h,m,swift}'
+  s.public_header_files = 'Sources/VeritasSDK/VeritasOfflineUploadQueue.h'
 end

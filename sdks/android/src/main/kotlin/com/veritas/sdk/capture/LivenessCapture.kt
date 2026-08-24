@@ -20,12 +20,15 @@ import androidx.lifecycle.LifecycleOwner
 import com.veritas.sdk.FaceResult
 import com.veritas.sdk.JourneyClient
 import com.veritas.sdk.JourneyException
+import com.veritas.sdk.OfflineContinuationStage
+import com.veritas.sdk.UploadDisposition
 import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Selfie burst + active liveness, parity with the web journey's S6/S7 screens
@@ -104,6 +107,8 @@ class LivenessCapture(private val client: JourneyClient) {
      */
     fun start(
         context: Context,
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceResult.Challenge? = null,
         onPhase: (Phase, FaceResult.Challenge?) -> Unit,
         onResult: (Result<FaceResult.Done>) -> Unit,
     ) {
@@ -111,6 +116,8 @@ class LivenessCapture(private val client: JourneyClient) {
         loop.execute {
             val result = runCatching {
                 run(
+                    initialFrameCount = initialFrameCount,
+                    initialChallenge = initialChallenge,
                     onPhase = { phase, challenge ->
                         // The turn cue has to land while the eyes are already
                         // moving off the screen, so it is a buzz, not text.
@@ -130,16 +137,26 @@ class LivenessCapture(private val client: JourneyClient) {
      * guided burst under it.
      */
     internal fun run(
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceResult.Challenge? = null,
         onPhase: (Phase, FaceResult.Challenge?) -> Unit,
         burst: (count: Int, base: Int, turn: Boolean) -> Unit,
     ): FaceResult.Done {
-        var sent = 0
-        onPhase(Phase.HOLD_STILL, null)
-        burst(HOLD_FRAMES, sent, false)
-        sent += HOLD_FRAMES
+        require(initialFrameCount in 0..MAX_SELFIE_FRAMES) { "Invalid persisted selfie frame count." }
+        var sent = initialFrameCount
+        var challenge = initialChallenge
+        if (sent == 0) {
+            onPhase(Phase.HOLD_STILL, null)
+            burst(HOLD_FRAMES, sent, false)
+            sent += HOLD_FRAMES
+        }
         while (true) {
-            onPhase(Phase.CHECKING, null)
-            when (val result = client.face(sent)) {
+            val result = challenge ?: run {
+                onPhase(Phase.CHECKING, null)
+                client.face(sent)
+            }
+            challenge = null
+            when (result) {
                 is FaceResult.Done -> return result
                 is FaceResult.Challenge -> {
                     // The server caps attempts; this only stops the frame index
@@ -162,13 +179,24 @@ class LivenessCapture(private val client: JourneyClient) {
         if (turn) Thread.sleep(CHALLENGE_LEAD_MS)
         val interval = if (turn) CHALLENGE_INTERVAL_MS else HOLD_INTERVAL_MS
         val pending = mutableListOf<Future<*>>()
+        val queued = AtomicBoolean(false)
         for (i in 0 until count) {
             val started = System.currentTimeMillis()
             val frame = base + i
             val jpeg = shoot()
             pending += uploads.submit {
                 try {
-                    client.put(client.uploadSlot("selfie", frame = frame), jpeg)
+                    when (client.putOrQueue(
+                        context,
+                        "selfie",
+                        jpeg,
+                        frame = frame,
+                        stage = OfflineContinuationStage.FACE,
+                        frameCount = base + count,
+                    )) {
+                        is UploadDisposition.Queued -> queued.set(true)
+                        UploadDisposition.Uploaded -> Unit
+                    }
                 } finally {
                     jpeg.fill(0)
                 }
@@ -180,6 +208,13 @@ class LivenessCapture(private val client: JourneyClient) {
         // without needing eyes on it.
         if (turn) vibrate(context, DONE_BUZZ_MS)
         pending.forEach { it.get() }
+        if (queued.get()) {
+            throw JourneyException(
+                "queued",
+                "Selfie capture is queued until the network returns.",
+                0,
+            )
+        }
     }
 
     /**

@@ -32,6 +32,19 @@ class FakeJourney(
     @Volatile
     var face: (Int) -> JSONObject = { approved() }
 
+    @Volatile
+    var sessionExpired: Boolean = false
+
+    @Volatile
+    var sessionStatus: String? = null
+
+    /** Null keeps extract out-of-state; tests that reached document capture opt in. */
+    @Volatile
+    var extractStatus: String? = null
+
+    /** Optional statuses consumed in order to exercise an async poll loop. */
+    val sessionStatuses = CopyOnWriteArrayList<String>()
+
     data class Upload(val path: String, val headers: Map<String, String>, val body: ByteArray)
 
     private val thread = Thread {
@@ -82,7 +95,7 @@ class FakeJourney(
         val path = target.substringBefore("?")
         val json = when {
             method == "GET" && path == "/j/session" -> JSONObject()
-                .put("status", "doc_captured")
+                .put("status", if (sessionExpired) "expired" else sessionStatuses.removeFirstOrNull() ?: sessionStatus ?: "doc_captured")
                 .put("locale", "en")
                 .put("documents", org.json.JSONArray().put("bd_nid_smart"))
                 .put("steps", org.json.JSONArray().put("document").put("face"))
@@ -105,6 +118,10 @@ class FakeJourney(
             method == "POST" && path == "/j/warmup" -> JSONObject().put("ok", true)
 
             method == "POST" && path == "/j/confirm" -> JSONObject().put("status", "face_pending")
+
+            method == "POST" && path == "/j/extract" -> extractStatus
+                ?.let { JSONObject().put("status", it) }
+                ?: return error(409, "bad_state", "Cannot do that from this state.")
 
             method == "POST" && path == "/j/face" -> {
                 val count = JSONObject(body.decodeToString()).getInt("frame_count")
