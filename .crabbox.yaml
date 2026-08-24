@@ -10,6 +10,8 @@ sync:
     - "**/__pycache__"
     - .pytest_cache
     - frontend/node_modules
+    - e2e/node_modules
+    - e2e/fixtures/camera
     - frontend/dist
     - sdks/react-native/node_modules
     - sdks/react-native/lib

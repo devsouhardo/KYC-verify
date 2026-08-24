@@ -9,8 +9,12 @@ an iPhone is theatre; shipping a capture change without one is negligence.
 | If the diff touches | Run |
 |---|---|
 | `services/api/`, `services/face/`, `migrations/` | Unit → Stack → **Journey** → Storage |
-| `frontend/` | Unit → Stack → Journey (+ screenshot the specific screens) |
-| anything touching uploads, signed URLs, buckets, or `infra/terraform` CORS | **Storage** |
+| `frontend/` journey or capture | Unit → Stack → **Browser** (`journey` + `journey-blur`) |
+| `frontend/` dashboard | Unit → **Browser** (`dashboard`, needs quick mode) |
+| `frontend/public/veritas.js` (Web SDK) | Unit → Stack → **Browser** (`web-sdk`) |
+| anything touching uploads, signed URLs, buckets, or `infra/terraform` CORS | **Storage** + **Browser** (`journey`) |
+| `infra/terraform/` | **Infra** |
+| `/v1` request or response shapes | **API contract** |
 | `sdks/android/` | Unit → **Android** |
 | `sdks/ios/` | **iOS** (Nasif) |
 | `sdks/react-native/`, `sdks/README-contract.md`, `docs/integration.html` | **Contract** + `npm test` |
@@ -65,6 +69,49 @@ Asserts the applicant's real path: the API mints a V4 signed URL, the bucket
 answers the browser's CORS preflight, the PUT is accepted, and the object lands
 byte-identical. Runs against compose (floci-gcp) and against a deployed API on
 real GCS unchanged; Cloud Build runs it after every deploy for that reason.
+
+## Browser
+
+```sh
+bash cbx.sh up <name>          # compose, for journey / journey-blur / web-sdk
+bash cbx.sh spec <name> journey
+bash cbx.sh spec <name> journey-blur
+bash cbx.sh spec <name> web-sdk
+
+bash cbx.sh quick <name>       # quick mode on :8001/:8089, for the dashboard
+bash cbx.sh spec <name> dashboard
+```
+
+`journey` is the only gate that exercises the capture screens: Chromium replays
+`e2e/fixtures/camera/*.y4m` as the webcam, so `getUserMedia` → the on-device
+quality gate → a V4-signed PUT all run for real, and the object is read back out
+of the bucket. `journey-blur` is the same walk with a defocused feed that must
+be **refused** on the review screen — without it the first proves nothing.
+
+Traces and video land in `e2e/artifacts/playwright/` on failure. Note the gate
+is on the review screen ("Use this photo"), not the shutter — the shutter only
+waits on the camera being ready.
+
+## Infra
+
+```sh
+bash cbx.sh tf <name>          # terraform fmt + validate + trivy config
+./infra/check.sh --fix         # rewrite formatting instead of failing on it
+```
+
+Offline — `init -backend=false`, no credentials, no state. Reviewed policy
+exceptions live in `infra/terraform/.trivyignore`, each with a reason and a
+revisit date.
+
+## API contract
+
+```sh
+API_URL=... TEST_KEY=... ./e2e/api-contract.sh
+```
+
+Schemathesis generates cases from `/v1/openapi.json` — the same document
+integrators build against — so it covers inputs nobody chose to write down.
+Read-only operations by default; see the note in the script before widening it.
 
 ## Android
 

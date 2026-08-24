@@ -25,3 +25,8 @@ evidence/
 .playwright-cli/
 e2e/fixtures/midv/data/
 e2e/fixtures/golden/local/
+
+# e2e browser harness (generated: browsers, camera feeds, traces)
+e2e/node_modules/
+e2e/fixtures/camera/
+e2e/playwright-report/
