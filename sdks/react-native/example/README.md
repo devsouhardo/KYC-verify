@@ -22,10 +22,12 @@ npm ci --no-audit --no-fund
 npm run example:android
 ```
 
-`example:android` runs the pinned React Native CLI generator, writes
-`index.js`, `app.json`, and the environment-inlining Babel plugin, links the
-local Android projects with `implementation`, pins NDK `27.1.12297006`, then
-boots the host. The generated files live under `example/.generated/` and are
+`example:android` builds and packs the bridge, runs the pinned React Native CLI
+generator, installs that tarball as a real package tree, writes `index.js`,
+`app.json`, and the environment-inlining Babel plugin, lets standard React
+Native autolinking own `VeritasReactNative`, links the local Android SDK
+project with `implementation`, pins NDK `27.1.12297006`, then boots the host.
+The generated files and tarball live under `example/.generated/` and are
 ignored by Git. To generate/configure without launching a device, run
 `npm run example:host` (the token is still required so accidental app runs do
 not silently use an empty session).
@@ -37,8 +39,9 @@ export VERITAS_BASE_URL='http://127.0.0.1:8000'
 npm run example:ios
 ```
 
-The generator adds the repository-local Swift wrapper and React Native pods
-before `pod install`:
+The generator adds only the repository-local Swift wrapper pod before
+`pod install`; standard React Native autolinking discovers the bridge from the
+installed tarball:
 
 ```ruby
 pod 'VeritasSDK', :path => '/path/to/veritas-serverless/sdks/react-native/example'

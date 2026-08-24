@@ -46,6 +46,17 @@ function run(command, args, cwd, env = process.env) {
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status}`);
 }
 
+function runForOutput(command, args, cwd, env = process.env) {
+  const result = spawnSync(command, args, { cwd, env, encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    process.stderr.write(result.stdout || "");
+    process.stderr.write(result.stderr || "");
+    throw new Error(`${command} ${args.join(" ")} exited ${result.status}`);
+  }
+  return result.stdout;
+}
+
 function requireCommand(command, prerequisite) {
   const result = spawnSync(command, ["--version"], { stdio: "ignore" });
   if (result.error || result.status !== 0) {
@@ -71,14 +82,11 @@ function patchAndroid() {
   }
 
   const hostToSdks = relativePath(android, resolve(packageRoot, ".."));
-  const hostToPackage = relativePath(android, packageRoot);
   appendOnce(settings, `
-// Veritas local native modules. Keep implementation edges in the app's
-// dependency graph: compileOnly makes JourneyClient disappear at runtime.
+// Veritas local native SDK. The React Native bridge is discovered and linked
+// by the standard React Native autolinking command from node_modules.
 include ':veritas-sdk'
 project(':veritas-sdk').projectDir = file('${hostToSdks}/android')
-include ':veritas-react-native'
-project(':veritas-react-native').projectDir = file('${hostToPackage}/android')
 `);
 
   const rootSource = readFileSync(rootBuild, "utf8");
@@ -91,8 +99,8 @@ project(':veritas-react-native').projectDir = file('${hostToPackage}/android')
   replaceOnce(
     appBuild,
     /dependencies\s*\{/,
-    "dependencies {\n    // Local Veritas modules are runtime dependencies (not compileOnly).\n    implementation project(':veritas-react-native')\n    implementation project(':veritas-sdk')",
-    "link the Veritas modules",
+    "dependencies {\n    // The autolinked bridge depends on this local native SDK project.\n    implementation project(':veritas-sdk')",
+    "link the local Veritas SDK",
   );
 
   replaceOnce(
@@ -112,12 +120,10 @@ function patchIos() {
   }
 
   const hostToExample = relativePath(ios, exampleRoot);
-  const hostToPackage = relativePath(ios, packageRoot);
   const pods = `
-  # The wrapper podspec exposes the SwiftPM target without copying its source.
-  # Its Sources/VeritasSDK entries are symlinks into sdks/ios.
+  # The repository-local wrapper exposes the SwiftPM target without copying
+  # its source. Its Sources/VeritasSDK entries are symlinks into sdks/ios.
   pod 'VeritasSDK', :path => File.expand_path('${hostToExample}', __dir__)
-  pod 'VeritasReactNative', :path => File.expand_path('${hostToPackage}', __dir__)
 `;
   const podSource = readFileSync(podfile, "utf8");
   if (!podSource.includes("pod 'VeritasSDK'")) {
@@ -137,7 +143,7 @@ function patchIos() {
   }
 }
 
-function writeHostConfig() {
+function writeHostConfig(tarballName) {
   const app = join(hostRoot, "App.tsx");
   const sourceApp = join(exampleRoot, "src/App.tsx");
   writeFileSync(app, readFileSync(sourceApp));
@@ -151,7 +157,7 @@ function writeHostConfig() {
   manifest.private = true;
   manifest.dependencies = {
     ...(manifest.dependencies || {}),
-    "@veritas/react-native": "file:../../..",
+    "@veritas/react-native": `file:${relativePath(hostRoot, join(generatedRoot, tarballName))}`,
   };
   manifest.devDependencies = {
     ...(manifest.devDependencies || {}),
@@ -177,16 +183,28 @@ function checkHost() {
   ];
   const missing = required.filter((path) => !existsSync(join(hostRoot, path)));
   if (missing.length) throw new Error(`generated host is missing ${missing.join(", ")}`);
-  for (const path of [
-    "android/settings.gradle",
-    "android/app/build.gradle",
-    "ios/Podfile",
-    "babel.config.js",
-  ]) {
+  const wiringMarkers = {
+    "android/settings.gradle": "Veritas local native SDK",
+    "android/app/build.gradle": "project(':veritas-sdk')",
+    "ios/Podfile": "pod 'VeritasSDK'",
+  };
+  for (const path of [...Object.keys(wiringMarkers), "babel.config.js"]) {
     const source = readFileSync(join(hostRoot, path), "utf8");
-    if (!source.includes("Veritas") && path !== "babel.config.js") {
+    if (wiringMarkers[path] && !source.includes(wiringMarkers[path])) {
       throw new Error(`${path} does not contain Veritas host wiring`);
     }
+  }
+  const hostManifest = JSON.parse(readFileSync(join(hostRoot, "package.json"), "utf8"));
+  const dependency = hostManifest.dependencies?.["@veritas/react-native"];
+  if (!dependency?.startsWith("file:../") || !dependency.endsWith(".tgz")) {
+    throw new Error(`generated host must install @veritas/react-native from an npm tarball (got ${dependency})`);
+  }
+  const installedPackage = join(hostRoot, "node_modules/@veritas/react-native");
+  if (!existsSync(installedPackage) || lstatSync(installedPackage).isSymbolicLink()) {
+    throw new Error("generated host did not install @veritas/react-native as a real package tree");
+  }
+  if (existsSync(join(installedPackage, "example"))) {
+    throw new Error("the packed React Native bridge unexpectedly contains its repository example");
   }
   console.log(`example host: ${hostRoot} is configured; no token is stored on disk`);
 }
@@ -222,6 +240,16 @@ function checkSource() {
 function generate() {
   mkdirSync(generatedRoot, { recursive: true });
   if (existsSync(hostRoot)) rmSync(hostRoot, { recursive: true, force: true });
+  const packOutput = runForOutput(
+    "npm",
+    ["pack", "--ignore-scripts", "--pack-destination", generatedRoot, "--json"],
+    packageRoot,
+  );
+  const packResult = JSON.parse(packOutput);
+  const tarballName = packResult[0]?.filename;
+  if (!tarballName || !tarballName.endsWith(".tgz") || !existsSync(join(generatedRoot, tarballName))) {
+    throw new Error("npm pack did not produce the React Native SDK tarball");
+  }
   run("npx", [
     "--yes",
     `@react-native-community/cli@${cliVersion}`,
@@ -232,7 +260,7 @@ function generate() {
     "--skip-install",
     "--skip-git-init",
   ], generatedRoot);
-  writeHostConfig();
+  writeHostConfig(tarballName);
   patchAndroid();
   patchIos();
   run("npm", ["install", "--no-audit", "--no-fund"], hostRoot);
