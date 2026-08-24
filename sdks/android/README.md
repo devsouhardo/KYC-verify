@@ -96,3 +96,42 @@ gradle connectedDebugAndroidTest \
 fake GCS (`scripts/dev-local.sh up full`); with it the test reads the uploaded
 object back out of the bucket. Emulators need JDK 21 or older — AGP does not
 run on newer JDKs.
+
+## Maven Central
+
+Released Android artifacts use the signed coordinate:
+
+```kotlin
+dependencies {
+    implementation("com.veritas:veritas-sdk:0.1.0")
+}
+```
+
+The `release` Maven publication and in-memory PGP signing hook live in
+`build.gradle.kts`. A credential-free task-graph check is:
+
+```sh
+gradle publishReleasePublicationToMavenLocal --dry-run
+```
+
+The Central release job must provide `MAVEN_CENTRAL_USERNAME`,
+`MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, and
+`MAVEN_GPG_PASSPHRASE` as CI secrets. The Gradle file reads those environment
+variables only; it contains no fallback credentials. It uploads through
+Central Portal's OSSRH Staging API at
+`https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/`.
+
+Gradle's built-in `maven-publish` only sends the individual Maven files; it does
+not make the deployment visible in the Central Publisher Portal. The same CI
+job (and source IP) must therefore make the manual upload call after the
+Gradle publish task completes:
+
+```sh
+MAVEN_CENTRAL_TOKEN="$(printf '%s:%s' "${MAVEN_CENTRAL_USERNAME}" "${MAVEN_CENTRAL_PASSWORD}" | base64 | tr -d '\n')"
+curl --fail-with-body --request POST \
+  --header "Authorization: Bearer ${MAVEN_CENTRAL_TOKEN}" \
+  "https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/${MAVEN_CENTRAL_NAMESPACE}"
+```
+
+Set `MAVEN_CENTRAL_NAMESPACE` to the namespace shown in Central Portal; do not
+replace it with the project name unless that is the registered namespace.
