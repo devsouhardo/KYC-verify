@@ -7,20 +7,76 @@ import BackgroundTasks
 /** A terminal event retained across process death for the host UI. */
 public enum OfflineUploadEvent: Equatable, Sendable {
     case expiredSession(token: String)
+    case terminalDecision(token: String, status: String)
 
-    public var completedEvent: VeritasEvent { .completed(status: "expired") }
-    public var requiresReinvite: Bool { true }
+    public var completedEvent: VeritasEvent {
+        switch self {
+        case .expiredSession: return .completed(status: "expired")
+        case .terminalDecision(_, let status): return .completed(status: status)
+        }
+    }
+
+    public var requiresReinvite: Bool {
+        if case .expiredSession = self { return true }
+        return false
+    }
 }
 
-/// Session credentials retained until the host observes a terminal decision.
+/// The operation a relaunched native coordinator must perform next.
+public enum OfflineContinuationStage: String, Codable, Equatable, Sendable {
+    case document
+    case extract
+    case confirm
+    case face
+    case decision
+}
+
+/// Session credentials and the next operation retained until completion.
 public struct OfflineDecisionContinuation: Equatable, Sendable {
     public let baseURL: URL
     public let token: String
+    public let stage: OfflineContinuationStage
+    public let kind: String?
+    public let frame: Int
+    public let frameCount: Int?
+    public let docType: String?
 
-    public init(baseURL: URL, token: String) {
+    public init(
+        baseURL: URL,
+        token: String,
+        stage: OfflineContinuationStage = .decision,
+        kind: String? = nil,
+        frame: Int = 0,
+        frameCount: Int? = nil,
+        docType: String? = nil
+    ) {
         self.baseURL = baseURL
         self.token = token
+        self.stage = stage
+        self.kind = kind
+        self.frame = frame
+        self.frameCount = frameCount
+        self.docType = docType
     }
+
+    fileprivate func with(stage: OfflineContinuationStage) -> OfflineDecisionContinuation {
+        OfflineDecisionContinuation(
+            baseURL: baseURL,
+            token: token,
+            stage: stage,
+            kind: kind,
+            frame: frame,
+            frameCount: frameCount,
+            docType: docType
+        )
+    }
+}
+
+public enum OfflineContinuationResult {
+    case needsHostOperation(OfflineDecisionContinuation)
+    case pending(OfflineDecisionContinuation, status: String)
+    case completed(FaceDecision)
+    case failed(OfflineDecisionContinuation, Error)
 }
 
 public struct OfflineUploadSummary: Equatable, Sendable {
@@ -43,6 +99,9 @@ public struct OfflineUploadSummary: Equatable, Sendable {
  * backoff because BGProcessingTaskRequest has no backoff field.
  */
 public final class OfflineUploadQueue {
+    /** Stable identifier hosts add to BGTaskSchedulerPermittedIdentifiers. */
+    public static let defaultBackgroundTaskIdentifier = "com.veritas.sdk.offline-upload"
+
     private struct Point: Codable {
         let x: Double
         let y: Double
@@ -56,13 +115,99 @@ public final class OfflineUploadQueue {
         let frame: Int
         let docType: String?
         let corners: [Point]?
+        let stage: OfflineContinuationStage
+        let frameCount: Int?
         var attempts: Int
         var nextAttemptAt: Date
+
+        init(
+            id: String,
+            baseURL: String,
+            token: String,
+            kind: String,
+            frame: Int,
+            docType: String?,
+            corners: [Point]?,
+            stage: OfflineContinuationStage,
+            frameCount: Int?,
+            attempts: Int,
+            nextAttemptAt: Date
+        ) {
+            self.id = id
+            self.baseURL = baseURL
+            self.token = token
+            self.kind = kind
+            self.frame = frame
+            self.docType = docType
+            self.corners = corners
+            self.stage = stage
+            self.frameCount = frameCount
+            self.attempts = attempts
+            self.nextAttemptAt = nextAttemptAt
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case id, baseURL, token, kind, frame, docType, corners, stage, frameCount, attempts, nextAttemptAt
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            id = try values.decode(String.self, forKey: .id)
+            baseURL = try values.decode(String.self, forKey: .baseURL)
+            token = try values.decode(String.self, forKey: .token)
+            kind = try values.decode(String.self, forKey: .kind)
+            frame = try values.decodeIfPresent(Int.self, forKey: .frame) ?? 0
+            docType = try values.decodeIfPresent(String.self, forKey: .docType)
+            corners = try values.decodeIfPresent([Point].self, forKey: .corners)
+            stage = try values.decodeIfPresent(OfflineContinuationStage.self, forKey: .stage)
+                ?? (kind == "selfie" ? .face : .extract)
+            frameCount = try values.decodeIfPresent(Int.self, forKey: .frameCount)
+            attempts = try values.decodeIfPresent(Int.self, forKey: .attempts) ?? 0
+            nextAttemptAt = try values.decodeIfPresent(Date.self, forKey: .nextAttemptAt) ?? .distantPast
+        }
     }
 
     private struct Continuation: Codable {
         let baseURL: URL
         let token: String
+        let stage: OfflineContinuationStage
+        let kind: String?
+        let frame: Int
+        let frameCount: Int?
+        let docType: String?
+
+        init(
+            baseURL: URL,
+            token: String,
+            stage: OfflineContinuationStage,
+            kind: String?,
+            frame: Int,
+            frameCount: Int?,
+            docType: String?
+        ) {
+            self.baseURL = baseURL
+            self.token = token
+            self.stage = stage
+            self.kind = kind
+            self.frame = frame
+            self.frameCount = frameCount
+            self.docType = docType
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case baseURL, token, stage, kind, frame, frameCount, docType
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            baseURL = try values.decode(URL.self, forKey: .baseURL)
+            token = try values.decode(String.self, forKey: .token)
+            kind = try values.decodeIfPresent(String.self, forKey: .kind)
+            frame = try values.decodeIfPresent(Int.self, forKey: .frame) ?? 0
+            frameCount = try values.decodeIfPresent(Int.self, forKey: .frameCount)
+            docType = try values.decodeIfPresent(String.self, forKey: .docType)
+            stage = try values.decodeIfPresent(OfflineContinuationStage.self, forKey: .stage) ?? .decision
+        }
     }
 
     private let root: URL
@@ -74,6 +219,11 @@ public final class OfflineUploadQueue {
     private let schedulerOverride: ((Date?) -> Void)?
     private let lock = NSLock()
     private var draining = false
+
+    #if canImport(BackgroundTasks) && os(iOS)
+    private static let registrationLock = NSLock()
+    private static var registeredTaskIdentifiers = Set<String>()
+    #endif
 
     #if canImport(BackgroundTasks) && os(iOS)
     private var backgroundTaskIdentifier: String?
@@ -103,6 +253,11 @@ public final class OfflineUploadQueue {
         values.isExcludedFromBackup = true
         var excludedRoot = resolvedRoot
         try? excludedRoot.setResourceValues(values)
+        #if canImport(BackgroundTasks) && os(iOS)
+        if #available(iOS 13.0, *) {
+            _ = registerBackgroundTask(identifier: Self.defaultBackgroundTaskIdentifier)
+        }
+        #endif
     }
 
     /** Persist a compressed payload before asking the OS for background time. */
@@ -114,7 +269,9 @@ public final class OfflineUploadQueue {
         docType: String? = nil,
         corners: [(Double, Double)]? = nil,
         baseURL: URL,
-        token: String
+        token: String,
+        stage: OfflineContinuationStage = .extract,
+        frameCount: Int? = nil
     ) throws -> String {
         let id = UUID().uuidString
         let payloadURL = payloads.appendingPathComponent("\(id).jpg")
@@ -127,6 +284,8 @@ public final class OfflineUploadQueue {
             frame: frame,
             docType: docType,
             corners: corners?.map { Point(x: $0.0, y: $0.1) },
+            stage: stage,
+            frameCount: frameCount,
             attempts: 0,
             nextAttemptAt: .distantPast
         )
@@ -136,7 +295,15 @@ public final class OfflineUploadQueue {
             // encoding when a request falls back to disk.
             try jpeg.write(to: payloadURL, options: .atomic)
             try JSONEncoder().encode(job).write(to: metadataURL, options: .atomic)
-            let continuation = Continuation(baseURL: baseURL, token: token)
+            let continuation = Continuation(
+                baseURL: baseURL,
+                token: token,
+                stage: stage,
+                kind: kind,
+                frame: frame,
+                frameCount: frameCount,
+                docType: docType
+            )
             try JSONEncoder().encode(continuation).write(
                 to: continuations.appendingPathComponent("\(id).json"), options: .atomic
             )
@@ -159,7 +326,15 @@ public final class OfflineUploadQueue {
         for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             guard let data = try? Data(contentsOf: file),
                   let continuation = try? JSONDecoder().decode(Continuation.self, from: data) else { continue }
-            let value = OfflineDecisionContinuation(baseURL: continuation.baseURL, token: continuation.token)
+            let value = OfflineDecisionContinuation(
+                baseURL: continuation.baseURL,
+                token: continuation.token,
+                stage: continuation.stage,
+                kind: continuation.kind,
+                frame: continuation.frame,
+                frameCount: continuation.frameCount,
+                docType: continuation.docType
+            )
             if !result.contains(value) { result.append(value) }
         }
         return result
@@ -192,9 +367,11 @@ public final class OfflineUploadQueue {
                 defer { try? FileManager.default.removeItem(at: file) }
                 guard let data = try? Data(contentsOf: file),
                       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      object["type"] as? String == "expired",
+                      let type = object["type"] as? String,
                       let token = object["token"] as? String else { return nil }
-                return .expiredSession(token: token)
+                if type == "expired" { return .expiredSession(token: token) }
+                guard type == "completed", let status = object["status"] as? String else { return nil }
+                return .terminalDecision(token: token, status: status)
             } ?? []
     }
 
@@ -211,12 +388,80 @@ public final class OfflineUploadQueue {
         drainNext(uploaded: 0, expired: 0, completion: completion)
     }
 
+    /** Run the durable next operation after uploads have drained. */
+    public func resume(
+        _ continuation: OfflineDecisionContinuation,
+        maxAttempts: Int = 30,
+        interval: TimeInterval = 1,
+        onPending: @escaping (OfflineDecisionContinuation, String) -> Void = { _, _ in },
+        completion: @escaping (OfflineContinuationResult) -> Void
+    ) {
+        let client = JourneyClient(baseURL: continuation.baseURL, token: continuation.token, session: session)
+        switch continuation.stage {
+        case .document, .confirm:
+            completion(.needsHostOperation(continuation))
+        case .extract:
+            client.extract { [weak self] result in
+                guard let self else { completion(.failed(continuation, JourneyError.transport("Queue was released."))); return }
+                switch result {
+                case .failure(let error): completion(.failed(continuation, error))
+                case .success(let object):
+                    let status = object["status"] as? String ?? ""
+                    if status == "face_pending" {
+                        client.confirm { confirm in
+                            switch confirm {
+                            case .failure(let error): completion(.failed(continuation, error))
+                            case .success:
+                                let next = continuation.with(stage: .face)
+                                self.transition(from: continuation, to: next)
+                                completion(.needsHostOperation(next))
+                            }
+                        }
+                    } else if JourneyClient.terminalStatuses.contains(status) {
+                        completion(self.finishContinuation(continuation, status: status, redirectURL: nil))
+                    } else {
+                        completion(.pending(continuation, status: status))
+                    }
+                }
+            }
+        case .face:
+            client.face(frameCount: continuation.frameCount ?? continuation.frame) { [weak self] result in
+                guard let self else { completion(.failed(continuation, JourneyError.transport("Queue was released."))); return }
+                switch result {
+                case .failure(let error): completion(.failed(continuation, error))
+                case .success(.done(let status, let redirectURL)):
+                    completion(self.finishContinuation(continuation, status: status, redirectURL: redirectURL))
+                case .success(.challenge): completion(.needsHostOperation(continuation))
+                }
+            }
+        case .decision:
+            client.awaitDecision(maxAttempts: maxAttempts, interval: interval, onPending: { status in
+                onPending(continuation, status)
+            }) { [weak self] result in
+                guard let self else { completion(.failed(continuation, JourneyError.transport("Queue was released."))); return }
+                switch result {
+                case .failure(let error): completion(.failed(continuation, error))
+                case .success(.completed(let status, let redirectURL)):
+                    completion(self.finishContinuation(continuation, status: status, redirectURL: redirectURL))
+                case .success(.pending): completion(.pending(continuation, status: "pending"))
+                }
+            }
+        }
+    }
+
     #if canImport(BackgroundTasks) && os(iOS)
-    /** Register once from the host app after adding the identifier to its Info.plist. */
+    /** Register the stable handler; repeated calls in one process are idempotent. */
     @available(iOS 13.0, *)
     @discardableResult
-    public func registerBackgroundTask(identifier: String) -> Bool {
+    public func registerBackgroundTask(identifier: String = OfflineUploadQueue.defaultBackgroundTaskIdentifier) -> Bool {
         backgroundTaskIdentifier = identifier
+        Self.registrationLock.lock()
+        if Self.registeredTaskIdentifiers.contains(identifier) {
+            Self.registrationLock.unlock()
+            return true
+        }
+        Self.registeredTaskIdentifiers.insert(identifier)
+        Self.registrationLock.unlock()
         return BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { [weak self] task in
             guard let processing = task as? BGProcessingTask, let self else {
                 task.setTaskCompleted(success: false)
@@ -359,6 +604,44 @@ public final class OfflineUploadQueue {
                 try? FileManager.default.removeItem(at: file)
             }
         }
+    }
+
+    private func transition(from: OfflineDecisionContinuation, to: OfflineDecisionContinuation) {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: continuations, includingPropertiesForKeys: nil) else { return }
+        for file in files {
+            guard let data = try? Data(contentsOf: file),
+                  let stored = try? JSONDecoder().decode(Continuation.self, from: data),
+                  stored.baseURL == from.baseURL,
+                  stored.token == from.token else { continue }
+            let next = Continuation(
+                baseURL: to.baseURL,
+                token: to.token,
+                stage: to.stage,
+                kind: to.kind,
+                frame: to.frame,
+                frameCount: to.frameCount,
+                docType: to.docType
+            )
+            try? JSONEncoder().encode(next).write(to: file, options: .atomic)
+        }
+    }
+
+    private func finishContinuation(
+        _ continuation: OfflineDecisionContinuation,
+        status: String,
+        redirectURL: URL?
+    ) -> OfflineContinuationResult {
+        clearContinuation(continuation)
+        let event: [String: Any] = [
+            "type": "completed",
+            "token": continuation.token,
+            "status": status,
+            "redirect_url": redirectURL?.absoluteString ?? ""
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: event) {
+            try? data.write(to: events.appendingPathComponent("completed-" + UUID().uuidString + ".json"), options: .atomic)
+        }
+        return .completed(FaceDecision(status: status, redirectURL: redirectURL))
     }
 
     private func schedule(earliest: Date? = nil) {

@@ -80,6 +80,23 @@ fresh signed slot after relaunch, and uses exponential persisted backoff while
 host app's `BGTaskSchedulerPermittedIdentifiers`, then call
 `registerBackgroundTask(identifier:)` once during app setup.
 
+The SDK's documented default identifier is
+`com.veritas.sdk.offline-upload`. The host must expose it in `Info.plist` (the
+#72 React Native host generator adds this entry exactly):
+
+```xml
+<key>BGTaskSchedulerPermittedIdentifiers</key>
+<array>
+  <string>com.veritas.sdk.offline-upload</string>
+</array>
+```
+
+`OfflineUploadQueue` registers the handler when a capture-created queue is
+constructed; hosts may call `registerBackgroundTask()` during app launch to
+make the registration order explicit. Registration is idempotent within a
+process, and the handler drains uploads with network connectivity before
+persisting any pending continuation.
+
 After relaunch, call `drain` while the app is active and consume
 `consumeEvents()`. An expired queued session yields the contract's
 `completed:expired` event and `requiresReinvite`; the host should show its

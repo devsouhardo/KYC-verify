@@ -305,6 +305,8 @@ final class VeritasSDKTests: XCTestCase {
         let relaunched = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
         _ = try waitForQueueDrain(relaunched).get()
         let continuation = try XCTUnwrap(relaunched.decisionContinuations.first)
+        XCTAssertEqual(continuation.stage, .extract)
+        XCTAssertEqual(continuation.kind, "doc-front")
 
         // A third queue object models a killed/relaunched host. Its persisted
         // continuation drives pending -> terminal polling asynchronously.
@@ -316,6 +318,120 @@ final class VeritasSDKTests: XCTestCase {
         XCTAssertEqual(result, .completed(status: "approved", redirectURL: nil))
         XCTAssertEqual(pendingStatuses, ["doc_captured"])
         XCTAssertTrue(resumed.decisionContinuations.isEmpty)
+    }
+
+    func testDrainedContinuationResumesDecisionAndPersistsTerminalEvent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-resume-(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        fake.sessionStatuses = ["doc_captured", "approved"]
+        let first = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        _ = try first.enqueue(
+            jpeg: Data([0xff, 0xd8, 0xff]),
+            kind: "doc-front",
+            baseURL: client.baseURL,
+            token: client.token,
+            stage: .decision
+        )
+        let relaunched = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        XCTAssertEqual(try waitForQueueDrain(relaunched).get().uploaded, 1)
+        let continuation = try XCTUnwrap(relaunched.decisionContinuations.first)
+        XCTAssertEqual(continuation.stage, .decision)
+
+        let expectation = expectation(description: "continuation resumed")
+        var outcome: OfflineContinuationResult?
+        relaunched.resume(continuation, maxAttempts: 1, interval: 0.01) { result in
+            outcome = result
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 5)
+        guard case .completed(let decision) = outcome else {
+            return XCTFail("expected a terminal resumed decision, got \(String(describing: outcome))")
+        }
+        XCTAssertEqual(decision.status, "approved")
+        XCTAssertTrue(relaunched.consumeEvents().contains { event in
+            if case .terminalDecision(_, let status) = event { return status == "approved" }
+            return false
+        })
+    }
+
+    func testFailedImmediateUploadReturnsQueuedWithFaceContinuation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-queued-face-(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 0.2
+        let queue = OfflineUploadQueue(
+            client: client,
+            rootURL: root,
+            session: URLSession(configuration: configuration),
+            automaticScheduling: false
+        )
+        let unreachable = JourneyClient(baseURL: URL(string: "http://127.0.0.1:1")!, token: client.token,
+                                        session: URLSession(configuration: configuration))
+        let expectation = expectation(description: "failed upload queued")
+        var disposition: Result<UploadDisposition, JourneyError>?
+        unreachable.putOrQueue(
+            kind: "selfie",
+            frame: 5,
+            jpeg: Data([0xff, 0xd8, 0xff]),
+            queue: queue,
+            stage: .face,
+            frameCount: 6
+        ) {
+            disposition = $0
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 5)
+        guard case .success(.queued) = disposition else {
+            return XCTFail("expected a durable queued disposition, got \(String(describing: disposition))")
+        }
+        let continuation = try XCTUnwrap(queue.decisionContinuations.first)
+        XCTAssertEqual(continuation.stage, .face)
+        XCTAssertEqual(continuation.frame, 5)
+        XCTAssertEqual(continuation.frameCount, 6)
+    }
+
+    func testExtractContinuationResumesFaceAndPersistsTerminalEvent() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-extract-resume-(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        fake.sessionStatuses = ["doc_captured"]
+        let queue = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        _ = try queue.enqueue(
+            jpeg: Data([0xff, 0xd8, 0xff]),
+            kind: "doc-front",
+            baseURL: client.baseURL,
+            token: client.token,
+            stage: .extract
+        )
+        XCTAssertEqual(try waitForQueueDrain(queue).get().uploaded, 1)
+        let extract = try XCTUnwrap(queue.decisionContinuations.first)
+
+        let firstExpectation = expectation(description: "extract resumed")
+        var first: OfflineContinuationResult?
+        queue.resume(extract) { result in
+            first = result
+            firstExpectation.fulfill()
+        }
+        wait(for: [firstExpectation], timeout: 5)
+        guard case .needsHostOperation(let face) = first else {
+            return XCTFail("expected face handoff after extract, got \(String(describing: first))")
+        }
+        XCTAssertEqual(face.stage, .face)
+
+        let terminalExpectation = expectation(description: "face resumed")
+        var terminal: OfflineContinuationResult?
+        queue.resume(face) { result in
+            terminal = result
+            terminalExpectation.fulfill()
+        }
+        wait(for: [terminalExpectation], timeout: 5)
+        guard case .completed(let decision) = terminal else {
+            return XCTFail("expected terminal face decision, got \(String(describing: terminal))")
+        }
+        XCTAssertEqual(decision.status, "approved")
+        XCTAssertTrue(queue.consumeEvents().contains { event in
+            if case .terminalDecision(_, let status) = event { return status == "approved" }
+            return false
+        })
     }
 
     private func bootstrap() throws -> Bootstrap {
@@ -547,6 +663,9 @@ private final class FakeJourneyServer {
             }
         }
         if request.httpMethod == "POST", path == "/j/confirm" {
+            return json(status: 200, object: ["status": "face_pending"])
+        }
+        if request.httpMethod == "POST", path == "/j/extract" {
             return json(status: 200, object: ["status": "face_pending"])
         }
         if request.httpMethod == "POST" {

@@ -8,6 +8,10 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule.RCTDeviceEventEmitter
 import com.veritas.sdk.JourneyClient
+import com.veritas.sdk.OfflineContinuationResult
+import com.veritas.sdk.OfflineContinuationStage
+import com.veritas.sdk.OfflineUploadEvent
+import com.veritas.sdk.OfflineUploadQueue
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
@@ -26,6 +30,7 @@ class VeritasReactModule(context: ReactApplicationContext) :
     ReactContextBaseJavaModule(context) {
     private val executor = Executors.newSingleThreadExecutor()
     private var client: JourneyClient? = null
+    private var offlineQueue: OfflineUploadQueue? = null
 
     override fun getName(): String = "VeritasNative"
 
@@ -43,9 +48,11 @@ class VeritasReactModule(context: ReactApplicationContext) :
             try {
                 val journey = JourneyClient(baseUrl, token)
                 client = journey
+                offlineQueue = OfflineUploadQueue(reactApplicationContext)
                 val bootstrap = journey.bootstrap()
                 emit("ready", mapOf("status" to bootstrap.status))
                 bootstrap.steps.firstOrNull()?.let { emitStep(it) }
+                resumeOffline(journey, options.hasKey("autoCapture") && options.getBoolean("autoCapture"))
                 if (options.hasKey("autoCapture") && options.getBoolean("autoCapture")) {
                     Handler(Looper.getMainLooper()).post {
                         val host = reactApplicationContext.currentActivity
@@ -67,6 +74,7 @@ class VeritasReactModule(context: ReactApplicationContext) :
     @ReactMethod
     fun stop(promise: Promise) {
         client = null
+        offlineQueue = null
         promise.resolve(null)
     }
 
@@ -106,10 +114,46 @@ class VeritasReactModule(context: ReactApplicationContext) :
     override fun invalidate() {
         executor.shutdownNow()
         client = null
+        offlineQueue = null
         super.invalidate()
     }
 
     private companion object {
         const val EVENT_NAME = "VeritasEvent"
+    }
+
+    /** Foreground handoff for jobs drained by WorkManager after a relaunch. */
+    private fun resumeOffline(journey: JourneyClient, autoCapture: Boolean) {
+        val queue = offlineQueue ?: return
+        queue.drain {
+            Handler(Looper.getMainLooper()).post {
+                queue.consumeEvents().forEach { event ->
+                    when (event) {
+                        is OfflineUploadEvent.ExpiredSession -> emitCompleted("expired")
+                        is OfflineUploadEvent.TerminalDecision -> emitCompleted(event.status)
+                    }
+                }
+                if (!queue.decisionContinuations().any { it.stage != OfflineContinuationStage.DOCUMENT }) return@post
+                queue.decisionContinuations()
+                    .filter { it.stage != OfflineContinuationStage.DOCUMENT }
+                    .distinctBy { listOf(it.baseUrl, it.token, it.stage, it.frameCount) }
+                    .forEach { continuation ->
+                        queue.resume(continuation) { result ->
+                            Handler(Looper.getMainLooper()).post {
+                                when (result) {
+                                    is OfflineContinuationResult.Completed -> queue.consumeEvents().forEach { event ->
+                                        if (event is OfflineUploadEvent.TerminalDecision) emitCompleted(event.status)
+                                    }
+                                    is OfflineContinuationResult.NeedsHostOperation -> emitStep(
+                                        if (result.continuation.stage == OfflineContinuationStage.FACE) "selfie" else result.continuation.stage.wireValue,
+                                    )
+                                    is OfflineContinuationResult.Pending -> Unit
+                                    is OfflineContinuationResult.Failed -> emitError("unavailable")
+                                }
+                            }
+                        }
+                    }
+            }
+        }
     }
 }

@@ -13,6 +13,7 @@ import UIKit
 @objc(VeritasNative)
 final class VeritasReactNativeModule: RCTEventEmitter {
     private var client: JourneyClient?
+    private var offlineQueue: OfflineUploadQueue?
     private var stopped = false
 
     override static func requiresMainQueueSetup() -> Bool { false }
@@ -36,6 +37,11 @@ final class VeritasReactNativeModule: RCTEventEmitter {
         stopped = false
         let journey = VeritasSDK(token: token).journeyClient(baseURL: baseURL)
         client = journey
+        let queue = OfflineUploadQueue(client: journey)
+        offlineQueue = queue
+        if #available(iOS 13.0, *) {
+            _ = queue.registerBackgroundTask()
+        }
         journey.bootstrap { [weak self] result in
             DispatchQueue.main.async {
                 guard let self, !self.stopped else { return }
@@ -43,6 +49,7 @@ final class VeritasReactNativeModule: RCTEventEmitter {
                 case .success(let bootstrap):
                     self.emit("ready", ["status": bootstrap.status])
                     if let step = bootstrap.steps.first { self.emitStep(step) }
+                    self.resumeOffline(queue)
                     if (options["autoCapture"] as? Bool) == true {
                         guard let presenter = self.presenterViewController() else {
                             self.emitError("unavailable")
@@ -67,6 +74,7 @@ final class VeritasReactNativeModule: RCTEventEmitter {
     func stop(resolve: @escaping RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
         stopped = true
         client = nil
+        offlineQueue = nil
         resolve(nil)
     }
 
@@ -108,5 +116,46 @@ final class VeritasReactNativeModule: RCTEventEmitter {
         var body: [String: String] = ["type": type]
         payload.forEach { body[$0.key] = $0.value }
         sendEvent(withName: "VeritasEvent", body: body)
+    }
+
+    /** Foreground handoff for jobs delivered by BGTaskScheduler after relaunch. */
+    private func resumeOffline(_ queue: OfflineUploadQueue) {
+        queue.drain { [weak self] _ in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                queue.consumeEvents().forEach { event in
+                    switch event {
+                    case .expiredSession: self.emitCompleted("expired")
+                    case .terminalDecision(_, let status): self.emitCompleted(status)
+                    }
+                }
+                queue.decisionContinuations
+                    .filter { $0.stage != .document }
+                    .distinct(by: { ($0.baseURL, $0.token, $0.stage, $0.frameCount) })
+                    .forEach { continuation in
+                        queue.resume(continuation) { result in
+                            DispatchQueue.main.async {
+                                switch result {
+                                case .completed(_):
+                                    queue.consumeEvents().forEach { event in
+                                        if case .terminalDecision(_, let status) = event { self.emitCompleted(status) }
+                                    }
+                                case .needsHostOperation(let next):
+                                    self.emitStep(next.stage == .face ? "selfie" : next.stage.rawValue)
+                                case .pending: break
+                                case .failed: self.emitError("unavailable")
+                                }
+                            }
+                        }
+                    }
+            }
+        }
+    }
+}
+
+private extension Array {
+    func distinct<Key: Hashable>(by key: (Element) -> Key) -> [Element] {
+        var seen = Set<AnyHashable>()
+        return filter { seen.insert(AnyHashable(key($0))).inserted }
     }
 }

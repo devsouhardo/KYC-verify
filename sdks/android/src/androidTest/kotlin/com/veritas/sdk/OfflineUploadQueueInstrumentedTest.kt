@@ -48,6 +48,8 @@ class OfflineUploadQueueInstrumentedTest {
         assertEquals(0, relaunched.pendingCount())
         assertEquals(1, fake.uploads.size)
         val continuation = relaunched.decisionContinuations().single()
+        assertEquals(OfflineContinuationStage.EXTRACT, continuation.stage)
+        assertEquals("doc-front", continuation.kind)
 
         // A second queue object models a killed/relaunched host. Its persisted
         // continuation drives pending -> terminal polling asynchronously.
@@ -63,6 +65,92 @@ class OfflineUploadQueueInstrumentedTest {
         assertEquals(FaceResult.Done("approved", null), completion.get()!!.getOrThrow())
         assertEquals(listOf("doc_captured"), pending)
         assertTrue(resumed.decisionContinuations().isEmpty())
+    }
+
+    @Test
+    fun drainedContinuationResumesDecisionAndPersistsTerminalEvent() {
+        val client = JourneyClient(fake.baseUrl, "tok_resume")
+        fake.sessionStatuses.addAll(listOf("doc_captured", "approved"))
+        val root = OfflineUploadQueue(context, scheduleWork = false)
+        root.enqueue(
+            client,
+            "doc-front",
+            byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()),
+            stage = OfflineContinuationStage.DECISION,
+        )
+        val relaunched = OfflineUploadQueue(context, scheduleWork = false)
+        assertEquals(OfflineUploadQueue.ProcessResult.Success, relaunched.processPending())
+        val continuation = relaunched.decisionContinuations().single()
+        assertEquals(OfflineContinuationStage.DECISION, continuation.stage)
+
+        val done = CountDownLatch(1)
+        val result = AtomicReference<OfflineContinuationResult?>(null)
+        relaunched.resume(continuation, maxAttempts = 1, intervalMillis = 1) {
+            result.set(it)
+            done.countDown()
+        }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(
+            OfflineContinuationResult.Completed(FaceResult.Done("approved", null)),
+            result.get(),
+        )
+        assertTrue(relaunched.consumeEvents().any { it is OfflineUploadEvent.TerminalDecision && it.status == "approved" })
+    }
+
+    @Test
+    fun failedImmediateUploadReturnsQueuedWithFaceContinuation() {
+        val queue = OfflineUploadQueue(context, scheduleWork = false)
+        val client = JourneyClient("http://127.0.0.1:1", "tok_failed")
+        val disposition = client.putOrQueue(
+            context,
+            "selfie",
+            byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()),
+            frame = 5,
+            stage = OfflineContinuationStage.FACE,
+            frameCount = 6,
+            queue = queue,
+        )
+        assertTrue(disposition is UploadDisposition.Queued)
+        val continuation = queue.decisionContinuations().single()
+        assertEquals(OfflineContinuationStage.FACE, continuation.stage)
+        assertEquals(5, continuation.frame)
+        assertEquals(6, continuation.frameCount)
+        assertEquals(1, queue.pendingCount())
+    }
+
+    @Test
+    fun extractContinuationResumesFaceAndPersistsTerminalEvent() {
+        val client = JourneyClient(fake.baseUrl, "tok_extract")
+        fake.sessionStatuses.add("doc_captured")
+        val queue = OfflineUploadQueue(context, scheduleWork = false)
+        queue.enqueue(
+            client,
+            "doc-front",
+            byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()),
+            stage = OfflineContinuationStage.EXTRACT,
+        )
+        assertEquals(OfflineUploadQueue.ProcessResult.Success, queue.processPending())
+        val extract = queue.decisionContinuations().single()
+
+        val firstDone = CountDownLatch(1)
+        val first = AtomicReference<OfflineContinuationResult?>(null)
+        queue.resume(extract) {
+            first.set(it)
+            firstDone.countDown()
+        }
+        assertTrue(firstDone.await(5, TimeUnit.SECONDS))
+        val face = (first.get() as OfflineContinuationResult.NeedsHostOperation).continuation
+        assertEquals(OfflineContinuationStage.FACE, face.stage)
+
+        val terminalDone = CountDownLatch(1)
+        val terminal = AtomicReference<OfflineContinuationResult?>(null)
+        queue.resume(face) {
+            terminal.set(it)
+            terminalDone.countDown()
+        }
+        assertTrue(terminalDone.await(5, TimeUnit.SECONDS))
+        assertEquals(OfflineContinuationResult.Completed(FaceResult.Done("approved", null)), terminal.get())
+        assertTrue(queue.consumeEvents().any { it is OfflineUploadEvent.TerminalDecision && it.status == "approved" })
     }
 
     @Test

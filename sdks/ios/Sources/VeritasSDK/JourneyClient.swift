@@ -127,6 +127,8 @@ public final class JourneyClient {
         corners: [(Double, Double)]? = nil,
         jpeg: Data,
         queue: OfflineUploadQueue,
+        stage: OfflineContinuationStage? = nil,
+        frameCount: Int? = nil,
         completion: @escaping (Result<UploadDisposition, JourneyError>) -> Void
     ) {
         let compressed = UploadCompression.jpeg(jpeg, kind: kind)
@@ -136,7 +138,8 @@ public final class JourneyClient {
             case .failure(let error) where error.isRetryable || error.isExpired:
                 do {
                     let id = try queue.enqueue(jpeg: compressed, kind: kind, frame: frame, docType: docType,
-                                               corners: corners, baseURL: self.baseURL, token: self.token)
+                                               corners: corners, baseURL: self.baseURL, token: self.token,
+                                               stage: stage ?? (kind == "selfie" ? .face : .extract), frameCount: frameCount)
                     completion(.success(.queued(id: id)))
                 } catch {
                     completion(.failure(.transport("The upload could not be queued.")))
@@ -149,7 +152,8 @@ public final class JourneyClient {
                     case .failure(let error) where error.isRetryable || error.isExpired:
                         do {
                             let id = try queue.enqueue(jpeg: compressed, kind: kind, frame: frame, docType: docType,
-                                                       corners: corners, baseURL: self.baseURL, token: self.token)
+                                                       corners: corners, baseURL: self.baseURL, token: self.token,
+                                                       stage: stage ?? (kind == "selfie" ? .face : .extract), frameCount: frameCount)
                             completion(.success(.queued(id: id)))
                         } catch {
                             completion(.failure(.transport("The upload could not be queued.")))
@@ -424,7 +428,7 @@ public final class JourneyClient {
         ))
     }
 
-    private static let terminalStatuses: Set<String> = ["approved", "review", "declined", "expired", "abandoned_consent", "canceled"]
+    public static let terminalStatuses: Set<String> = ["approved", "review", "declined", "expired", "abandoned_consent", "canceled"]
 }
 
 public struct Bootstrap: Equatable, Sendable {

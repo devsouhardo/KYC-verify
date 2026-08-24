@@ -11,6 +11,7 @@ public enum LivenessError: Error, Equatable, LocalizedError, Sendable {
     case frameLimitExceeded
     case captureFailed(String)
     case uploadFailed(String)
+    case uploadQueued
 
     public var errorDescription: String? {
         switch self {
@@ -24,6 +25,8 @@ public enum LivenessError: Error, Equatable, LocalizedError, Sendable {
             return "The liveness capture could not be completed."
         case .captureFailed(let message), .uploadFailed(let message):
             return message
+        case .uploadQueued:
+            return "Liveness capture is queued until the network returns."
         }
     }
 }
@@ -261,6 +264,7 @@ public final class LivenessCapture {
         let interval = turn ? Self.challengeIntervalMilliseconds : Self.holdIntervalMilliseconds
         let group = DispatchGroup()
         let failure = FailureBox()
+        let queued = FailureBox()
 
         for index in 0..<count {
             let started = DispatchTime.now().uptimeNanoseconds
@@ -278,14 +282,18 @@ public final class LivenessCapture {
                 do {
                     let semaphore = DispatchSemaphore(value: 0)
                     var result: Result<UploadDisposition, JourneyError>?
-                    self.client.putOrQueue(kind: "selfie", frame: frame, jpeg: buffer, queue: self.offlineQueue) {
+                    self.client.putOrQueue(kind: "selfie", frame: frame, jpeg: buffer, queue: self.offlineQueue,
+                                           stage: .face, frameCount: base + count) {
                         result = $0
                         semaphore.signal()
                     }
                     guard semaphore.wait(timeout: .now() + 60) == .success else {
                         throw LivenessError.uploadFailed("The liveness upload timed out.")
                     }
-                    _ = try result?.get()
+                    switch try result?.get() {
+                    case .queued: queued.set(LivenessError.uploadQueued)
+                    case .uploaded, .none: break
+                    }
                 } catch {
                     failure.set(error)
                 }
@@ -296,6 +304,7 @@ public final class LivenessCapture {
         }
         group.wait()
         if let error = failure.get() { throw error }
+        if queued.get() != nil { throw LivenessError.uploadQueued }
     }
 
     private func shoot() throws -> Data {

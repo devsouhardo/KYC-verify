@@ -11,6 +11,7 @@ final class VeritasCaptureViewController: UIViewController {
     private let client: JourneyClient
     private let bootstrap: Bootstrap
     private weak var module: VeritasReactNativeModule?
+    private let offlineQueue: OfflineUploadQueue
     private var document: DocumentCapture?
     private var liveness: LivenessCapture?
     private var documentPreview: AVCaptureVideoPreviewLayer?
@@ -35,6 +36,7 @@ final class VeritasCaptureViewController: UIViewController {
         self.client = client
         self.bootstrap = bootstrap
         self.module = module
+        self.offlineQueue = OfflineUploadQueue(client: client)
         super.init(nibName: nil, bundle: nil)
         docType = bootstrap.documents.first ?? "bd_nid_smart"
         sides = docType == "passport" ? ["doc-front"] : ["doc-front", "doc-back"]
@@ -161,42 +163,66 @@ final class VeritasCaptureViewController: UIViewController {
         }
         action.isEnabled = false
         let kind = sides[sideIndex]
-        capture.captureAndUpload(kind: kind, docType: docType) { [weak self] result in
+        capture.captureAndUpload(
+            kind: kind,
+            docType: docType,
+            continuationStage: sideIndex + 1 < sides.count ? .document : .extract
+        ) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 switch result {
                 case .success(let quality) where quality.ok:
-                    self.sideIndex += 1
-                    if self.sideIndex < self.sides.count { self.showDocument() } else { self.extractAndConfirm() }
+                    if self.offlineQueue.pendingCount > 0 {
+                        self.showQueued()
+                    } else {
+                        self.sideIndex += 1
+                        if self.sideIndex < self.sides.count { self.showDocument() } else { self.extractAndConfirm() }
+                    }
                 case .success:
                     self.detailLabel.text = "Move closer and reduce glare, then try again."
                     self.action.isEnabled = true
                 case .failure(let error):
-                    self.stage = .documentFixture
-                    self.detailLabel.text = "Capture failed: \(error.localizedDescription). Use the sandbox fixture if this Simulator has no camera."
-                    self.action.setTitle("Use sandbox fixture", for: .normal)
-                    self.action.isEnabled = true
+                    if self.offlineQueue.pendingCount > 0 { self.showQueued() }
+                    else {
+                        self.stage = .documentFixture
+                        self.detailLabel.text = "Capture failed: \(error.localizedDescription). Use the sandbox fixture if this Simulator has no camera."
+                        self.action.setTitle("Use sandbox fixture", for: .normal)
+                        self.action.isEnabled = true
+                    }
                 }
             }
         }
     }
 
+    private func showQueued() {
+        titleLabel.text = "Upload queued"
+        detailLabel.text = "Your capture is safely stored and will resume when the network returns."
+        action.isHidden = false
+        action.setTitle("Close", for: .normal)
+        action.isEnabled = true
+        action.removeTarget(nil, action: nil, for: .allEvents)
+        action.addTarget(self, action: #selector(closeQueued), for: .touchUpInside)
+    }
+
+    @objc private func closeQueued() { dismiss(animated: true) }
+
     private func uploadDocumentFixture(_ kind: String) {
         action.isEnabled = false
-        client.uploadSlot(kind: kind, docType: docType) { [weak self] slotResult in
-            switch slotResult {
-            case .failure(let error): DispatchQueue.main.async { self?.showError(error.localizedDescription) }
-            case .success(let slot):
-                self?.client.put(slot, jpeg: self?.fixtureData(label: kind) ?? Data()) { result in
-                    DispatchQueue.main.async {
-                        switch result {
-                        case .success:
-                            guard let self else { return }
-                            self.sideIndex += 1
-                            if self.sideIndex < self.sides.count { self.showDocument() } else { self.extractAndConfirm() }
-                        case .failure(let error): self?.showError(error.localizedDescription)
-                        }
-                    }
+        client.putOrQueue(
+            kind: kind,
+            docType: docType,
+            jpeg: fixtureData(label: kind),
+            queue: offlineQueue,
+            stage: sideIndex + 1 < sides.count ? .document : .extract
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(.queued): self.showQueued()
+                case .success(.uploaded):
+                    self.sideIndex += 1
+                    if self.sideIndex < self.sides.count { self.showDocument() } else { self.extractAndConfirm() }
+                case .failure(let error): self.showError(error.localizedDescription)
                 }
             }
         }
@@ -265,13 +291,18 @@ final class VeritasCaptureViewController: UIViewController {
             }()
         }, onResult: { [weak self] result in
             switch result {
-            case .success(let decision): self?.complete(decision.status)
+            case .success(let decision):
+                if self?.offlineQueue.pendingCount ?? 0 > 0 { self?.showQueued() }
+                else { self?.complete(decision.status) }
             case .failure(let error):
                 DispatchQueue.main.async {
-                    self?.stage = .livenessFixture
-                    self?.detailLabel.text = "\(error.localizedDescription)\nUse the local sandbox selfie fixture."
-                    self?.action.setTitle("Use sandbox selfie fixture", for: .normal)
-                    self?.action.isEnabled = true
+                    if self?.offlineQueue.pendingCount ?? 0 > 0 { self?.showQueued() }
+                    else {
+                        self?.stage = .livenessFixture
+                        self?.detailLabel.text = "\(error.localizedDescription)\nUse the local sandbox selfie fixture."
+                        self?.action.setTitle("Use sandbox selfie fixture", for: .normal)
+                        self?.action.isEnabled = true
+                    }
                 }
             }
         })
@@ -285,15 +316,20 @@ final class VeritasCaptureViewController: UIViewController {
     private func uploadFixtureFrames(count: Int, base: Int, sent: Int) {
         if count == 0 { submitFixtureFace(sent: sent) ; return }
         let frame = base + (LivenessCapture.holdFrames - count)
-        client.uploadSlot(kind: "selfie", frame: frame) { [weak self] slotResult in
-            switch slotResult {
-            case .failure(let error): DispatchQueue.main.async { self?.showError(error.localizedDescription) }
-            case .success(let slot):
-                self?.client.put(slot, jpeg: self?.fixtureData(label: "selfie-\(frame)") ?? Data()) { result in
-                    switch result {
-                    case .success: self?.uploadFixtureFrames(count: count - 1, base: base, sent: sent + 1)
-                    case .failure(let error): DispatchQueue.main.async { self?.showError(error.localizedDescription) }
-                    }
+        client.putOrQueue(
+            kind: "selfie",
+            frame: frame,
+            jpeg: fixtureData(label: "selfie-\(frame)"),
+            queue: offlineQueue,
+            stage: .face,
+            frameCount: base + count
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(.queued): self.showQueued()
+                case .success(.uploaded): self.uploadFixtureFrames(count: count - 1, base: base, sent: sent + 1)
+                case .failure(let error): self.showError(error.localizedDescription)
                 }
             }
         }
@@ -313,15 +349,20 @@ final class VeritasCaptureViewController: UIViewController {
     private func uploadFixtureChallenge(sent: Int, remaining: Int) {
         if remaining == 0 { submitFixtureFace(sent: sent + LivenessCapture.challengeFrames); return }
         let frame = sent + (LivenessCapture.challengeFrames - remaining)
-        client.uploadSlot(kind: "selfie", frame: frame) { [weak self] slotResult in
-            switch slotResult {
-            case .failure(let error): DispatchQueue.main.async { self?.showError(error.localizedDescription) }
-            case .success(let slot):
-                self?.client.put(slot, jpeg: self?.fixtureData(label: "selfie-\(frame)") ?? Data()) { result in
-                    switch result {
-                    case .success: self?.uploadFixtureChallenge(sent: sent, remaining: remaining - 1)
-                    case .failure(let error): DispatchQueue.main.async { self?.showError(error.localizedDescription) }
-                    }
+        client.putOrQueue(
+            kind: "selfie",
+            frame: frame,
+            jpeg: fixtureData(label: "selfie-\(frame)"),
+            queue: offlineQueue,
+            stage: .face,
+            frameCount: sent + LivenessCapture.challengeFrames
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(.queued): self.showQueued()
+                case .success(.uploaded): self.uploadFixtureChallenge(sent: sent, remaining: remaining - 1)
+                case .failure(let error): self.showError(error.localizedDescription)
                 }
             }
         }

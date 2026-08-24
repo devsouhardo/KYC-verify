@@ -25,6 +25,9 @@ import androidx.core.content.ContextCompat
 import com.veritas.sdk.Bootstrap
 import com.veritas.sdk.FaceResult
 import com.veritas.sdk.JourneyClient
+import com.veritas.sdk.OfflineContinuationStage
+import com.veritas.sdk.OfflineUploadQueue
+import com.veritas.sdk.UploadDisposition
 import com.veritas.sdk.capture.DocumentCapture
 import com.veritas.sdk.capture.LivenessCapture
 import com.veritas.sdk.capture.challengeGuidance
@@ -53,6 +56,7 @@ class CaptureActivity : ComponentActivity() {
     private var sides = listOf("doc-front")
     private var sideIndex = 0
     private var finished = false
+    private val offlineQueue by lazy { OfflineUploadQueue(this) }
 
     companion object {
         private const val CAMERA_REQUEST = 70
@@ -157,13 +161,20 @@ class CaptureActivity : ComponentActivity() {
     private fun captureDocument() {
         action.isEnabled = false
         val kind = sides[sideIndex]
-        document?.captureAndUpload(this, kind = kind, docType = docType) { result ->
+        document?.captureAndUpload(
+            this,
+            kind = kind,
+            docType = docType,
+            continuationStage = if (sideIndex + 1 < sides.size) OfflineContinuationStage.DOCUMENT else OfflineContinuationStage.EXTRACT,
+        ) { result ->
             result.onSuccess { quality ->
                 if (!quality.ok) {
                     detail.text = "The emulator camera did not pass the quality gate. Use the local sandbox fixture to continue."
                     action.text = "Use sandbox fixture"
                     action.isEnabled = true
                     action.setOnClickListener { uploadDocumentFixture(kind) }
+                } else if (offlineQueue.pendingCount() > 0) {
+                    showQueued()
                 } else {
                     sideIndex += 1
                     if (sideIndex < sides.size) showDocument() else extractAndConfirm()
@@ -182,15 +193,32 @@ class CaptureActivity : ComponentActivity() {
         }
     }
 
+    private fun showQueued() {
+        title.text = "Upload queued"
+        detail.text = "Your capture is safely stored and will resume when the network returns."
+        action.visibility = View.VISIBLE
+        action.text = "Close"
+        action.isEnabled = true
+        action.setOnClickListener { finish() }
+    }
+
     private fun uploadDocumentFixture(kind: String) {
         action.isEnabled = false
         worker.execute {
             try {
-                val slot = client.uploadSlot(kind, docType = docType)
-                client.put(slot, fixtureJpeg(kind))
+                val disposition = client.putOrQueue(
+                    this@CaptureActivity,
+                    kind,
+                    fixtureJpeg(kind),
+                    docType = docType,
+                    stage = if (sideIndex + 1 < sides.size) OfflineContinuationStage.DOCUMENT else OfflineContinuationStage.EXTRACT,
+                )
                 runOnUiThread {
-                    sideIndex += 1
-                    if (sideIndex < sides.size) showDocument() else extractAndConfirm()
+                    if (disposition is UploadDisposition.Queued) showQueued()
+                    else {
+                        sideIndex += 1
+                        if (sideIndex < sides.size) showDocument() else extractAndConfirm()
+                    }
                 }
             } catch (error: Exception) {
                 runOnUiThread { showError(error.message ?: "Document upload failed") }
@@ -250,8 +278,12 @@ class CaptureActivity : ComponentActivity() {
                 else -> "Follow the prompt…"
             }
         }) { result ->
-            result.onSuccess { complete(it.status) }
-                .onFailure { showFixtureLiveness(it.message ?: "Camera unavailable") }
+            result.onSuccess {
+                if (offlineQueue.pendingCount() > 0) showQueued() else complete(it.status)
+            }.onFailure {
+                if (offlineQueue.pendingCount() > 0) showQueued()
+                else showFixtureLiveness(it.message ?: "Camera unavailable")
+            }
         }
     }
 
@@ -270,18 +302,39 @@ class CaptureActivity : ComponentActivity() {
         worker.execute {
             try {
                 var sent = 0
+                var queued = false
                 repeat(LivenessCapture.HOLD_FRAMES) { frame ->
-                    val slot = client.uploadSlot("selfie", frame = frame)
-                    client.put(slot, fixtureJpeg("selfie-$frame"))
+                    if (client.putOrQueue(
+                        this@CaptureActivity,
+                        "selfie",
+                        fixtureJpeg("selfie-$frame"),
+                        frame = frame,
+                        stage = OfflineContinuationStage.FACE,
+                        frameCount = LivenessCapture.HOLD_FRAMES,
+                    ) is UploadDisposition.Queued) queued = true
                     sent += 1
+                }
+                if (queued) {
+                    runOnUiThread { showQueued() }
+                    return@execute
                 }
                 var result = client.face(sent)
                 while (result is FaceResult.Challenge) {
                     repeat(LivenessCapture.CHALLENGE_FRAMES) { frame ->
-                        val slot = client.uploadSlot("selfie", frame = sent + frame)
-                        client.put(slot, fixtureJpeg("selfie-${sent + frame}"))
+                        if (client.putOrQueue(
+                            this@CaptureActivity,
+                            "selfie",
+                            fixtureJpeg("selfie-${sent + frame}"),
+                            frame = sent + frame,
+                            stage = OfflineContinuationStage.FACE,
+                            frameCount = sent + LivenessCapture.CHALLENGE_FRAMES,
+                        ) is UploadDisposition.Queued) queued = true
                     }
                     sent += LivenessCapture.CHALLENGE_FRAMES
+                    if (queued) {
+                        runOnUiThread { showQueued() }
+                        return@execute
+                    }
                     result = client.face(sent)
                 }
                 val done = result as FaceResult.Done

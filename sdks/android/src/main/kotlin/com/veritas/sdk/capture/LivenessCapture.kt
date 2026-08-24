@@ -20,12 +20,15 @@ import androidx.lifecycle.LifecycleOwner
 import com.veritas.sdk.FaceResult
 import com.veritas.sdk.JourneyClient
 import com.veritas.sdk.JourneyException
+import com.veritas.sdk.OfflineContinuationStage
+import com.veritas.sdk.UploadDisposition
 import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Selfie burst + active liveness, parity with the web journey's S6/S7 screens
@@ -162,13 +165,24 @@ class LivenessCapture(private val client: JourneyClient) {
         if (turn) Thread.sleep(CHALLENGE_LEAD_MS)
         val interval = if (turn) CHALLENGE_INTERVAL_MS else HOLD_INTERVAL_MS
         val pending = mutableListOf<Future<*>>()
+        val queued = AtomicBoolean(false)
         for (i in 0 until count) {
             val started = System.currentTimeMillis()
             val frame = base + i
             val jpeg = shoot()
             pending += uploads.submit {
                 try {
-                    client.putOrQueue(context, "selfie", jpeg, frame = frame)
+                    when (client.putOrQueue(
+                        context,
+                        "selfie",
+                        jpeg,
+                        frame = frame,
+                        stage = OfflineContinuationStage.FACE,
+                        frameCount = base + count,
+                    )) {
+                        is UploadDisposition.Queued -> queued.set(true)
+                        UploadDisposition.Uploaded -> Unit
+                    }
                 } finally {
                     jpeg.fill(0)
                 }
@@ -180,6 +194,13 @@ class LivenessCapture(private val client: JourneyClient) {
         // without needing eyes on it.
         if (turn) vibrate(context, DONE_BUZZ_MS)
         pending.forEach { it.get() }
+        if (queued.get()) {
+            throw JourneyException(
+                "queued",
+                "Selfie capture is queued until the network returns.",
+                0,
+            )
+        }
     }
 
     /**

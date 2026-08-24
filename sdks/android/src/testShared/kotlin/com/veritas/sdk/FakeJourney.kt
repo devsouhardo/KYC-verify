@@ -115,6 +115,8 @@ class FakeJourney(
 
             method == "POST" && path == "/j/confirm" -> JSONObject().put("status", "face_pending")
 
+            method == "POST" && path == "/j/extract" -> JSONObject().put("status", "face_pending")
+
             method == "POST" && path == "/j/face" -> {
                 val count = JSONObject(body.decodeToString()).getInt("frame_count")
                 faceCalls += count

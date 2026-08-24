@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import android.util.Size
 import com.veritas.sdk.JourneyClient
+import com.veritas.sdk.OfflineContinuationStage
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -106,6 +107,7 @@ class DocumentCapture(
         kind: String,
         docType: String? = null,
         corners: List<Pair<Float, Float>>? = null,
+        continuationStage: OfflineContinuationStage = OfflineContinuationStage.EXTRACT,
         onResult: (Result<Quality>) -> Unit,
     ) {
         val capture = imageCapture ?: return onResult(Result.failure(IllegalStateException("Camera not bound.")))
@@ -118,7 +120,7 @@ class DocumentCapture(
                 } finally {
                     image.close()
                 }
-                val result = runCatching { uploadOrQueue(context, kind, jpeg, docType, corners) }
+                val result = runCatching { uploadOrQueue(context, kind, jpeg, docType, corners, continuationStage) }
                 main.execute { onResult(result) }
             }
 
@@ -147,6 +149,7 @@ class DocumentCapture(
         jpeg: ByteArray,
         docType: String?,
         corners: List<Pair<Float, Float>>?,
+        continuationStage: OfflineContinuationStage,
     ): Quality {
         val quality = policy?.let { CaptureQuality.measureJpeg(jpeg, it) } ?: Quality(0.0, 0.0, emptyList())
         if (!quality.ok) {
@@ -154,7 +157,7 @@ class DocumentCapture(
             return quality
         }
         try {
-            client.putOrQueue(context, kind, jpeg, docType = docType, corners = corners)
+            client.putOrQueue(context, kind, jpeg, docType = docType, corners = corners, stage = continuationStage)
         } finally {
             jpeg.fill(0)
         }

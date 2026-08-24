@@ -43,11 +43,14 @@ After a process restart, construct the queue again and drain it when the host
 is active. If the session has expired, consume the persisted expiry event,
 emit the contract event `{ type: "completed", status: "expired" }`, and ask
 the customer backend for a new invite; the SDK cannot mint a replacement
-session itself. A queued session also leaves an app-private decision
-continuation after its bytes drain: resume each continuation with the queue's
-async `awaitDecision` helper. It polls `/j/session` until the server returns a
-terminal status, keeps the continuation if the result is still pending, and
-removes it only after completion; it never invents a decision.
+session itself. A queued session leaves an app-private continuation after its
+bytes drain. The record includes the upload `kind`, `frame`/`frame_count`, and
+next `stage` (`document`, `extract`, `confirm`, `face`, or `decision`), so a
+relaunched native/RN coordinator resumes the correct operation instead of
+calling `extract` or `face` while bytes are still offline. Resume keeps the
+record when the server is still pending or needs another native capture, and
+removes it only after a server terminal status; the terminal event is
+persisted before delivery and the SDK never invents a decision.
 
 ## HTTP surface
 

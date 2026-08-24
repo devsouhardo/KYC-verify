@@ -88,6 +88,9 @@ class JourneyClient(baseUrl: String, val token: String) {
         frame: Int = 0,
         docType: String? = null,
         corners: List<Pair<Float, Float>>? = null,
+        stage: OfflineContinuationStage? = null,
+        frameCount: Int? = null,
+        queue: OfflineUploadQueue? = null,
     ): UploadDisposition {
         val compressed = com.veritas.sdk.capture.UploadCompression.jpeg(jpeg, kind)
         return try {
@@ -96,11 +99,19 @@ class JourneyClient(baseUrl: String, val token: String) {
         } catch (error: JourneyException) {
             if (!error.isRetryable && !error.isExpired) throw error
             UploadDisposition.Queued(
-                OfflineUploadQueue(context).enqueue(this, kind, jpeg, frame, docType, corners),
+                (queue ?: OfflineUploadQueue(context)).enqueue(
+                    this, kind, jpeg, frame, docType, corners,
+                    stage = stage ?: if (kind == "selfie") OfflineContinuationStage.FACE else OfflineContinuationStage.EXTRACT,
+                    frameCount = frameCount,
+                ),
             )
         } catch (error: IOException) {
             UploadDisposition.Queued(
-                OfflineUploadQueue(context).enqueue(this, kind, jpeg, frame, docType, corners),
+                (queue ?: OfflineUploadQueue(context)).enqueue(
+                    this, kind, jpeg, frame, docType, corners,
+                    stage = stage ?: if (kind == "selfie") OfflineContinuationStage.FACE else OfflineContinuationStage.EXTRACT,
+                    frameCount = frameCount,
+                ),
             )
         } finally {
             compressed.fill(0)
@@ -250,4 +261,4 @@ val JourneyException.isExpired: Boolean
 val JourneyException.isRetryable: Boolean
     get() = status == 0 || status == 408 || status == 429 || status >= 500 || code == "unavailable"
 
-private val TERMINAL_STATUSES = setOf("approved", "review", "declined", "expired", "abandoned_consent", "canceled")
+internal val TERMINAL_STATUSES = setOf("approved", "review", "declined", "expired", "abandoned_consent", "canceled")

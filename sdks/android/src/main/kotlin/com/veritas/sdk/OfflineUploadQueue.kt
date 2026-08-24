@@ -34,12 +34,34 @@ sealed class OfflineUploadEvent {
         val completedEvent: VeritasEvent = VeritasEvent.Completed("expired")
         val requiresReinvite: Boolean = true
     }
+
+    data class TerminalDecision(val token: String, val status: String) : OfflineUploadEvent() {
+        val completedEvent: VeritasEvent = VeritasEvent.Completed(status)
+    }
 }
 
-/** Session credentials retained until the host observes a terminal decision. */
+/** The operation a relaunched native coordinator must perform next. */
+enum class OfflineContinuationStage(val wireValue: String) {
+    DOCUMENT("document"),
+    EXTRACT("extract"),
+    CONFIRM("confirm"),
+    FACE("face"),
+    DECISION("decision");
+
+    companion object {
+        fun fromWire(value: String?): OfflineContinuationStage = values().firstOrNull { it.wireValue == value } ?: DECISION
+    }
+}
+
+/** Session credentials and the next operation retained until completion. */
 data class OfflineDecisionContinuation(
     val baseUrl: String,
     val token: String,
+    val stage: OfflineContinuationStage = OfflineContinuationStage.DECISION,
+    val kind: String? = null,
+    val frame: Int = 0,
+    val frameCount: Int? = null,
+    val docType: String? = null,
 )
 
 /**
@@ -74,6 +96,8 @@ class OfflineUploadQueue(
         frame: Int = 0,
         docType: String? = null,
         corners: List<Pair<Float, Float>>? = null,
+        stage: OfflineContinuationStage = defaultStage(kind),
+        frameCount: Int? = null,
     ): String {
         val id = UUID.randomUUID().toString()
         val payload = File(payloads, "$id.jpg")
@@ -91,6 +115,8 @@ class OfflineUploadQueue(
                         frame = frame,
                         docType = docType,
                         corners = corners,
+                        stage = stage,
+                        frameCount = frameCount,
                         attempts = 0,
                         nextAttemptAt = 0L,
                         payload = payload,
@@ -102,6 +128,11 @@ class OfflineUploadQueue(
                     JSONObject()
                         .put("base_url", client.baseUrl)
                         .put("token", client.token)
+                        .put("stage", stage.wireValue)
+                        .put("kind", kind)
+                        .put("frame", frame)
+                        .put("frame_count", frameCount)
+                        .put("doc_type", docType)
                         .toString()
                         .toByteArray(),
                 )
@@ -121,6 +152,13 @@ class OfflineUploadQueue(
     /** Current pending count, useful for showing a low-bandwidth indicator. */
     fun pendingCount(): Int = records().size
 
+    /** Drain due uploads while the host is active; WorkManager remains the OS retry path. */
+    fun drain(completion: (Boolean) -> Unit) {
+        Thread {
+            completion(processPending() == ProcessResult.Success)
+        }.start()
+    }
+
     /** Events are one-shot: reading them acknowledges delivery to the host UI. */
     fun consumeEvents(): List<OfflineUploadEvent> {
         return events.listFiles()?.sortedBy { it.name }?.mapNotNull { file ->
@@ -128,6 +166,7 @@ class OfflineUploadQueue(
             file.delete()
             when (event?.optString("type")) {
                 "expired" -> OfflineUploadEvent.ExpiredSession(event.optString("token"))
+                "completed" -> OfflineUploadEvent.TerminalDecision(event.optString("token"), event.optString("status"))
                 else -> null
             }
         }.orEmpty()
@@ -139,11 +178,64 @@ class OfflineUploadQueue(
         ?.mapNotNull { file ->
             runCatching {
                 val json = JSONObject(file.readText())
-                OfflineDecisionContinuation(json.getString("base_url"), json.getString("token"))
+                OfflineDecisionContinuation(
+                    baseUrl = json.getString("base_url"),
+                    token = json.getString("token"),
+                    stage = OfflineContinuationStage.fromWire(if (json.has("stage")) json.optString("stage") else null),
+                    kind = json.optString("kind", "").ifEmpty { null },
+                    frame = json.optInt("frame", 0),
+                    frameCount = if (json.has("frame_count") && !json.isNull("frame_count")) json.optInt("frame_count") else null,
+                    docType = json.optString("doc_type", "").ifEmpty { null },
+                )
             }.getOrNull()
         }
-        ?.distinctBy { it.baseUrl to it.token }
+        ?.distinctBy { listOf(it.baseUrl, it.token, it.stage, it.kind, it.frame, it.frameCount, it.docType) }
         .orEmpty()
+
+    /** Run the durable next operation after uploads have drained. */
+    fun resume(
+        continuation: OfflineDecisionContinuation,
+        maxAttempts: Int = 30,
+        intervalMillis: Long = 1_000L,
+        onPending: (OfflineDecisionContinuation, String) -> Unit = { _, _ -> },
+        completion: (OfflineContinuationResult) -> Unit,
+    ) {
+        Thread {
+            val client = JourneyClient(continuation.baseUrl, continuation.token)
+            val result = runCatching {
+                when (continuation.stage) {
+                    OfflineContinuationStage.DOCUMENT,
+                    OfflineContinuationStage.CONFIRM -> OfflineContinuationResult.NeedsHostOperation(continuation)
+                    OfflineContinuationStage.EXTRACT -> {
+                        val extracted = client.extract()
+                        when (extracted.optString("status")) {
+                            "face_pending" -> {
+                                client.confirm()
+                                val next = continuation.copy(stage = OfflineContinuationStage.FACE)
+                                transition(continuation, next)
+                                OfflineContinuationResult.NeedsHostOperation(next)
+                            }
+                            in TERMINAL_STATUSES -> finishContinuation(continuation, extracted.optString("status"), null)
+                            else -> OfflineContinuationResult.Pending(continuation, extracted.optString("status"))
+                        }
+                    }
+                    OfflineContinuationStage.FACE -> when (val face = client.face(continuation.frameCount ?: continuation.frame)) {
+                        is FaceResult.Done -> finishContinuation(continuation, face.status, face.redirectUrl)
+                        is FaceResult.Challenge -> OfflineContinuationResult.NeedsHostOperation(continuation)
+                    }
+                    OfflineContinuationStage.DECISION -> {
+                        val done = client.awaitDecision(
+                            maxAttempts = maxAttempts,
+                            intervalMillis = intervalMillis,
+                            onPending = { onPending(continuation, it) },
+                        )
+                        finishContinuation(continuation, done.status, done.redirectUrl)
+                    }
+                }
+            }.getOrElse { OfflineContinuationResult.Failed(continuation, it) }
+            completion(result)
+        }.start()
+    }
 
     /**
      * Resume a persisted session's decision poll from a worker/background
@@ -271,6 +363,26 @@ class OfflineUploadQueue(
         }
     }
 
+    private fun finishContinuation(
+        continuation: OfflineDecisionContinuation,
+        status: String,
+        redirectUrl: String?,
+    ): OfflineContinuationResult {
+        clearContinuation(continuation)
+        val event = File(events, "completed-${UUID.randomUUID()}.json")
+        atomicWrite(event) {
+            it.write(
+                JSONObject()
+                    .put("type", "completed")
+                    .put("token", continuation.token)
+                    .put("status", status)
+                    .put("redirect_url", redirectUrl)
+                    .toString().toByteArray(),
+            )
+        }
+        return OfflineContinuationResult.Completed(FaceResult.Done(status, redirectUrl))
+    }
+
     private fun remove(record: QueueRecord) {
         record.metadata.delete()
         record.payload.delete()
@@ -284,6 +396,30 @@ class OfflineUploadQueue(
                     json.optString("token") == continuation.token
             }.getOrDefault(false)
             if (matches) file.delete()
+        }
+    }
+
+    private fun transition(from: OfflineDecisionContinuation, to: OfflineDecisionContinuation) {
+        continuations.listFiles()?.forEach { file ->
+            val matches = runCatching {
+                val json = JSONObject(file.readText())
+                json.optString("base_url") == from.baseUrl && json.optString("token") == from.token
+            }.getOrDefault(false)
+            if (matches) {
+                atomicWrite(file) {
+                    it.write(
+                        JSONObject()
+                            .put("base_url", to.baseUrl)
+                            .put("token", to.token)
+                            .put("stage", to.stage.wireValue)
+                            .put("kind", to.kind)
+                            .put("frame", to.frame)
+                            .put("frame_count", to.frameCount)
+                            .put("doc_type", to.docType)
+                            .toString().toByteArray(),
+                    )
+                }
+            }
         }
     }
 
@@ -305,6 +441,8 @@ class OfflineUploadQueue(
         val frame: Int,
         val docType: String?,
         val corners: List<Pair<Float, Float>>?,
+        val stage: OfflineContinuationStage,
+        val frameCount: Int?,
         val attempts: Int,
         val nextAttemptAt: Long,
         val payload: File,
@@ -319,6 +457,8 @@ class OfflineUploadQueue(
             .put("frame", frame)
             .put("doc_type", docType)
             .put("corners", corners?.let { points -> JSONArray().apply { points.forEach { put(JSONArray().put(it.first).put(it.second)) } } })
+            .put("stage", stage.wireValue)
+            .put("frame_count", frameCount)
             .put("attempts", attempts)
             .put("next_attempt_at", nextAttemptAt)
 
@@ -335,6 +475,8 @@ class OfflineUploadQueue(
                         points.optJSONArray(index)?.takeIf { it.length() >= 2 }?.let { it.getDouble(0).toFloat() to it.getDouble(1).toFloat() }
                     }
                 },
+                stage = OfflineContinuationStage.fromWire(if (json.has("stage")) json.optString("stage") else null),
+                frameCount = if (json.has("frame_count") && !json.isNull("frame_count")) json.optInt("frame_count") else null,
                 attempts = json.optInt("attempts", 0),
                 nextAttemptAt = json.optLong("next_attempt_at", 0L),
                 payload = payload,
@@ -350,7 +492,17 @@ class OfflineUploadQueue(
 
     companion object {
         internal const val WORK_NAME = "veritas-offline-upload"
+
+        private fun defaultStage(kind: String): OfflineContinuationStage =
+            if (kind == "selfie") OfflineContinuationStage.FACE else OfflineContinuationStage.EXTRACT
     }
+}
+
+sealed class OfflineContinuationResult {
+    data class NeedsHostOperation(val continuation: OfflineDecisionContinuation) : OfflineContinuationResult()
+    data class Pending(val continuation: OfflineDecisionContinuation, val status: String) : OfflineContinuationResult()
+    data class Completed(val decision: FaceResult.Done) : OfflineContinuationResult()
+    data class Failed(val continuation: OfflineDecisionContinuation, val error: Throwable) : OfflineContinuationResult()
 }
 
 class OfflineUploadWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
