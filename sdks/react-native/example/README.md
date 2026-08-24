@@ -1,4 +1,4 @@
-# React Native example host
+# React Native example host generator
 
 This screen mounts `@veritas/react-native` and prints every Web-SDK-shaped
 event as a line containing the event name and its exact payload keys. It opts
@@ -6,36 +6,58 @@ into the native coordinator, which walks consent, document front/back capture,
 extraction, confirmation, selfie liveness, and the final decision using the
 linked iOS/Android SDKs; the screen is not a second capture implementation.
 
-Configure a sandbox session before launching:
+The repository keeps this screen and the native bridge sources checked in, and
+generates the disposable React Native host project on demand. This keeps a
+clean clone runnable without committing machine-specific `android/`, `ios/`,
+Pods, or Gradle state.
+
+Configure a sandbox session before launching. The session token is the only
+credential accepted by the host; never put an API key in the app bundle:
 
 ```sh
 export VERITAS_SESSION_TOKEN='<token from POST /v1/sessions>'
-export VERITAS_BASE_URL='http://10.0.2.2:8000' # Android emulator
-npx react-native run-android
+export VERITAS_BASE_URL='http://10.0.2.2:8000' # optional; Android default
+cd sdks/react-native
+npm ci --no-audit --no-fund
+npm run example:android
 ```
 
-For an iOS simulator use the host-reachable API URL and run
-`npx react-native run-ios --simulator '<available device>'`. The native
-module must be linked as `VeritasNative` and the host app must link
-`sdks/ios`/`sdks/android` as described in the package README. For a
-repository-local generated host, add the local SwiftPM wrapper before
-installing pods:
+`example:android` runs the pinned React Native CLI generator, writes
+`index.js`, `app.json`, and the environment-inlining Babel plugin, links the
+local Android projects with `implementation`, pins NDK `27.1.12297006`, then
+boots the host. The generated files live under `example/.generated/` and are
+ignored by Git. To generate/configure without launching a device, run
+`npm run example:host` (the token is still required so accidental app runs do
+not silently use an empty session).
+
+For an iOS Simulator, use the host-reachable API URL and run:
+
+```sh
+export VERITAS_BASE_URL='http://127.0.0.1:8000'
+npm run example:ios
+```
+
+The generator adds the repository-local Swift wrapper and React Native pods
+before `pod install`:
 
 ```ruby
 pod 'VeritasSDK', :path => '/path/to/veritas-serverless/sdks/react-native/example'
 ```
 
-The repository-local wrapper podspec uses the `sdks/ios` source files through
-its local `Sources/VeritasSDK` view; no SwiftPM package needs to be added to
-the host's Xcode project.
+The wrapper podspec uses the `sdks/ios` source files through its local
+`Sources/VeritasSDK` symlink view; no SwiftPM package needs to be added to the
+generated host's Xcode project. The generator also adds
+`NSCameraUsageDescription` and the bridge's Android camera permission.
 
 When a simulator has no camera device, the native screen explicitly offers a
-local sandbox JPEG fixture so the token/upload/extract/confirm/face protocol can
-still be verified; physical devices use the camera capture path.
+clearly labelled **Use sandbox fixture** action. It uploads a deterministic
+synthetic JPEG through the same signed slot/upload flow so token, extraction,
+confirmation, and face decisions can still be verified; physical devices use
+the camera path.
 
-`process.env` is not inlined by React Native's default Babel preset, so a
-generated host either hardcodes the token for a sandbox run or adds
-`babel-plugin-transform-inline-environment-variables` to its Babel config.
+`process.env` is not inlined by React Native's default Babel preset. The
+generator adds `babel-plugin-transform-inline-environment-variables` and passes
+the token only to the build process; no token is written into checked-in files.
 
 ## Driving the journey
 

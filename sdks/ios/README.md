@@ -68,3 +68,21 @@ xcodebuild test -scheme VeritasSDK \
 
 The maintainer-machine Xcode/Simulator route is also documented in the
 [repository contribution guide](../../CONTRIBUTING.md).
+
+## Distribution dry-runs
+
+The CocoaPods specification is checked in at
+[`VeritasSDK.podspec`](VeritasSDK.podspec). With CocoaPods installed, lint the
+working tree without credentials before opening a release PR:
+
+```sh
+pod lib lint VeritasSDK.podspec --allow-warnings --skip-tests
+swift package dump-package
+swift package archive-source --output VeritasSDK-0.2.0.zip
+```
+
+The release workflow repeats those checks on every SDK change. A package tag
+(`ios/vX.Y.Z`) is the SwiftPM distribution boundary; the maintainer signs the
+tag and the workflow publishes the matching CocoaPods spec. The workflow reads
+`COCOAPODS_TRUNK_TOKEN` and `SWIFTPM_GPG_PRIVATE_KEY` only from GitHub Actions
+secrets. No token or signing key belongs in this repository.

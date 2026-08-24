@@ -1,0 +1,262 @@
+#!/usr/bin/env node
+
+/**
+ * Generate the native host used by the React Native example.
+ *
+ * The repository deliberately does not commit a generated RN android/ios
+ * project: those projects contain machine-specific Pods and Gradle state and
+ * change shape between RN releases. This generator keeps the reproducible
+ * wiring in source control and lets a clean clone create the host with the
+ * same command on every maintainer machine.
+ */
+
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+
+const packageRoot = resolve(import.meta.dirname, "..");
+const exampleRoot = join(packageRoot, "example");
+const generatedRoot = join(exampleRoot, ".generated");
+const hostName = "VeritasBridgeHost";
+const hostRoot = join(generatedRoot, hostName);
+const rnVersion = process.env.VERITAS_RN_VERSION || "0.76.9";
+const cliVersion = process.env.VERITAS_RN_CLI_VERSION || "15.0.1";
+
+function fail(message) {
+  console.error(`example host: ${message}`);
+  process.exitCode = 1;
+}
+
+function replaceOnce(path, pattern, replacement, description) {
+  const source = readFileSync(path, "utf8");
+  if (source.includes(replacement)) return;
+  const next = source.replace(pattern, replacement);
+  if (next === source) throw new Error(`could not ${description} in ${path}`);
+  writeFileSync(path, next);
+}
+
+function appendOnce(path, text) {
+  const source = readFileSync(path, "utf8");
+  if (!source.includes(text.trim())) writeFileSync(path, `${source.trimEnd()}\n${text}`);
+}
+
+function run(command, args, cwd, env = process.env) {
+  const result = spawnSync(command, args, { cwd, env, stdio: "inherit" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status}`);
+}
+
+function relativePath(from, to) {
+  const path = relative(from, to).replaceAll("\\", "/");
+  return path.startsWith(".") ? path : `./${path}`;
+}
+
+function patchAndroid() {
+  const android = join(hostRoot, "android");
+  const settings = join(android, "settings.gradle");
+  const rootBuild = join(android, "build.gradle");
+  const appBuild = join(android, "app/build.gradle");
+  const manifest = join(android, "app/src/main/AndroidManifest.xml");
+  if (![settings, rootBuild, appBuild, manifest].every(existsSync)) {
+    throw new Error("the React Native CLI did not create the expected Android host files");
+  }
+
+  const hostToSdks = relativePath(android, resolve(packageRoot, ".."));
+  const hostToPackage = relativePath(android, packageRoot);
+  appendOnce(settings, `
+// Veritas local native modules. Keep implementation edges in the app's
+// dependency graph: compileOnly makes JourneyClient disappear at runtime.
+include ':veritas-sdk'
+project(':veritas-sdk').projectDir = file('${hostToSdks}/android')
+include ':veritas-react-native'
+project(':veritas-react-native').projectDir = file('${hostToPackage}/android')
+`);
+
+  const rootSource = readFileSync(rootBuild, "utf8");
+  const patchedRoot = rootSource.replace(
+    /(ndkVersion\s*[=:]\s*["'])([^"']+)(["'])/,
+    (_match, prefix, _version, suffix) => `${prefix}27.1.12297006${suffix}`,
+  );
+  if (patchedRoot !== rootSource) writeFileSync(rootBuild, patchedRoot);
+
+  replaceOnce(
+    appBuild,
+    /dependencies\s*\{/,
+    "dependencies {\n    // Local Veritas modules are runtime dependencies (not compileOnly).\n    implementation project(':veritas-react-native')\n    implementation project(':veritas-sdk')",
+    "link the Veritas modules",
+  );
+
+  replaceOnce(
+    manifest,
+    /<manifest([^>]*)>/,
+    '<manifest$1>\n    <uses-permission android:name="android.permission.CAMERA" />',
+    "declare camera permission",
+  );
+}
+
+function patchIos() {
+  const ios = join(hostRoot, "ios");
+  const podfile = join(ios, "Podfile");
+  const info = join(ios, hostName, "Info.plist");
+  if (![podfile, info].every(existsSync)) {
+    throw new Error("the React Native CLI did not create the expected iOS host files");
+  }
+
+  const hostToExample = relativePath(ios, exampleRoot);
+  const hostToPackage = relativePath(ios, packageRoot);
+  const pods = `
+  # The wrapper podspec exposes the SwiftPM target without copying its source.
+  # Its Sources/VeritasSDK entries are symlinks into sdks/ios.
+  pod 'VeritasSDK', :path => File.expand_path('${hostToExample}', __dir__)
+  pod 'VeritasReactNative', :path => File.expand_path('${hostToPackage}', __dir__)
+`;
+  const podSource = readFileSync(podfile, "utf8");
+  if (!podSource.includes("pod 'VeritasSDK'")) {
+    const next = podSource.replace(/(target\s+["'][^"']+["']\s+do\s*\n)/, `$1${pods}`);
+    if (next === podSource) throw new Error("could not add Veritas pods to the generated Podfile");
+    writeFileSync(podfile, next);
+  }
+
+  const infoSource = readFileSync(info, "utf8");
+  if (!infoSource.includes("NSCameraUsageDescription")) {
+    const next = infoSource.replace(
+      /<\/dict>/,
+      "\t<key>NSCameraUsageDescription</key>\n\t<string>Veritas uses the camera to capture identity evidence.</string>\n</dict>",
+    );
+    if (next === infoSource) throw new Error(`could not declare camera usage in ${info}`);
+    writeFileSync(info, next);
+  }
+}
+
+function writeHostConfig() {
+  const app = join(hostRoot, "App.tsx");
+  const sourceApp = join(exampleRoot, "src/App.tsx");
+  writeFileSync(app, readFileSync(sourceApp));
+  writeFileSync(join(hostRoot, "index.js"), "import {AppRegistry} from 'react-native';\nimport App from './App';\nimport {name as appName} from './app.json';\nAppRegistry.registerComponent(appName, () => App);\n");
+  writeFileSync(join(hostRoot, "app.json"), `${JSON.stringify({ name: hostName, displayName: "Veritas Bridge Host" }, null, 2)}\n`);
+  writeFileSync(join(hostRoot, "babel.config.js"), `module.exports = {\n  presets: ['module:@react-native/babel-preset'],\n  plugins: [['transform-inline-environment-variables', { include: ['VERITAS_SESSION_TOKEN', 'VERITAS_BASE_URL'] }]],\n};\n`);
+
+  const packagePath = join(hostRoot, "package.json");
+  const manifest = JSON.parse(readFileSync(packagePath, "utf8"));
+  manifest.name = "veritas-bridge-host";
+  manifest.private = true;
+  manifest.dependencies = {
+    ...(manifest.dependencies || {}),
+    "@veritas/react-native": "file:../../..",
+  };
+  manifest.devDependencies = {
+    ...(manifest.devDependencies || {}),
+    "babel-plugin-transform-inline-environment-variables": "^0.4.0",
+  };
+  manifest.scripts = {
+    ...(manifest.scripts || {}),
+    "example:android": "react-native run-android",
+    "example:ios": "react-native run-ios",
+  };
+  writeFileSync(packagePath, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+function checkHost() {
+  const required = [
+    "App.tsx",
+    "index.js",
+    "app.json",
+    "babel.config.js",
+    "android/settings.gradle",
+    "android/app/build.gradle",
+    "ios/Podfile",
+  ];
+  const missing = required.filter((path) => !existsSync(join(hostRoot, path)));
+  if (missing.length) throw new Error(`generated host is missing ${missing.join(", ")}`);
+  for (const path of [
+    "android/settings.gradle",
+    "android/app/build.gradle",
+    "ios/Podfile",
+    "babel.config.js",
+  ]) {
+    const source = readFileSync(join(hostRoot, path), "utf8");
+    if (!source.includes("Veritas") && path !== "babel.config.js") {
+      throw new Error(`${path} does not contain Veritas host wiring`);
+    }
+  }
+  console.log(`example host: ${hostRoot} is configured; no token is stored on disk`);
+}
+
+function checkSource() {
+  const required = [
+    join(exampleRoot, "src/App.tsx"),
+    join(exampleRoot, "VeritasSDK.podspec"),
+    join(packageRoot, "VeritasReactNative.podspec"),
+    join(packageRoot, "android/build.gradle"),
+  ];
+  const missing = required.filter((path) => !existsSync(path));
+  if (missing.length) throw new Error(`generator source is missing ${missing.join(", ")}`);
+  const swiftSources = [
+    "CaptureQuality.swift",
+    "DocumentCapture.swift",
+    "EdgeGuideOverlay.swift",
+    "FaceGuideOverlay.swift",
+    "JourneyClient.swift",
+    "LivenessCapture.swift",
+    "VeritasSDK.swift",
+  ];
+  const missingLinks = swiftSources.filter((name) => {
+    const path = join(exampleRoot, "Sources/VeritasSDK", name);
+    return !existsSync(path) || !lstatSync(path).isSymbolicLink();
+  });
+  if (missingLinks.length) {
+    throw new Error(`iOS wrapper symlinks are missing or materialized: ${missingLinks.join(", ")}`);
+  }
+  console.log(`example host: generator sources ready (${swiftSources.length} iOS wrapper symlinks)`);
+}
+
+function generate() {
+  mkdirSync(generatedRoot, { recursive: true });
+  if (existsSync(hostRoot)) rmSync(hostRoot, { recursive: true, force: true });
+  run("npx", [
+    "--yes",
+    `@react-native-community/cli@${cliVersion}`,
+    "init",
+    hostName,
+    "--version",
+    rnVersion,
+    "--skip-install",
+    "--skip-git-init",
+  ], generatedRoot);
+  writeHostConfig();
+  patchAndroid();
+  patchIos();
+  run("npm", ["install", "--no-audit", "--no-fund"], hostRoot);
+  checkHost();
+}
+
+const command = process.argv[2] || "host";
+if (command === "check") {
+  try {
+    checkSource();
+    if (existsSync(hostRoot)) checkHost();
+  } catch (error) { fail(error.message); }
+} else if (!["host", "android", "ios"].includes(command)) {
+  fail(`usage: npm run example:${command} is not a valid command (host, android, ios, check)`);
+} else if (!process.env.VERITAS_SESSION_TOKEN?.trim()) {
+  fail("set VERITAS_SESSION_TOKEN to a sandbox session token; no API key is accepted by the host");
+} else {
+  try {
+    run("npm", ["run", "build"], packageRoot);
+    generate();
+    if (command === "android") {
+      run("npm", ["run", "example:android"], hostRoot, {
+        ...process.env,
+        VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://10.0.2.2:8000",
+      });
+    } else if (command === "ios") {
+      run("npx", ["pod", "install"], join(hostRoot, "ios"));
+      run("npm", ["run", "example:ios"], hostRoot, {
+        ...process.env,
+        VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://127.0.0.1:8000",
+      });
+    }
+  } catch (error) {
+    fail(error.message);
+  }
+}

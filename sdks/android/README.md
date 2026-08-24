@@ -96,3 +96,25 @@ gradle connectedDebugAndroidTest \
 fake GCS (`scripts/dev-local.sh up full`); with it the test reads the uploaded
 object back out of the bucket. Emulators need JDK 21 or older — AGP does not
 run on newer JDKs.
+
+## Maven Central
+
+Released Android artifacts use the signed coordinate:
+
+```kotlin
+dependencies {
+    implementation("com.veritas:veritas-sdk:0.1.0")
+}
+```
+
+The `release` Maven publication and in-memory PGP signing hook live in
+`build.gradle.kts`. A credential-free task-graph check is:
+
+```sh
+gradle publishReleasePublicationToMavenLocal --dry-run
+```
+
+The Central release job must provide `MAVEN_CENTRAL_USERNAME`,
+`MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, and
+`MAVEN_GPG_PASSPHRASE` as CI secrets. The Gradle file reads those environment
+variables only; it contains no fallback credentials.
