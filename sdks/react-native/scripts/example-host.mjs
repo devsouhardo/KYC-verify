@@ -46,6 +46,15 @@ function run(command, args, cwd, env = process.env) {
   if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status}`);
 }
 
+function requireCommand(command, prerequisite) {
+  const result = spawnSync(command, ["--version"], { stdio: "ignore" });
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      `${prerequisite} is required for the ${command} example; install it and ensure the '${command}' command is on PATH`,
+    );
+  }
+}
+
 function relativePath(from, to) {
   const path = relative(from, to).replaceAll("\\", "/");
   return path.startsWith(".") ? path : `./${path}`;
@@ -242,6 +251,7 @@ if (command === "check") {
   fail("set VERITAS_SESSION_TOKEN to a sandbox session token; no API key is accepted by the host");
 } else {
   try {
+    if (command === "ios") requireCommand("pod", "CocoaPods");
     run("npm", ["run", "build"], packageRoot);
     generate();
     if (command === "android") {
@@ -250,7 +260,7 @@ if (command === "check") {
         VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://10.0.2.2:8000",
       });
     } else if (command === "ios") {
-      run("npx", ["pod", "install"], join(hostRoot, "ios"));
+      run("pod", ["install"], join(hostRoot, "ios"));
       run("npm", ["run", "example:ios"], hostRoot, {
         ...process.env,
         VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://127.0.0.1:8000",

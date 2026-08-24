@@ -53,7 +53,13 @@ def check_swiftpm() -> None:
 def check_android() -> None:
     gradle = shutil.which("gradle")
     build = (ANDROID / "build.gradle.kts").read_text()
-    for marker in ("maven-publish", "signing", 'create<MavenPublication>("release")', "verifyReleaseSigning"):
+    for marker in (
+        "maven-publish",
+        "signing",
+        'create<MavenPublication>("release")',
+        "verifyReleaseSigning",
+        "https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/",
+    ):
         if marker not in build:
             raise RuntimeError(f"Android publication config is missing {marker}")
     command = "gradle publishReleasePublicationToMavenLocal --dry-run"

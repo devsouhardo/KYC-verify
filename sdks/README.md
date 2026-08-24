@@ -95,3 +95,10 @@ python3 sdks/scripts/publish-dry-run.py
 The local script is deliberately a dry-run only: it builds the RN tarball,
 checks its package boundary, validates the iOS Swift package metadata, and
 prints the Android publication command without contacting a registry.
+
+Android's Gradle `maven-publish` release uploads through the Central Portal
+OSSRH Staging API. Because that plugin uploads Maven files one at a time, the
+same CI job and source IP must also call
+`POST https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/<namespace>`
+after the Gradle task, using the namespace registered in Central Portal; the
+Gradle task alone does not transfer the deployment to the Publisher Portal.
