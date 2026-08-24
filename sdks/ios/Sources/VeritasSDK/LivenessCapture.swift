@@ -79,6 +79,7 @@ public final class LivenessCapture {
     public static let maxSelfieFrames = 64
 
     public let client: JourneyClient
+    public let offlineQueue: OfflineUploadQueue
 
     #if canImport(AVFoundation) && os(iOS)
     public let cameraCapability: LivenessCameraCapability
@@ -104,6 +105,7 @@ public final class LivenessCapture {
 
     public init(client: JourneyClient) {
         self.client = client
+        self.offlineQueue = OfflineUploadQueue(client: client)
         #if canImport(AVFoundation) && os(iOS)
         cameraCapability = AVCaptureDevice.default(
             .builtInTrueDepthCamera,
@@ -274,8 +276,16 @@ public final class LivenessCapture {
                     buffer.removeAll(keepingCapacity: false)
                 }
                 do {
-                    let slot = try self.uploadSlot(kind: "selfie", frame: frame)
-                    try self.put(slot, jpeg: buffer)
+                    let semaphore = DispatchSemaphore(value: 0)
+                    var result: Result<UploadDisposition, JourneyError>?
+                    self.client.putOrQueue(kind: "selfie", frame: frame, jpeg: buffer, queue: self.offlineQueue) {
+                        result = $0
+                        semaphore.signal()
+                    }
+                    guard semaphore.wait(timeout: .now() + 60) == .success else {
+                        throw LivenessError.uploadFailed("The liveness upload timed out.")
+                    }
+                    _ = try result?.get()
                 } catch {
                     failure.set(error)
                 }

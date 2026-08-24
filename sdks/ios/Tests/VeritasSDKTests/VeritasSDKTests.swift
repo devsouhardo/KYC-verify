@@ -110,7 +110,7 @@ final class VeritasSDKTests: XCTestCase {
         }
         let quality = try result.get()
         XCTAssertTrue(quality.ok, "sharp JPEG should pass, was \(quality)")
-        XCTAssertEqual(fake.uploads["doc-front"], jpeg)
+        XCTAssertEqual(fake.uploads["doc-front"], UploadCompression.jpeg(jpeg, kind: "doc-front"))
         XCTAssertEqual(fake.lastUploadHeaders["X-Test-Signed"], "preserve-me")
         XCTAssertTrue(capture.lastBufferWasPurged)
 
@@ -265,8 +265,94 @@ final class VeritasSDKTests: XCTestCase {
         }
     }
 
+    func testOfflineQueueSurvivesQueueRecreationAndDrainsCompressedPayload() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-queue-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let payload = Data([0xff, 0xd8, 0xff, 0x01, 0x02])
+        let first = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        _ = try first.enqueue(jpeg: payload, kind: "doc-front", baseURL: client.baseURL, token: client.token)
+        XCTAssertEqual(first.pendingCount, 1)
+
+        // A new queue instance models a killed process and relaunch: metadata
+        // and payload are read from the same app-private directory.
+        let relaunched = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        XCTAssertEqual(relaunched.pendingCount, 1)
+        let result = waitForQueueDrain(relaunched)
+        XCTAssertEqual(try result.get().uploaded, 1)
+        XCTAssertEqual(relaunched.pendingCount, 0)
+        XCTAssertEqual(fake.uploads["doc-front"], payload)
+    }
+
+    func testExpiredQueueItemEmitsCompletedExpiredAndRequiresReinvite() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-expired-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        fake.sessionStatus = "expired"
+        let queue = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        _ = try queue.enqueue(jpeg: Data([0xff, 0xd8, 0xff]), kind: "doc-front", baseURL: client.baseURL, token: client.token)
+        _ = try waitForQueueDrain(queue).get()
+        let event = try XCTUnwrap(queue.consumeEvents().first)
+        XCTAssertEqual(event, .expiredSession(token: client.token))
+        XCTAssertEqual(event.completedEvent, .completed(status: "expired"))
+        XCTAssertTrue(event.requiresReinvite)
+    }
+
+    func testPersistedContinuationPollsUntilTerminalAfterQueueRecreation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-decision-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        fake.sessionStatuses = ["doc_captured", "doc_captured", "approved"]
+        let first = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        _ = try first.enqueue(jpeg: Data([0xff, 0xd8, 0xff]), kind: "doc-front", baseURL: client.baseURL, token: client.token)
+        let relaunched = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        _ = try waitForQueueDrain(relaunched).get()
+        let continuation = try XCTUnwrap(relaunched.decisionContinuations.first)
+
+        // A third queue object models a killed/relaunched host. Its persisted
+        // continuation drives pending -> terminal polling asynchronously.
+        let resumed = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        var pendingStatuses: [String] = []
+        let result = waitForPersistedDecision(resumed, continuation: continuation) { status in
+            pendingStatuses.append(status)
+        }
+        XCTAssertEqual(result, .completed(status: "approved", redirectURL: nil))
+        XCTAssertEqual(pendingStatuses, ["doc_captured"])
+        XCTAssertTrue(resumed.decisionContinuations.isEmpty)
+    }
+
     private func bootstrap() throws -> Bootstrap {
         try waitForJourneyResult { done in client.bootstrap(completion: done) }
+    }
+
+    private func clientSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FakeJourneyURLProtocol.self]
+        return URLSession(configuration: configuration)
+    }
+
+    private func waitForQueueDrain(_ queue: OfflineUploadQueue) -> Result<OfflineUploadSummary, JourneyError> {
+        let expectation = expectation(description: "offline queue drain")
+        var result: Result<OfflineUploadSummary, JourneyError>!
+        queue.drain {
+            result = $0
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 5)
+        return result
+    }
+
+    private func waitForPersistedDecision(
+        _ queue: OfflineUploadQueue,
+        continuation: OfflineDecisionContinuation,
+        onPending: @escaping (String) -> Void
+    ) -> DecisionPoll {
+        let expectation = expectation(description: "decision poll")
+        var result: Result<DecisionPoll, JourneyError>?
+        queue.awaitDecision(continuation, maxAttempts: 3, interval: 0.01, onPending: onPending) {
+            result = $0
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 5)
+        guard let result else { return .pending(status: "missing") }
+        return (try? result.get()) ?? .pending(status: "missing")
     }
 
     private func lumaFrame(sharp: Bool) -> [UInt8] {
@@ -390,6 +476,8 @@ private enum LiveSessionError: Error {
 
 private final class FakeJourneyServer {
     var quality = QualityPolicy(blurMin: 180, glareMax: 0.08)
+    var sessionStatus = "created"
+    var sessionStatuses: [String] = []
     var conflict = false
     var uploads: [String: Data] = [:]
     var lastUploadHeaders: [String: String] = [:]
@@ -403,8 +491,9 @@ private final class FakeJourneyServer {
             return json(status: 409, object: ["error": ["code": "bad_state", "message": "Already advanced."]])
         }
         if request.httpMethod == "GET", path == "/j/session" {
+            let status = sessionStatuses.isEmpty ? sessionStatus : sessionStatuses.removeFirst()
             return json(status: 200, object: [
-                "status": "created",
+                "status": status,
                 "locale": "en",
                 "documents": ["bd_nid_smart"],
                 "steps": ["welcome", "capture"],

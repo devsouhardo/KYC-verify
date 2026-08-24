@@ -15,8 +15,9 @@ import org.json.JSONObject
  * HTTP client and a JSON mapper are two dependencies this SDK would ship into
  * every host app for six small calls with no streaming and no auth dance.
  */
-class JourneyClient(baseUrl: String, private val token: String) {
+class JourneyClient(baseUrl: String, val token: String) {
     private val base = URL(if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/")
+    val baseUrl: String get() = base.toExternalForm().removeSuffix("/")
 
     /** `GET /j/session`. Drives which native screens to show — and the capture gate. */
     fun bootstrap(): Bootstrap {
@@ -75,6 +76,37 @@ class JourneyClient(baseUrl: String, private val token: String) {
         conn.readOrThrow()
     }
 
+    /**
+     * Compress and deliver an upload now, or persist it for WorkManager when
+     * the network is unavailable. A fresh signed slot is requested by the
+     * worker on every retry, so signed URLs never have to survive a restart.
+     */
+    fun putOrQueue(
+        context: android.content.Context,
+        kind: String,
+        jpeg: ByteArray,
+        frame: Int = 0,
+        docType: String? = null,
+        corners: List<Pair<Float, Float>>? = null,
+    ): UploadDisposition {
+        val compressed = com.veritas.sdk.capture.UploadCompression.jpeg(jpeg, kind)
+        return try {
+            put(uploadSlot(kind, frame, docType, corners), compressed)
+            UploadDisposition.Uploaded
+        } catch (error: JourneyException) {
+            if (!error.isRetryable && !error.isExpired) throw error
+            UploadDisposition.Queued(
+                OfflineUploadQueue(context).enqueue(this, kind, jpeg, frame, docType, corners),
+            )
+        } catch (error: IOException) {
+            UploadDisposition.Queued(
+                OfflineUploadQueue(context).enqueue(this, kind, jpeg, frame, docType, corners),
+            )
+        } finally {
+            compressed.fill(0)
+        }
+    }
+
     fun extract(): JSONObject = request("POST", url("j/extract"), JSONObject().put("token", token))
 
     /** `POST /j/confirm`. Edits are marked `edited`, never treated as OCR truth. */
@@ -99,6 +131,38 @@ class JourneyClient(baseUrl: String, private val token: String) {
             observed = json.optString("observed", "").ifEmpty { null },
             expected = json.optString("expected", "").ifEmpty { null },
         )
+    }
+
+    /** Poll the server-owned journey state after a queued upload is drained. */
+    fun pollDecision(): DecisionPoll {
+        val boot = bootstrap()
+        return if (boot.status in TERMINAL_STATUSES) {
+            DecisionPoll.Completed(boot.status, boot.redirectUrl)
+        } else {
+            DecisionPoll.Pending(boot.status)
+        }
+    }
+
+    /**
+     * Poll until a terminal decision is visible. This is intentionally a
+     * bounded helper: the host can persist the token and call it again after a
+     * process restart, while a push/webhook remains the backend authority.
+     */
+    fun awaitDecision(
+        maxAttempts: Int = 30,
+        intervalMillis: Long = 1_000L,
+        onPending: (String) -> Unit = {},
+    ): FaceResult.Done {
+        repeat(maxAttempts) { attempt ->
+            when (val result = pollDecision()) {
+                is DecisionPoll.Completed -> return FaceResult.Done(result.status, result.redirectUrl)
+                is DecisionPoll.Pending -> {
+                    onPending(result.status)
+                    if (attempt + 1 < maxAttempts) Thread.sleep(intervalMillis)
+                }
+            }
+        }
+        throw JourneyException("unavailable", "The verification decision is still pending.", 0)
     }
 
     fun abandon(): String = request("POST", url("j/abandon"), JSONObject().put("token", token)).getString("status")
@@ -174,3 +238,16 @@ sealed class FaceResult {
 }
 
 class JourneyException(val code: String, message: String, val status: Int) : IOException(message)
+
+sealed class DecisionPoll {
+    data class Pending(val status: String) : DecisionPoll()
+    data class Completed(val status: String, val redirectUrl: String?) : DecisionPoll()
+}
+
+val JourneyException.isExpired: Boolean
+    get() = status == 410 || code == "expired" || code == "session_expired"
+
+val JourneyException.isRetryable: Boolean
+    get() = status == 0 || status == 408 || status == 429 || status >= 500 || code == "unavailable"
+
+private val TERMINAL_STATUSES = setOf("approved", "review", "declined", "expired", "abandoned_consent", "canceled")

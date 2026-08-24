@@ -1,0 +1,378 @@
+import Foundation
+
+#if canImport(BackgroundTasks) && os(iOS)
+import BackgroundTasks
+#endif
+
+/** A terminal event retained across process death for the host UI. */
+public enum OfflineUploadEvent: Equatable, Sendable {
+    case expiredSession(token: String)
+
+    public var completedEvent: VeritasEvent { .completed(status: "expired") }
+    public var requiresReinvite: Bool { true }
+}
+
+/// Session credentials retained until the host observes a terminal decision.
+public struct OfflineDecisionContinuation: Equatable, Sendable {
+    public let baseURL: URL
+    public let token: String
+
+    public init(baseURL: URL, token: String) {
+        self.baseURL = baseURL
+        self.token = token
+    }
+}
+
+public struct OfflineUploadSummary: Equatable, Sendable {
+    public let uploaded: Int
+    public let expired: Int
+    public let remaining: Int
+
+    public init(uploaded: Int, expired: Int, remaining: Int) {
+        self.uploaded = uploaded
+        self.expired = expired
+        self.remaining = remaining
+    }
+}
+
+/**
+ * Durable upload storage for low-bandwidth journeys. Each item is an app-
+ * private compressed JPEG plus a small Codable record; signed URLs are never
+ * stored and are requested afresh after relaunch. BGTaskScheduler handles the
+ * OS-owned retry window, while the persisted attempt time supplies exponential
+ * backoff because BGProcessingTaskRequest has no backoff field.
+ */
+public final class OfflineUploadQueue {
+    private struct Point: Codable {
+        let x: Double
+        let y: Double
+    }
+
+    private struct Job: Codable {
+        let id: String
+        let baseURL: String
+        let token: String
+        let kind: String
+        let frame: Int
+        let docType: String?
+        let corners: [Point]?
+        var attempts: Int
+        var nextAttemptAt: Date
+    }
+
+    private struct Continuation: Codable {
+        let baseURL: URL
+        let token: String
+    }
+
+    private let root: URL
+    private let payloads: URL
+    private let events: URL
+    private let continuations: URL
+    private let session: URLSession
+    private let automaticScheduling: Bool
+    private let schedulerOverride: ((Date?) -> Void)?
+    private let lock = NSLock()
+    private var draining = false
+
+    #if canImport(BackgroundTasks) && os(iOS)
+    private var backgroundTaskIdentifier: String?
+    #endif
+
+    public init(
+        client: JourneyClient,
+        rootURL: URL? = nil,
+        session: URLSession = .shared,
+        automaticScheduling: Bool = true,
+        scheduler: ((Date?) -> Void)? = nil
+    ) {
+        let defaultRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("VeritasSDK/upload-queue", isDirectory: true)
+        let resolvedRoot = rootURL ?? defaultRoot
+        self.root = resolvedRoot
+        self.payloads = resolvedRoot.appendingPathComponent("payloads", isDirectory: true)
+        self.events = resolvedRoot.appendingPathComponent("events", isDirectory: true)
+        self.continuations = resolvedRoot.appendingPathComponent("continuations", isDirectory: true)
+        self.session = session
+        self.automaticScheduling = automaticScheduling
+        self.schedulerOverride = scheduler
+        try? FileManager.default.createDirectory(at: payloads, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: continuations, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var excludedRoot = resolvedRoot
+        try? excludedRoot.setResourceValues(values)
+    }
+
+    /** Persist a compressed payload before asking the OS for background time. */
+    @discardableResult
+    public func enqueue(
+        jpeg: Data,
+        kind: String,
+        frame: Int = 0,
+        docType: String? = nil,
+        corners: [(Double, Double)]? = nil,
+        baseURL: URL,
+        token: String
+    ) throws -> String {
+        let id = UUID().uuidString
+        let payloadURL = payloads.appendingPathComponent("\(id).jpg")
+        let metadataURL = root.appendingPathComponent("\(id).json")
+        let job = Job(
+            id: id,
+            baseURL: baseURL.absoluteString,
+            token: token,
+            kind: kind,
+            frame: frame,
+            docType: docType,
+            corners: corners?.map { Point(x: $0.0, y: $0.1) },
+            attempts: 0,
+            nextAttemptAt: .distantPast
+        )
+        do {
+            // JourneyClient.putOrQueue performs the codec pass before this
+            // method; keeping this layer byte-preserving avoids double lossy
+            // encoding when a request falls back to disk.
+            try jpeg.write(to: payloadURL, options: .atomic)
+            try JSONEncoder().encode(job).write(to: metadataURL, options: .atomic)
+            let continuation = Continuation(baseURL: baseURL, token: token)
+            try JSONEncoder().encode(continuation).write(
+                to: continuations.appendingPathComponent("\(id).json"), options: .atomic
+            )
+        } catch {
+            try? FileManager.default.removeItem(at: payloadURL)
+            try? FileManager.default.removeItem(at: metadataURL)
+            try? FileManager.default.removeItem(at: continuations.appendingPathComponent("\(id).json"))
+            throw error
+        }
+        if automaticScheduling { schedule() }
+        return id
+    }
+
+    public var pendingCount: Int { jobs().count }
+
+    /** Continuations survive queue drain and process death until completion. */
+    public var decisionContinuations: [OfflineDecisionContinuation] {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: continuations, includingPropertiesForKeys: nil) else { return [] }
+        var result: [OfflineDecisionContinuation] = []
+        for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            guard let data = try? Data(contentsOf: file),
+                  let continuation = try? JSONDecoder().decode(Continuation.self, from: data) else { continue }
+            let value = OfflineDecisionContinuation(baseURL: continuation.baseURL, token: continuation.token)
+            if !result.contains(value) { result.append(value) }
+        }
+        return result
+    }
+
+    /**
+     * Resume a persisted session's decision poll after relaunch. The callback
+     * can be called from a background URLSession queue; the continuation is
+     * removed only after a terminal server status is observed.
+     */
+    public func awaitDecision(
+        _ continuation: OfflineDecisionContinuation,
+        maxAttempts: Int = 30,
+        interval: TimeInterval = 1,
+        onPending: @escaping (String) -> Void = { _ in },
+        completion: @escaping (Result<DecisionPoll, JourneyError>) -> Void
+    ) {
+        let client = JourneyClient(baseURL: continuation.baseURL, token: continuation.token, session: session)
+        client.awaitDecision(maxAttempts: maxAttempts, interval: interval, onPending: onPending) { [weak self] result in
+            if case .success(.completed) = result { self?.clearContinuation(continuation) }
+            completion(result)
+        }
+    }
+
+    /** One-shot events allow a relaunch to render expiry and request re-invite. */
+    public func consumeEvents() -> [OfflineUploadEvent] {
+        (try? FileManager.default.contentsOfDirectory(at: events, includingPropertiesForKeys: nil))?
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .compactMap { file in
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard let data = try? Data(contentsOf: file),
+                      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      object["type"] as? String == "expired",
+                      let token = object["token"] as? String else { return nil }
+                return .expiredSession(token: token)
+            } ?? []
+    }
+
+    /** Drain due records in order; transient errors are retained for retry. */
+    public func drain(completion: @escaping (Result<OfflineUploadSummary, JourneyError>) -> Void) {
+        lock.lock()
+        guard !draining else {
+            lock.unlock()
+            completion(.success(OfflineUploadSummary(uploaded: 0, expired: 0, remaining: pendingCount)))
+            return
+        }
+        draining = true
+        lock.unlock()
+        drainNext(uploaded: 0, expired: 0, completion: completion)
+    }
+
+    #if canImport(BackgroundTasks) && os(iOS)
+    /** Register once from the host app after adding the identifier to its Info.plist. */
+    @available(iOS 13.0, *)
+    @discardableResult
+    public func registerBackgroundTask(identifier: String) -> Bool {
+        backgroundTaskIdentifier = identifier
+        return BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { [weak self] task in
+            guard let processing = task as? BGProcessingTask, let self else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            processing.expirationHandler = { task.setTaskCompleted(success: false) }
+            self.drain { result in
+                task.setTaskCompleted(success: (try? result.get()) != nil)
+            }
+        }
+    }
+    #endif
+
+    private func drainNext(
+        uploaded: Int,
+        expired: Int,
+        completion: @escaping (Result<OfflineUploadSummary, JourneyError>) -> Void
+    ) {
+        guard let job = jobs().sorted(by: { $0.nextAttemptAt < $1.nextAttemptAt }).first else {
+            finish(.success(OfflineUploadSummary(uploaded: uploaded, expired: expired, remaining: 0)), completion: completion)
+            return
+        }
+        if job.nextAttemptAt > Date() {
+            schedule(earliest: job.nextAttemptAt)
+            finish(.success(OfflineUploadSummary(uploaded: uploaded, expired: expired, remaining: jobs().count)), completion: completion)
+            return
+        }
+
+        guard let baseURL = URL(string: job.baseURL) else {
+            finish(.failure(.invalidURL), completion: completion)
+            return
+        }
+        let client = JourneyClient(baseURL: baseURL, token: job.token, session: session)
+        client.bootstrap { [weak self] bootstrapResult in
+            guard let self else { return }
+            switch bootstrapResult {
+            case .failure(let error): self.handle(error, job: job, uploaded: uploaded, expired: expired, completion: completion)
+            case .success(let bootstrap) where bootstrap.status == "expired":
+                self.expire(job)
+                self.drainNext(uploaded: uploaded, expired: expired + 1, completion: completion)
+            case .success:
+                guard let data = try? Data(contentsOf: self.payloadURL(for: job)) else {
+                    self.finish(.failure(.transport("The queued upload payload is missing.")), completion: completion)
+                    return
+                }
+                let corners = job.corners?.map { ($0.x, $0.y) }
+                client.uploadSlot(kind: job.kind, frame: job.frame, docType: job.docType, corners: corners) { slotResult in
+                    switch slotResult {
+                    case .failure(let error): self.handle(error, job: job, uploaded: uploaded, expired: expired, completion: completion)
+                    case .success(let slot):
+                        client.put(slot, jpeg: data) { putResult in
+                            switch putResult {
+                            case .failure(let error): self.handle(error, job: job, uploaded: uploaded, expired: expired, completion: completion)
+                            case .success:
+                                self.remove(job)
+                                self.drainNext(uploaded: uploaded + 1, expired: expired, completion: completion)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func handle(
+        _ error: JourneyError,
+        job: Job,
+        uploaded: Int,
+        expired: Int,
+        completion: @escaping (Result<OfflineUploadSummary, JourneyError>) -> Void
+    ) {
+        if error.isExpired {
+            expire(job)
+            drainNext(uploaded: uploaded, expired: expired + 1, completion: completion)
+        } else {
+            deferJob(job)
+            finish(.failure(error), completion: completion)
+        }
+    }
+
+    private func deferJob(_ job: Job) {
+        var updated = job
+        updated.attempts += 1
+        let seconds = min(3600.0, 30.0 * pow(2.0, Double(min(updated.attempts - 1, 7))))
+        updated.nextAttemptAt = Date().addingTimeInterval(seconds)
+        try? JSONEncoder().encode(updated).write(to: metadataURL(for: updated), options: .atomic)
+        schedule(earliest: updated.nextAttemptAt)
+    }
+
+    private func expire(_ job: Job) {
+        remove(job)
+        if let baseURL = URL(string: job.baseURL) {
+            clearContinuation(OfflineDecisionContinuation(baseURL: baseURL, token: job.token))
+        }
+        let event = ["type": "expired", "token": job.token]
+        let url = events.appendingPathComponent("\(job.id).json")
+        if let data = try? JSONSerialization.data(withJSONObject: event) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    private func finish(
+        _ result: Result<OfflineUploadSummary, JourneyError>,
+        completion: @escaping (Result<OfflineUploadSummary, JourneyError>) -> Void
+    ) {
+        lock.lock()
+        draining = false
+        lock.unlock()
+        completion(result)
+    }
+
+    private func jobs() -> [Job] {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
+        return files.filter { $0.pathExtension == "json" }.compactMap { file in
+            guard let job = try? JSONDecoder().decode(Job.self, from: Data(contentsOf: file)) else { return nil }
+            guard FileManager.default.fileExists(atPath: payloadURL(for: job).path) else {
+                try? FileManager.default.removeItem(at: file)
+                if let baseURL = URL(string: job.baseURL) {
+                    clearContinuation(OfflineDecisionContinuation(baseURL: baseURL, token: job.token))
+                }
+                return nil
+            }
+            return job
+        }
+    }
+
+    private func payloadURL(for job: Job) -> URL { payloads.appendingPathComponent("\(job.id).jpg") }
+    private func metadataURL(for job: Job) -> URL { root.appendingPathComponent("\(job.id).json") }
+    private func remove(_ job: Job) {
+        try? FileManager.default.removeItem(at: payloadURL(for: job))
+        try? FileManager.default.removeItem(at: metadataURL(for: job))
+    }
+
+    private func clearContinuation(_ continuation: OfflineDecisionContinuation) {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: continuations, includingPropertiesForKeys: nil) else { return }
+        for file in files {
+            guard let data = try? Data(contentsOf: file),
+                  let stored = try? JSONDecoder().decode(Continuation.self, from: data) else { continue }
+            if stored.baseURL == continuation.baseURL && stored.token == continuation.token {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+    }
+
+    private func schedule(earliest: Date? = nil) {
+        guard automaticScheduling else { return }
+        if let schedulerOverride {
+            schedulerOverride(earliest)
+            return
+        }
+#if canImport(BackgroundTasks) && os(iOS)
+        guard let identifier = backgroundTaskIdentifier else { return }
+        let request = BGProcessingTaskRequest(identifier: identifier)
+        request.requiresNetworkConnectivity = true
+        request.earliestBeginDate = earliest
+        try? BGTaskScheduler.shared.submit(request)
+#endif
+    }
+}

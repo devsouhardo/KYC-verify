@@ -1,0 +1,84 @@
+package com.veritas.sdk
+
+import android.content.Context
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Device-runtime proof for durable metadata/payload storage and expiry UX. */
+@RunWith(AndroidJUnit4::class)
+class OfflineUploadQueueInstrumentedTest {
+    private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    private lateinit var fake: FakeJourney
+
+    @Before
+    fun setUp() {
+        fake = FakeJourney()
+        clearQueue()
+    }
+
+    @After
+    fun tearDown() {
+        fake.close()
+        clearQueue()
+    }
+
+    @Test
+    fun queuedUploadSurvivesQueueRecreationAndDrainsAfterReconnect() {
+        val client = JourneyClient(fake.baseUrl, "tok_test")
+        fake.sessionStatuses.addAll(listOf("doc_captured", "doc_captured", "approved"))
+        val first = OfflineUploadQueue(context, scheduleWork = false)
+        first.enqueue(client, "doc-front", byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 1, 2, 3))
+        assertEquals(1, first.pendingCount())
+
+        // New queue object models kill/relaunch. The record is app-private and
+        // is not held in the original process's heap.
+        val relaunched = OfflineUploadQueue(context, scheduleWork = false)
+        assertEquals(1, relaunched.pendingCount())
+        assertEquals(OfflineUploadQueue.ProcessResult.Success, relaunched.processPending())
+        assertEquals(0, relaunched.pendingCount())
+        assertEquals(1, fake.uploads.size)
+        val continuation = relaunched.decisionContinuations().single()
+
+        // A second queue object models a killed/relaunched host. Its persisted
+        // continuation drives pending -> terminal polling asynchronously.
+        val resumed = OfflineUploadQueue(context, scheduleWork = false)
+        val completion = AtomicReference<Result<FaceResult.Done>?>(null)
+        val done = CountDownLatch(1)
+        val pending = mutableListOf<String>()
+        resumed.awaitDecision(continuation, maxAttempts = 3, intervalMillis = 1, onPending = { pending += it }) {
+            completion.set(it)
+            done.countDown()
+        }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(FaceResult.Done("approved", null), completion.get()!!.getOrThrow())
+        assertEquals(listOf("doc_captured"), pending)
+        assertTrue(resumed.decisionContinuations().isEmpty())
+    }
+
+    @Test
+    fun expiredSessionPersistsCompletedExpiredAndReinviteEvent() {
+        fake.sessionExpired = true
+        val client = JourneyClient(fake.baseUrl, "tok_expired")
+        OfflineUploadQueue(context, scheduleWork = false).enqueue(client, "doc-front", byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()))
+        val queue = OfflineUploadQueue(context, scheduleWork = false)
+        queue.processPending()
+        val event = queue.consumeEvents().single() as OfflineUploadEvent.ExpiredSession
+        assertEquals("tok_expired", event.token)
+        assertEquals(VeritasEvent.Completed("expired"), event.completedEvent)
+        assertTrue(event.requiresReinvite)
+    }
+
+    private fun clearQueue() {
+        File(context.noBackupFilesDir, "veritas-upload-queue").deleteRecursively()
+    }
+}

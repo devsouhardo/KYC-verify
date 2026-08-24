@@ -118,7 +118,7 @@ class DocumentCapture(
                 } finally {
                     image.close()
                 }
-                val result = runCatching { upload(kind, jpeg, docType, corners) }
+                val result = runCatching { uploadOrQueue(context, kind, jpeg, docType, corners) }
                 main.execute { onResult(result) }
             }
 
@@ -133,7 +133,28 @@ class DocumentCapture(
         val quality = policy?.let { CaptureQuality.measureJpeg(jpeg, it) } ?: Quality(0.0, 0.0, emptyList())
         if (!quality.ok) return quality
         try {
-            client.put(client.uploadSlot(kind, docType = docType, corners = corners), jpeg)
+            client.put(client.uploadSlot(kind, docType = docType, corners = corners), UploadCompression.jpeg(jpeg, kind))
+        } finally {
+            jpeg.fill(0)
+        }
+        return quality
+    }
+
+    /** Camera capture path: network failures become durable WorkManager jobs. */
+    private fun uploadOrQueue(
+        context: Context,
+        kind: String,
+        jpeg: ByteArray,
+        docType: String?,
+        corners: List<Pair<Float, Float>>?,
+    ): Quality {
+        val quality = policy?.let { CaptureQuality.measureJpeg(jpeg, it) } ?: Quality(0.0, 0.0, emptyList())
+        if (!quality.ok) {
+            jpeg.fill(0)
+            return quality
+        }
+        try {
+            client.putOrQueue(context, kind, jpeg, docType = docType, corners = corners)
         } finally {
             jpeg.fill(0)
         }

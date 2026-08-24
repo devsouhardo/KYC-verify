@@ -168,7 +168,7 @@ class LivenessCapture(private val client: JourneyClient) {
             val jpeg = shoot()
             pending += uploads.submit {
                 try {
-                    client.put(client.uploadSlot("selfie", frame = frame), jpeg)
+                    client.putOrQueue(context, "selfie", jpeg, frame = frame)
                 } finally {
                     jpeg.fill(0)
                 }

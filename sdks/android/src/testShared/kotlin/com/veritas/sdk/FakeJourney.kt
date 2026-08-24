@@ -32,6 +32,15 @@ class FakeJourney(
     @Volatile
     var face: (Int) -> JSONObject = { approved() }
 
+    @Volatile
+    var sessionExpired: Boolean = false
+
+    @Volatile
+    var sessionStatus: String? = null
+
+    /** Optional statuses consumed in order to exercise an async poll loop. */
+    val sessionStatuses = CopyOnWriteArrayList<String>()
+
     data class Upload(val path: String, val headers: Map<String, String>, val body: ByteArray)
 
     private val thread = Thread {
@@ -82,7 +91,7 @@ class FakeJourney(
         val path = target.substringBefore("?")
         val json = when {
             method == "GET" && path == "/j/session" -> JSONObject()
-                .put("status", "doc_captured")
+                .put("status", if (sessionExpired) "expired" else sessionStatuses.removeFirstOrNull() ?: sessionStatus ?: "doc_captured")
                 .put("locale", "en")
                 .put("documents", org.json.JSONArray().put("bd_nid_smart"))
                 .put("steps", org.json.JSONArray().put("document").put("face"))

@@ -37,6 +37,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
+    implementation("androidx.work:work-runtime:2.9.0")
 
     testImplementation(kotlin("test"))
     // android.jar stubs org.json for JVM unit tests; the real thing so the

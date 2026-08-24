@@ -96,3 +96,34 @@ gradle connectedDebugAndroidTest \
 fake GCS (`scripts/dev-local.sh up full`); with it the test reads the uploaded
 object back out of the bucket. Emulators need JDK 21 or older — AGP does not
 run on newer JDKs.
+
+### Offline queue and 2G path
+
+`JourneyClient.putOrQueue` compresses the JPEG and persists it under the host
+app's private, no-backup files when the signed-slot request or PUT is
+unavailable. Upload metadata and bytes contain the session token, so they are
+deliberately excluded from Android backup and removed after delivery or expiry;
+the separate decision continuation remains until a terminal result.
+`OfflineUploadWorker` uses WorkManager's `CONNECTED` constraint and exponential
+backoff, and obtains a fresh upload slot after a process restart. Hosts should
+consume `OfflineUploadQueue.consumeEvents()` after relaunch; an expired item
+produces `VeritasEvent.Completed("expired")` and `requiresReinvite` so the host
+can ask its backend for a fresh invite.
+
+After WorkManager has delivered the pending uploads, construct a new queue and
+resume `decisionContinuations` with its async `awaitDecision` helper. The
+continuation remains in app-private no-backup storage when the bounded window
+ends while the server is still processing, and is removed only after a terminal
+status is observed. The helper returns only server terminal statuses; it never
+treats a pending state as a decision.
+
+Run the real device script with a booted AVD. Set
+`VERITAS_ANDROID_PACKAGE` to include the host's offline force-stop/relaunch
+steps and GSM/GPRS network profile:
+
+```sh
+VERITAS_ANDROID_PACKAGE=com.example.host \
+  VERITAS_CAPTURE_COMMAND='your-host-capture-command' \
+  VERITAS_DECISION_FILE=files/veritas-events.log \
+  ../scripts/offline-queue-device-test.sh
+```

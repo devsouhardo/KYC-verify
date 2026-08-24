@@ -68,3 +68,29 @@ xcodebuild test -scheme VeritasSDK \
 
 The maintainer-machine Xcode/Simulator route is also documented in the
 [repository contribution guide](../../CONTRIBUTING.md).
+
+## Offline queue and low-bandwidth mode
+
+`JourneyClient.putOrQueue` JPEG-compresses a frame and writes it to the
+app-private `OfflineUploadQueue` when the signed-slot request or PUT is
+unavailable. The queue stores metadata and compressed bytes durably (and marks
+its Application Support directory excluded from backup), requests a
+fresh signed slot after relaunch, and uses exponential persisted backoff while
+`BGTaskScheduler` supplies background execution. Register an identifier in the
+host app's `BGTaskSchedulerPermittedIdentifiers`, then call
+`registerBackgroundTask(identifier:)` once during app setup.
+
+After relaunch, call `drain` while the app is active and consume
+`consumeEvents()`. An expired queued session yields the contract's
+`completed:expired` event and `requiresReinvite`; the host should show its
+re-invite prompt and ask its backend to mint a new session. The Android
+offline, kill/relaunch, reconnect, and 2G-profile command path is documented
+in [`sdks/scripts/offline-queue-device-test.sh`](../scripts/offline-queue-device-test.sh)
+for the Android device rig; iOS queue persistence is covered by `swift test`
+and the BGTaskScheduler route on a host app's simulator/device.
+
+After the queue reports its uploads delivered, construct a new queue and resume
+each `decisionContinuations` entry with the queue's async `awaitDecision`
+callback. The app-private continuation remains when the server is still
+pending after the bounded window and is removed only after completion. Only the
+server's terminal status is surfaced as a decision.
