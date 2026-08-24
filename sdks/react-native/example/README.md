@@ -55,8 +55,8 @@ generated host's Xcode project. The generator also adds
 `BGTaskSchedulerPermittedIdentifiers` for the iOS offline queue.
 When the iOS SDK includes #71's static background-task registration API, the
 generator also imports the SDK's public `VeritasOfflineUploadQueue.h` shim in
-`AppDelegate.mm` and calls
-`[OfflineUploadQueue registerBackgroundTask]` before React Native launch work.
+`AppDelegate.mm` and calls `VeritasRegisterOfflineUploadBackgroundTask()`
+before React Native launch work.
 
 React Native 0.76.9 vendors fmt 11.0.2, whose `consteval` feature detection is
 incompatible with Apple Clang 21 in Xcode 26.4 and newer. The generated

@@ -203,7 +203,7 @@ function patchIos() {
     replaceOnce(
       appDelegate,
       /(didFinishLaunchingWithOptions:\(NSDictionary \*\)launchOptions\s*\n\{)/,
-      "$1\n  [OfflineUploadQueue registerBackgroundTask];",
+      "$1\n  VeritasRegisterOfflineUploadBackgroundTask();",
       "register the Veritas background task during app launch",
     );
   }
@@ -270,7 +270,7 @@ function checkHost() {
   if (hasStaticIosBackgroundTaskRegistration()) {
     const appDelegate = readFileSync(join(hostRoot, `ios/${hostName}/AppDelegate.mm`), "utf8");
     if (!appDelegate.includes("#import <VeritasSDK/VeritasOfflineUploadQueue.h>")
-        || !appDelegate.includes("[OfflineUploadQueue registerBackgroundTask];")) {
+        || !appDelegate.includes("VeritasRegisterOfflineUploadBackgroundTask();")) {
       throw new Error("ios/AppDelegate.mm does not register the Veritas background task during app launch");
     }
   }
