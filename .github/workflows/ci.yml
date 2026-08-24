@@ -129,3 +129,22 @@ jobs:
       - name: API log on failure
         if: failure()
         run: tail -50 /tmp/api.log
+
+  # Terraform is applied straight to the live project by cloudbuild.yaml, so
+  # until this job existed a malformed resource or a dropped `cors` block
+  # reached production first. Offline: `init -backend=false`, no credentials,
+  # no state.
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+          terraform_wrapper: false
+      # Pinned: the action tag must exist (v0.2.3 never did), and a floating
+      # trivy would let a new upstream check turn main red with no diff behind it.
+      - uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: v0.74.0
+      - run: REQUIRE_TRIVY=1 ./infra/check.sh

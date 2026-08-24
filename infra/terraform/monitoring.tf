@@ -11,7 +11,7 @@ resource "google_monitoring_notification_channel" "email" {
   count        = var.alert_email == "" ? 0 : 1
   display_name = "veritas-alerts"
   type         = "email"
-  labels = { email_address = var.alert_email }
+  labels       = { email_address = var.alert_email }
 }
 
 locals {
@@ -47,7 +47,7 @@ resource "google_monitoring_alert_policy" "journey_latency" {
   conditions {
     display_name = "p95 request latency"
     condition_threshold {
-      filter          = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"veritas-api\" AND metric.type = \"run.googleapis.com/request_latencies\""
+      filter = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"veritas-api\" AND metric.type = \"run.googleapis.com/request_latencies\""
       aggregations {
         alignment_period   = "300s"
         per_series_aligner = "ALIGN_PERCENTILE_95"
@@ -66,7 +66,7 @@ resource "google_monitoring_alert_policy" "docai_failures" {
   conditions {
     display_name = "non-OK Document AI responses"
     condition_threshold {
-      filter          = "resource.type = \"consumed_api\" AND resource.labels.service = \"documentai.googleapis.com\" AND metric.type = \"serviceruntime.googleapis.com/api/request_count\" AND metric.labels.response_code_class != \"2xx\""
+      filter = "resource.type = \"consumed_api\" AND resource.labels.service = \"documentai.googleapis.com\" AND metric.type = \"serviceruntime.googleapis.com/api/request_count\" AND metric.labels.response_code_class != \"2xx\""
       aggregations {
         alignment_period   = "600s"
         per_series_aligner = "ALIGN_SUM"
@@ -89,7 +89,7 @@ resource "google_monitoring_alert_policy" "webhook_dlq" {
   conditions {
     display_name = "max-attempts task failures"
     condition_threshold {
-      filter          = "resource.type = \"cloud_tasks_queue\" AND resource.labels.queue_id = \"veritas-webhooks\" AND metric.type = \"cloudtasks.googleapis.com/queue/task_attempt_count\" AND metric.labels.response_code != \"OK\""
+      filter = "resource.type = \"cloud_tasks_queue\" AND resource.labels.queue_id = \"veritas-webhooks\" AND metric.type = \"cloudtasks.googleapis.com/queue/task_attempt_count\" AND metric.labels.response_code != \"OK\""
       aggregations {
         alignment_period   = "600s"
         per_series_aligner = "ALIGN_SUM"

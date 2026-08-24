@@ -13,7 +13,8 @@ reality diverges.
 | `frontend/` | Build-free static GUI (journey + ops dashboard) |
 | `sdks/` | Native capture SDKs — `ios/`, `android/`, `react-native/` — against one event contract (`README-contract.md`) |
 | `infra/terraform/` | All GCP resources; `envs/{dev,prod}.tfvars` |
-| `e2e/` | The gate: `run.sh` = API smoke + no-browser door + signed-upload storage leg + GUI screenshot walk |
+| `e2e/` | The gate: `run.sh` (API smoke + no-browser door + signed upload + GUI walk); `specs/` = Playwright (capture with a real camera, Web SDK, dashboard) |
+| `infra/check.sh` | terraform fmt/validate + trivy policy scan, offline |
 | `scripts/` | `dev-local.sh`, `deploy.sh` (bootstrap), `promote.sh` (prod), `mint-key.py`, `set-dashboard-claims.py` |
 | `.claude/skills/` | `dev-local`, `verify` — read before running/shipping; `new-loop` — spin up a domain |
 
@@ -45,13 +46,20 @@ laptop. Quick in-memory dev and single-file test loops stay local.
 bash cbx.sh up demo        # sync + full stack on the box (API :8000, GUI :8088)
 bash cbx.sh test demo      # scripts/check.sh there
 bash cbx.sh android demo   # sdks/android: ./gradlew build (needs no `up`)
+bash cbx.sh apk demo       # sdks/android: the Firebase Test Lab artifact
+bash cbx.sh rn demo        # sdks/react-native: build + test + typecheck + pack guard
+bash cbx.sh tf demo        # infra/check.sh: terraform fmt/validate + trivy
 bash cbx.sh e2e demo       # e2e/run.sh there (run `up` first)
+bash cbx.sh spec demo journey     # browser e2e: real camera → signed PUT (also journey-blur, web-sdk)
+bash cbx.sh quick demo     # quick stack on :8001/:8089, beside compose (dashboard specs)
 bash cbx.sh tunnel demo &  # box localhost → your browser   · also: logs | down
 bash cbx.sh get demo <remote-path> <local-path>   # pull screenshots/artifacts
 ```
 
-- Shared box (Siam + Sou-hardo), fixed ports (8000/8088/8100/4588/5433): one
-  veritas stack at a time — `ssh crabbox 'docker ps'` shows who's on.
+- Shared box (Siam + Sou-hardo), fixed ports (8000/8088/8100/4588/5433 compose,
+  8001/8089 quick): one veritas stack at a time — `ssh crabbox 'docker ps'`
+  shows who's on. Everything that *can* run there does; the two that cannot are
+  Android instrumented tests (no `/dev/kvm`) and anything Apple (no macOS).
 - Commit before `up`: a tree matching HEAD syncs in ~1 s, dirty ≈ 15–20 s.
 - Clean up when done: `bash cbx.sh down demo` stops this repo's containers +
   GUI (synced files persist for fast re-sync; full wipe printed by `down`).

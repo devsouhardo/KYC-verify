@@ -1,0 +1,73 @@
+import type { APIRequestContext, Page } from "@playwright/test";
+
+export const API = process.env.API_URL ?? "http://localhost:8000";
+export const TEST_KEY = process.env.TEST_KEY ?? "vk_test_localdevlocaldevlocal000";
+export const DEV_CUSTOMER = process.env.DEV_CUSTOMER ?? "cus_local";
+export const GCS = process.env.GCS_URL ?? "";
+export const UPLOADS_BUCKET = process.env.UPLOADS_BUCKET ?? "veritas-uploads";
+
+/** The customer's own door: mint a session the way an integrator would, and
+    hand back the journey token the applicant's link carries. This is the
+    session helper the e2e recipe asks for — every spec pays for auth once,
+    here, instead of clicking through a login it is not testing. */
+export async function newSession(request: APIRequestContext, reference: string) {
+  const auth = { Authorization: `Bearer ${TEST_KEY}`, "Content-Type": "application/json" };
+  const levels = await (await request.get(`${API}/v1/levels`, { headers: auth })).json();
+  const level =
+    levels.data?.[0]?.id ??
+    (await (
+      await request.post(`${API}/v1/levels`, {
+        headers: auth,
+        data: { name: "e2e", documents: ["bd_nid_smart"] },
+      })
+    ).json()).id;
+
+  const res = await request.post(`${API}/v1/sessions`, { headers: auth, data: { level, reference } });
+  const session = await res.json();
+  return { id: session.id as string, token: String(session.url).split("/s/").pop()! };
+}
+
+/** Read the session back through the customer API. Every spec asserts the
+    server agrees with the screen — a green UI over a session still sitting in
+    `created` is the failure this catches. */
+export async function result(request: APIRequestContext, id: string) {
+  const res = await request.get(`${API}/v1/sessions/${id}`, { headers: { Authorization: `Bearer ${TEST_KEY}` } });
+  return res.json();
+}
+
+/** The journey as the applicant opens it: the GUI is served separately from
+    the API, so it is told where the API lives. */
+export function journeyURL(token: string) {
+  return `/index.html?api=${encodeURIComponent(API)}&token=${token}`;
+}
+
+/** The app's entry point, carrying the API location and (optionally) the dev
+    customer. `cust` puts X-Dev-Customer on every call the client makes, which
+    `_dashboard_auth` trusts only when VERITAS_LOCAL=1.
+
+    Deep links are deliberately not used anywhere: the router is
+    createBrowserRouter and the GUI is served by a plain static server, so
+    /dashboard is a 404 on a fresh load. Every spec enters at index.html and
+    navigates in-app, exactly as a person does. */
+export function entryURL(opts: { customer?: string } = {}) {
+  const cust = opts.customer === undefined ? DEV_CUSTOMER : opts.customer;
+  return `/index.html?api=${encodeURIComponent(API)}${cust ? `&cust=${cust}` : ""}`;
+}
+
+/** Surface browser errors in the test log — a blank screen with a console
+    TypeError otherwise reads as "the element never appeared". */
+export function logPageErrors(page: Page) {
+  page.on("pageerror", (e) => console.log(`  [pageerror] ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && console.log(`  [console.error] ${m.text()}`));
+}
+
+/** Is the object in the bucket? The upload does not move the session — status
+    stays `doc_captured` until /j/extract — so the bucket, not the status, is
+    what proves the browser's PUT landed. Needs GCS_URL (compose only; a
+    deployed bucket is private, as it must be). */
+export async function objectSize(request: APIRequestContext, sessionId: string, name: string): Promise<number | null> {
+  if (!GCS) return null;
+  const key = encodeURIComponent(`${sessionId}/${name}`);
+  const res = await request.get(`${GCS}/storage/v1/b/${UPLOADS_BUCKET}/o/${key}?alt=media`);
+  return res.ok() ? (await res.body()).length : 0;
+}

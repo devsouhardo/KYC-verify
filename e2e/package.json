@@ -1,0 +1,15 @@
+{
+  "name": "veritas-e2e",
+  "private": true,
+  "description": "Browser e2e for the journey, the Web SDK and the ops dashboard. The shell scripts beside it cover the API and storage legs.",
+  "scripts": {
+    "test": "playwright test",
+    "journey": "playwright test --project=journey",
+    "dashboard": "playwright test --project=dashboard",
+    "web-sdk": "playwright test --project=web-sdk",
+    "install-browser": "playwright install --with-deps chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.0"
+  }
+}
