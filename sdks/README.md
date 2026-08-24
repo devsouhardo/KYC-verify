@@ -108,3 +108,33 @@ export VERITAS_BASE_URL='http://10.0.2.2:8000' # Android emulator
 npm run example:host
 # Native project: example/.generated/VeritasBridgeHost
 ```
+
+## Publishing and dry-runs
+
+The SDK publish workflow should call the package-level checks on pull requests:
+Maven publication task graph, CocoaPods lint, SwiftPM archive, and `npm publish
+--dry-run`. A package tag (`android/vX.Y.Z`, `ios/vX.Y.Z`, or `rn/vX.Y.Z`)
+enables the corresponding release job. Android signs the Maven publication
+with an in-memory PGP key; CocoaPods uses its trunk token; npm publishes with
+trusted provenance; and SwiftPM archives are attached to the signed release
+tag. All credentials are GitHub Actions secrets or environment variables,
+never literals in Gradle, podspecs, package manifests, or docs.
+
+Run the same local checks that do not need release credentials from the repo
+root:
+
+```sh
+python3 sdks/scripts/check-event-contract.py
+python3 sdks/scripts/publish-dry-run.py
+```
+
+The local script is deliberately a dry-run only: it builds the RN tarball,
+checks its package boundary, validates the iOS Swift package metadata, and
+prints the Android publication command without contacting a registry.
+
+Android's Gradle `maven-publish` release uploads through the Central Portal
+OSSRH Staging API. Because that plugin uploads Maven files one at a time, the
+same CI job and source IP must also call
+`POST https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/<namespace>`
+after the Gradle task, using the namespace registered in Central Portal; the
+Gradle task alone does not transfer the deployment to the Publisher Portal.

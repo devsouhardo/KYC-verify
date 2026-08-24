@@ -155,11 +155,78 @@ app.post("/hooks/veritas", express.raw({ type: "*/*" }), async (req, res) => {
       <tr><th>Pattern</th><th>When</th><th>How</th></tr>
       <tr><td>Web redirect</td><td>Web app onboarding</td><td>Create session → <code>window.location = url</code> → applicant returns via <code>redirect_url</code></td></tr>
       <tr><td>Async link</td><td>Back-office KYC, remediation, no live UI</td><td>Create session with long <code>expires_in</code> → send URL by SMS/email → webhook closes the loop</td></tr>
-      <tr><td>Mobile app</td><td>Native iOS/Android</td><td>Open the URL in SFSafariViewController / Custom Tabs; close on the <code>redirect_url</code> callback to a universal link you own</td></tr>
+      <tr><td>Mobile app · hosted</td><td>Fastest mobile integration</td><td>Open the session <code>url</code> in SFSafariViewController / Chrome Custom Tabs; close on the <code>redirect_url</code> callback to a universal link you own</td></tr>
+      <tr><td>Mobile app · native</td><td>Camera UX and offline-aware navigation in your app</td><td>Use a native SDK with the same session token and <code>/j/*</code> contract — see the Native mobile SDK section below</td></tr>
       <tr><td>Kiosk / assisted</td><td>Branch or agent onboarding</td><td>Agent creates the session from their tool; applicant scans the QR on the agent's screen; agent's screen live-follows the status</td></tr>
       <tr><td>Embedded SDK</td><td>Seamless in-page UX</td><td>Mount the journey in an iframe on your page with <code>veritas.js</code> — see the Web SDK section below</td></tr>
     </table>
     </div>
+  </section>
+
+  <section id="mobile-native">
+    <h2>Native mobile SDKs</h2>
+    <p class="sub">Choose this route when identity capture must feel native inside your iOS, Android, or React Native app. The hosted-link path above remains the lowest-effort option: it needs no SDK, still owns camera permissions in the browser, and is the right choice for an app that can open SFSafariViewController or Chrome Custom Tabs. Native SDKs use the same server-side session and never hold an API key.</p>
+
+    <h3>One session handoff, every platform</h3>
+    <pre><code>// Your backend — create the session; send only this token to the app
+const { id, url } = await veritas.post("/v1/sessions", {
+  level: "lv_default_kyc",
+  reference: user.id,
+});
+const sessionToken = new URL(url).pathname.split("/").filter(Boolean).pop();
+// Deliver sessionToken over your authenticated app channel.
+// Never put VERITAS_KEY or a server API key in the mobile bundle.</code></pre>
+    <p class="sub">The app passes that token and the verify origin to its SDK. The SDK calls <code>GET /j/session</code>, obtains level-configured capture thresholds, requests signed upload slots, and drives consent → document → confirm → selfie/liveness → result. Reopening with the same token resumes server-side progress. The authoritative outcome is still your signed webhook plus <code>GET /v1/sessions/{id}/result</code>.</p>
+
+    <h3>iOS · SwiftPM</h3>
+    <pre><code>// Add package: https://github.com/ledgercross-team/veritas-serverless.git
+// Product: VeritasSDK · iOS 14+
+import VeritasSDK
+
+let sdk = VeritasSDK(token: sessionToken)
+let client = sdk.journeyClient(baseURL: URL(string: verifyBaseURL)!)
+client.bootstrap { result in
+  guard case .success(let boot) = result else { return }
+  // Add DocumentCapture/LivenessCapture to your native screen.
+  let document = DocumentCapture(client: client, policy: boot.quality)
+  try? document.configure()
+  try? document.start()
+}</code></pre>
+    <p class="sub">For CocoaPods, use <code>pod 'VeritasSDK', '~&gt; 0.2'</code>. The published specification is signed through the release workflow. Add <code>NSCameraUsageDescription</code> to your app and present the SDK's preview layer above your own screen.</p>
+
+    <h3>Android · Maven Central</h3>
+    <pre><code>// app/build.gradle
+dependencies {
+  implementation "com.veritas:veritas-sdk:0.1.0"
+}
+
+// Kotlin — sessionToken is delivered by your authenticated backend channel
+val sdk = VeritasSDK(sessionToken)
+val client = JourneyClient("https://verify.example", sdk.token)
+val bootstrap = withContext(Dispatchers.IO) { client.bootstrap() }
+// Add DocumentCapture/LivenessCapture to your native screen.
+client.consent()</code></pre>
+    <p class="sub">The Android artifact is signed before Maven Central upload. Add the camera permission (the RN bridge manifest also merges it), keep NDK <code>27.1.12297006</code> for the example host, and use the thresholds from <code>bootstrap.quality</code> rather than copying numbers into your app.</p>
+
+    <h3>React Native · local sample host</h3>
+    <pre><code>cd sdks/react-native
+npm ci --no-audit --no-fund
+export VERITAS_SESSION_TOKEN='&lt;token from your backend&gt;'
+export VERITAS_BASE_URL='http://10.0.2.2:8000' # Android emulator; 127.0.0.1 on iOS Simulator
+npm run example:android # or: npm run example:ios</code></pre>
+    <p class="sub">The generator creates <code>index.js</code>, <code>app.json</code>, Android and iOS host projects, local <code>sdks/android</code> linkage with <code>implementation</code>, the iOS wrapper podspec, and Babel environment inlining. It stores no token. Simulators without a camera expose a clearly labelled sandbox JPEG fixture; physical devices use the camera path. The generated host is ignored and can be recreated after a clean clone.</p>
+
+    <h3>Native lifecycle events</h3>
+    <div class="scroll">
+    <table>
+      <tr><th>Event</th><th>Payload</th><th>Use</th></tr>
+      <tr><td><code>ready</code></td><td><code>{ status }</code></td><td>Token validated and first native screen is ready</td></tr>
+      <tr><td><code>step</code></td><td><code>{ name }</code></td><td>Consent, capture, extracting, confirm, selfie, or result navigation</td></tr>
+      <tr><td><code>completed</code></td><td><code>{ status }</code></td><td>UX signal only; use the webhook/result endpoint for the decision</td></tr>
+      <tr><td><code>error</code></td><td><code>{ code }</code></td><td>Unavailable transport, expired token, permission, or capture failure</td></tr>
+    </table>
+    </div>
+    <p class="callout">Native SDKs never expose blur/glare scores or internal face reasons to applicants. They fetch quality thresholds from <code>GET /j/session</code>, reject an obviously bad frame before spending an upload, and let the server remain the source of truth.</p>
   </section>
 
   <section>
