@@ -100,6 +100,31 @@ class LivenessCaptureTest {
         }
     }
 
+    @Test
+    fun persistedChallengeContinuesAtTheNextFrameWithoutRepeatingHoldStill() {
+        FakeJourney().use { server ->
+            server.face = { FakeJourney.approved("review") }
+            val capture = LivenessCapture(JourneyClient(server.baseUrl, "tok_test"))
+            val frames = mutableListOf<Int>()
+            val phases = mutableListOf<Pair<LivenessCapture.Phase, FaceResult.Challenge?>>()
+            try {
+                val done = capture.run(
+                    initialFrameCount = 6,
+                    initialChallenge = FaceResult.Challenge("turn_left"),
+                    onPhase = { phase, challenge -> phases += phase to challenge },
+                    burst = { count, base, _ -> repeat(count) { frames += base + it } },
+                )
+                assertEquals("review", done.status)
+            } finally {
+                capture.release()
+            }
+            assertEquals((6 until 16).toList(), frames)
+            assertEquals(listOf(16), server.faceCalls)
+            assertEquals(listOf(LivenessCapture.Phase.TURN, LivenessCapture.Phase.CHECKING), phases.map { it.first })
+            assertEquals("turn_left", phases.first().second?.prompt)
+        }
+    }
+
     /** A server that never stops prompting must not run the frame index past
         what `/j/upload-url` accepts. */
     @Test

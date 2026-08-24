@@ -11,6 +11,7 @@ public enum LivenessError: Error, Equatable, LocalizedError, Sendable {
     case frameLimitExceeded
     case captureFailed(String)
     case uploadFailed(String)
+    case uploadQueued
 
     public var errorDescription: String? {
         switch self {
@@ -24,6 +25,8 @@ public enum LivenessError: Error, Equatable, LocalizedError, Sendable {
             return "The liveness capture could not be completed."
         case .captureFailed(let message), .uploadFailed(let message):
             return message
+        case .uploadQueued:
+            return "Liveness capture is queued until the network returns."
         }
     }
 }
@@ -79,6 +82,7 @@ public final class LivenessCapture {
     public static let maxSelfieFrames = 64
 
     public let client: JourneyClient
+    public let offlineQueue: OfflineUploadQueue
 
     #if canImport(AVFoundation) && os(iOS)
     public let cameraCapability: LivenessCameraCapability
@@ -104,6 +108,7 @@ public final class LivenessCapture {
 
     public init(client: JourneyClient) {
         self.client = client
+        self.offlineQueue = OfflineUploadQueue(client: client)
         #if canImport(AVFoundation) && os(iOS)
         cameraCapability = AVCaptureDevice.default(
             .builtInTrueDepthCamera,
@@ -116,17 +121,36 @@ public final class LivenessCapture {
     /// The challenge loop is intentionally camera-free at this seam. It makes
     /// the state machine testable without weakening the device capture path.
     internal func run(
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceChallenge? = nil,
         onPhase: (Phase, FaceChallenge?) -> Void,
         burst: (_ count: Int, _ base: Int, _ turn: Bool) throws -> Void
     ) throws -> FaceDecision {
-        var sent = 0
-        onPhase(.holdStill, nil)
-        try burst(Self.holdFrames, sent, false)
-        sent += Self.holdFrames
+        guard (0...Self.maxSelfieFrames).contains(initialFrameCount) else {
+            throw LivenessError.frameLimitExceeded
+        }
+        var sent = initialFrameCount
+        var challenge = initialChallenge
+        if sent == 0 {
+            onPhase(.holdStill, nil)
+            try burst(Self.holdFrames, sent, false)
+            sent += Self.holdFrames
+        }
 
         while true {
-            onPhase(.checking, nil)
-            let result = try face(frameCount: sent)
+            let result: FaceResult
+            if let seeded = challenge {
+                result = .challenge(
+                    prompt: seeded.prompt,
+                    reason: seeded.reason,
+                    observed: seeded.observed,
+                    expected: seeded.expected
+                )
+                challenge = nil
+            } else {
+                onPhase(.checking, nil)
+                result = try face(frameCount: sent)
+            }
             switch result {
             case .done(let status, let redirectURL):
                 return FaceDecision(status: status, redirectURL: redirectURL)
@@ -203,6 +227,8 @@ public final class LivenessCapture {
 
     @available(iOS 14.0, macOS 10.15, *)
     public func start(
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceChallenge? = nil,
         onPhase: @escaping (Phase, FaceChallenge?) -> Void,
         onResult: @escaping (Result<FaceDecision, Error>) -> Void
     ) {
@@ -223,6 +249,8 @@ public final class LivenessCapture {
             guard let self else { return }
             let result = Result {
                 try self.run(
+                    initialFrameCount: initialFrameCount,
+                    initialChallenge: initialChallenge,
                     onPhase: { phase, challenge in
                         DispatchQueue.main.async { onPhase(phase, challenge) }
                     },
@@ -259,6 +287,7 @@ public final class LivenessCapture {
         let interval = turn ? Self.challengeIntervalMilliseconds : Self.holdIntervalMilliseconds
         let group = DispatchGroup()
         let failure = FailureBox()
+        let queued = FailureBox()
 
         for index in 0..<count {
             let started = DispatchTime.now().uptimeNanoseconds
@@ -274,8 +303,20 @@ public final class LivenessCapture {
                     buffer.removeAll(keepingCapacity: false)
                 }
                 do {
-                    let slot = try self.uploadSlot(kind: "selfie", frame: frame)
-                    try self.put(slot, jpeg: buffer)
+                    let semaphore = DispatchSemaphore(value: 0)
+                    var result: Result<UploadDisposition, JourneyError>?
+                    self.client.putOrQueue(kind: "selfie", frame: frame, jpeg: buffer, queue: self.offlineQueue,
+                                           stage: .face, frameCount: base + count) {
+                        result = $0
+                        semaphore.signal()
+                    }
+                    guard semaphore.wait(timeout: .now() + 60) == .success else {
+                        throw LivenessError.uploadFailed("The liveness upload timed out.")
+                    }
+                    switch try result?.get() {
+                    case .queued: queued.set(LivenessError.uploadQueued)
+                    case .uploaded, .none: break
+                    }
                 } catch {
                     failure.set(error)
                 }
@@ -286,6 +327,7 @@ public final class LivenessCapture {
         }
         group.wait()
         if let error = failure.get() { throw error }
+        if queued.get() != nil { throw LivenessError.uploadQueued }
     }
 
     private func shoot() throws -> Data {

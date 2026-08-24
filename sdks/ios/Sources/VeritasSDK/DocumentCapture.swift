@@ -29,6 +29,7 @@ public enum CaptureError: Error, Equatable, LocalizedError {
 public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCapturePhotoCaptureDelegate {
     public let client: JourneyClient
     public let policy: QualityPolicy?
+    public let offlineQueue: OfflineUploadQueue
 
     public private(set) var latest: Quality?
     /// Test-visible invariant: the temporary upload buffer is purged on every
@@ -41,11 +42,12 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
     private var configured = false
-    private var pendingCapture: ((String, String?, [(Double, Double)]?, (Result<Quality, Error>) -> Void))?
+    private var pendingCapture: ((String, String?, [(Double, Double)]?, OfflineContinuationStage, (Result<Quality, Error>) -> Void))?
 
-    public init(client: JourneyClient, policy: QualityPolicy?) {
+    public init(client: JourneyClient, policy: QualityPolicy?, offlineQueue: OfflineUploadQueue? = nil) {
         self.client = client
         self.policy = policy
+        self.offlineQueue = offlineQueue ?? OfflineUploadQueue(client: client)
         super.init()
     }
 
@@ -118,6 +120,7 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
         kind: String,
         docType: String? = nil,
         corners: [(Double, Double)]? = nil,
+        continuationStage: OfflineContinuationStage = .extract,
         completion: @escaping (Result<Quality, Error>) -> Void
     ) {
         guard configured else { finish(.failure(CaptureError.notConfigured), completion: completion); return }
@@ -127,7 +130,7 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
                 self.finish(.failure(CaptureError.alreadyCapturing), completion: completion)
                 return
             }
-            self.pendingCapture = (kind, docType, corners, completion)
+            self.pendingCapture = (kind, docType, corners, continuationStage, completion)
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             settings.isHighResolutionPhotoEnabled = true
             self.photoOutput.capturePhoto(with: settings, delegate: self)
@@ -141,6 +144,7 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
         jpeg: Data,
         docType: String? = nil,
         corners: [(Double, Double)]? = nil,
+        continuationStage: OfflineContinuationStage = .extract,
         completion: @escaping (Result<Quality, Error>) -> Void
     ) {
         lastBufferWasPurged = false
@@ -154,24 +158,14 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
             return
         }
 
-        client.uploadSlot(kind: kind, docType: docType, corners: corners) { [weak self] slotResult in
+        client.putOrQueue(kind: kind, docType: docType, corners: corners, jpeg: buffer.data, queue: offlineQueue,
+                          stage: continuationStage) { [weak self] result in
             guard let self else { return }
-            switch slotResult {
-            case .failure(let error):
-                buffer.purge()
-                self.lastBufferWasPurged = buffer.isPurged
-                self.finish(.failure(error), completion: completion)
-            case .success(let slot):
-                self.client.put(slot, jpeg: buffer.data) { result in
-                    buffer.purge()
-                    self.lastBufferWasPurged = buffer.isPurged
-                    switch result {
-                    case .success:
-                        self.finish(.success(quality), completion: completion)
-                    case .failure(let error):
-                        self.finish(.failure(error), completion: completion)
-                    }
-                }
+            buffer.purge()
+            self.lastBufferWasPurged = buffer.isPurged
+            switch result {
+            case .success: self.finish(.success(quality), completion: completion)
+            case .failure(let error): self.finish(.failure(error), completion: completion)
             }
         }
     }
@@ -209,14 +203,15 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
             guard let self, let pending = self.pendingCapture else { return }
             self.pendingCapture = nil
             if let error {
-                self.finish(.failure(error), completion: pending.3)
+                self.finish(.failure(error), completion: pending.4)
                 return
             }
             guard let data = photo.fileDataRepresentation() else {
-                self.finish(.failure(CaptureError.imageEncodingFailed), completion: pending.3)
+                self.finish(.failure(CaptureError.imageEncodingFailed), completion: pending.4)
                 return
             }
-            self.upload(kind: pending.0, jpeg: data, docType: pending.1, corners: pending.2, completion: pending.3)
+            self.upload(kind: pending.0, jpeg: data, docType: pending.1, corners: pending.2,
+                        continuationStage: pending.3, completion: pending.4)
         }
     }
 
@@ -233,13 +228,15 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
 public final class DocumentCapture {
     public let client: JourneyClient
     public let policy: QualityPolicy?
+    public let offlineQueue: OfflineUploadQueue
     public private(set) var latest: Quality?
     internal private(set) var lastBufferWasPurged = false
     public var onQuality: ((Quality) -> Void)?
 
-    public init(client: JourneyClient, policy: QualityPolicy?) {
+    public init(client: JourneyClient, policy: QualityPolicy?, offlineQueue: OfflineUploadQueue? = nil) {
         self.client = client
         self.policy = policy
+        self.offlineQueue = offlineQueue ?? OfflineUploadQueue(client: client)
     }
 
     public func configure() throws { throw CaptureError.cameraUnavailable }
@@ -251,11 +248,13 @@ public final class DocumentCapture {
         kind: String,
         docType: String? = nil,
         corners: [(Double, Double)]? = nil,
+        continuationStage: OfflineContinuationStage = .extract,
         completion: @escaping (Result<Quality, Error>) -> Void
     ) {
         _ = kind
         _ = docType
         _ = corners
+        _ = continuationStage
         completion(.failure(CaptureError.cameraUnavailable))
     }
 
@@ -264,6 +263,7 @@ public final class DocumentCapture {
         jpeg: Data,
         docType: String? = nil,
         corners: [(Double, Double)]? = nil,
+        continuationStage: OfflineContinuationStage = .extract,
         completion: @escaping (Result<Quality, Error>) -> Void
     ) {
         lastBufferWasPurged = false
@@ -276,22 +276,14 @@ public final class DocumentCapture {
             completion(.success(quality))
             return
         }
-        client.uploadSlot(kind: kind, docType: docType, corners: corners) { [weak self] result in
+        client.putOrQueue(kind: kind, docType: docType, corners: corners, jpeg: buffer.data, queue: offlineQueue,
+                          stage: continuationStage) { [weak self] result in
             guard let self else { return }
+            buffer.purge()
+            self.lastBufferWasPurged = buffer.isPurged
             switch result {
-            case .failure(let error):
-                buffer.purge()
-                self.lastBufferWasPurged = buffer.isPurged
-                completion(.failure(error))
-            case .success(let slot):
-                self.client.put(slot, jpeg: buffer.data) { putResult in
-                    buffer.purge()
-                    self.lastBufferWasPurged = buffer.isPurged
-                    switch putResult {
-                    case .success: completion(.success(quality))
-                    case .failure(let error): completion(.failure(error))
-                    }
-                }
+            case .success: completion(.success(quality))
+            case .failure(let error): completion(.failure(error))
             }
         }
     }

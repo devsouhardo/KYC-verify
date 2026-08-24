@@ -6,7 +6,8 @@
   "types": "lib/index.d.ts",
   "files": [
     "lib",
-    "android",
+    "android/build.gradle",
+    "android/src/main",
     "ios",
     "README.md",
     "VeritasReactNative.podspec"

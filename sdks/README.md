@@ -109,6 +109,38 @@ npm run example:host
 # Native project: example/.generated/VeritasBridgeHost
 ```
 
+## Offline queue and 2G verification
+
+Document and selfie frames are JPEG-compressed before upload. A temporary
+network failure queues the compressed frame in app-private storage. Android's
+WorkManager and iOS's BGTaskScheduler retry with network constraints and
+exponential backoff; signed upload URLs are requested again after relaunch.
+The queue emits a persisted expiry event that the host maps to
+`completed:expired` and a re-invite prompt. For sessions whose uploads drain,
+the queue retains an app-private decision continuation until its async poll
+callback observes a terminal result; a relaunch resumes that continuation
+without guessing a decision.
+
+The reproducible Android path covers queue persistence, an offline kill and
+relaunch, reconnect, and the emulator's GSM/GPRS profile. It needs a booted
+AVD and, for the host-process portion, its package name:
+
+```sh
+VERITAS_ANDROID_PACKAGE=com.example.host \
+  VERITAS_CAPTURE_COMMAND='your-host-capture-command' \
+  VERITAS_DECISION_FILE=files/veritas-events.log \
+  sdks/scripts/offline-queue-device-test.sh
+```
+
+Without `VERITAS_ANDROID_PACKAGE`, the script still runs the real Android
+instrumentation tests for durable queue and expiry behavior and reports that
+the host process steps were not run. With a host package, both
+`VERITAS_CAPTURE_COMMAND` (one offline capture) and the app-private
+`VERITAS_DECISION_FILE` marker written by the `awaitDecision` completion
+callback are required; the script fails if no terminal `completed` event is
+recorded after reconnect. The iOS queue route is covered by
+`swift test`; register the queue's BGTaskScheduler identifier in the host's
+`BGTaskSchedulerPermittedIdentifiers` before device testing.
 ## Publishing and dry-runs
 
 The SDK publish workflow should call the package-level checks on pull requests:

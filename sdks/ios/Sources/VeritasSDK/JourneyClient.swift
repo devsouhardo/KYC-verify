@@ -34,6 +34,16 @@ public enum JourneyError: Error, Equatable, LocalizedError, Sendable {
     }
 }
 
+public enum UploadDisposition: Equatable, Sendable {
+    case uploaded
+    case queued(id: String)
+}
+
+public enum DecisionPoll: Equatable, Sendable {
+    case pending(status: String)
+    case completed(status: String, redirectURL: URL?)
+}
+
 /// The `/j/*` HTTP client. The session token is the only credential that
 /// reaches the app; customer API keys never belong in an SDK process.
 public final class JourneyClient {
@@ -109,6 +119,52 @@ public final class JourneyClient {
         requestTask(request, completion: completion)
     }
 
+    /** Compress and upload now, or persist for the BGTaskScheduler retry path. */
+    public func putOrQueue(
+        kind: String,
+        frame: Int = 0,
+        docType: String? = nil,
+        corners: [(Double, Double)]? = nil,
+        jpeg: Data,
+        queue: OfflineUploadQueue,
+        stage: OfflineContinuationStage? = nil,
+        frameCount: Int? = nil,
+        completion: @escaping (Result<UploadDisposition, JourneyError>) -> Void
+    ) {
+        let compressed = UploadCompression.jpeg(jpeg, kind: kind)
+        uploadSlot(kind: kind, frame: frame, docType: docType, corners: corners) { [weak self] slotResult in
+            guard let self else { return }
+            switch slotResult {
+            case .failure(let error) where error.isRetryable || error.isExpired:
+                do {
+                    let id = try queue.enqueue(jpeg: compressed, kind: kind, frame: frame, docType: docType,
+                                               corners: corners, baseURL: self.baseURL, token: self.token,
+                                               stage: stage ?? (kind == "selfie" ? .face : .extract), frameCount: frameCount)
+                    completion(.success(.queued(id: id)))
+                } catch {
+                    completion(.failure(.transport("The upload could not be queued.")))
+                }
+            case .failure(let error): completion(.failure(error))
+            case .success(let slot):
+                put(slot, jpeg: compressed) { result in
+                    switch result {
+                    case .success: completion(.success(.uploaded))
+                    case .failure(let error) where error.isRetryable || error.isExpired:
+                        do {
+                            let id = try queue.enqueue(jpeg: compressed, kind: kind, frame: frame, docType: docType,
+                                                       corners: corners, baseURL: self.baseURL, token: self.token,
+                                                       stage: stage ?? (kind == "selfie" ? .face : .extract), frameCount: frameCount)
+                            completion(.success(.queued(id: id)))
+                        } catch {
+                            completion(.failure(.transport("The upload could not be queued.")))
+                        }
+                    case .failure(let error): completion(.failure(error))
+                    }
+                }
+            }
+        }
+    }
+
     public func extract(completion: @escaping (Result<[String: Any], JourneyError>) -> Void) {
         post("j/extract", body: ["token": token], completion: completion)
     }
@@ -130,6 +186,46 @@ public final class JourneyClient {
         post("j/face", body: ["token": token, "frame_count": frameCount]) { result in
             completion(result.flatMap { self.decodeFaceResult(from: $0) })
         }
+    }
+
+    /** Poll server-owned state after a queued upload has been delivered. */
+    public func pollDecision(completion: @escaping (Result<DecisionPoll, JourneyError>) -> Void) {
+        bootstrap { result in
+            completion(result.map { boot in
+                if Self.terminalStatuses.contains(boot.status) {
+                    return .completed(status: boot.status, redirectURL: boot.redirectURL)
+                }
+                return .pending(status: boot.status)
+            })
+        }
+    }
+
+    /** Bounded callback poll; call again after relaunch when it remains pending. */
+    public func awaitDecision(
+        maxAttempts: Int = 30,
+        interval: TimeInterval = 1,
+        onPending: @escaping (String) -> Void = { _ in },
+        completion: @escaping (Result<DecisionPoll, JourneyError>) -> Void
+    ) {
+        func next(_ attempt: Int) {
+            pollDecision { result in
+                switch result {
+                case .failure: completion(result)
+                case .success(.completed): completion(result)
+                case .success(.pending(let status)) where attempt + 1 < maxAttempts:
+                    onPending(status)
+                    DispatchQueue.global().asyncAfter(deadline: .now() + interval) { next(attempt + 1) }
+                case .success(.pending(let status)):
+                    onPending(status)
+                    completion(.failure(.transport("The verification decision is still pending.")))
+                }
+            }
+        }
+        guard maxAttempts > 0 else {
+            completion(.failure(.transport("The verification decision is still pending.")))
+            return
+        }
+        next(0)
     }
 
     public func abandon(completion: @escaping (Result<String, JourneyError>) -> Void) {
@@ -331,6 +427,8 @@ public final class JourneyClient {
             expected: object["expected"] as? String
         ))
     }
+
+    public static let terminalStatuses: Set<String> = ["approved", "review", "declined", "expired", "abandoned_consent", "canceled"]
 }
 
 public struct Bootstrap: Equatable, Sendable {
@@ -366,4 +464,20 @@ public struct UploadSlot: Equatable, Sendable {
 public enum FaceResult: Equatable, Sendable {
     case done(status: String, redirectURL: URL?)
     case challenge(prompt: String, reason: String?, observed: String?, expected: String?)
+}
+
+public extension JourneyError {
+    var isExpired: Bool {
+        guard case .http(let status, let code, _) = self else { return false }
+        return status == 410 || code == "expired" || code == "session_expired"
+    }
+
+    var isRetryable: Bool {
+        switch self {
+        case .transport, .invalidResponse: return true
+        case .http(let status, let code, _):
+            return status == 408 || status == 429 || status >= 500 || code == "unavailable"
+        case .invalidURL, .invalidPayload: return false
+        }
+    }
 }

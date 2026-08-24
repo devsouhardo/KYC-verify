@@ -1,0 +1,1 @@
+../../../../ios/Sources/VeritasSDK/UploadCompression.swift

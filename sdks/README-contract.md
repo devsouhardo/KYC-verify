@@ -28,6 +28,33 @@ screens.
    `completed` fires with `expired`, and your backend gets
    `verification.expired` to mint a fresh session for re-invite.
 
+### Offline and low-bandwidth delivery
+
+Native capture clients re-encode JPEGs before upload (documents at a moderate
+quality and selfie frames at a smaller quality). When the signed-slot request
+or PUT cannot reach the network, the compressed bytes and session metadata are
+written to app-private durable storage. Android schedules
+`OfflineUploadWorker` with WorkManager network constraints and exponential
+backoff; iOS schedules an `OfflineUploadQueue` drain through
+`BGTaskScheduler`, with the same persisted backoff. iOS hosts register the
+stable handler from AppDelegate before other launch work; the handler retains a
+queue at the SDK's default Application Support root for the task lifetime.
+Signed URLs are never
+stored: every retry bootstraps the session and requests a fresh slot.
+
+After a process restart, construct the queue again and drain it when the host
+is active. If the session has expired, consume the persisted expiry event,
+emit the contract event `{ type: "completed", status: "expired" }`, and ask
+the customer backend for a new invite; the SDK cannot mint a replacement
+session itself. A queued session leaves an app-private continuation after its
+bytes drain. The record includes the upload `kind`, `frame`/`frame_count`, and
+next `stage` (`document`, `extract`, `confirm`, `face`, or `decision`), so a
+relaunched native/RN coordinator resumes the correct operation instead of
+calling `extract` or `face` while bytes are still offline. Resume keeps the
+record when the server is still pending or needs another native capture, and
+removes it only after a server terminal status; the terminal event is
+persisted before delivery and the SDK never invents a decision.
+
 ## HTTP surface
 
 Everything below is `/j/*` (journey), authenticated by the session token —

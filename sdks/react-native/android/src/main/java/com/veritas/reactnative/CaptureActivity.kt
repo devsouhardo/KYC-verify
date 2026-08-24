@@ -25,6 +25,10 @@ import androidx.core.content.ContextCompat
 import com.veritas.sdk.Bootstrap
 import com.veritas.sdk.FaceResult
 import com.veritas.sdk.JourneyClient
+import com.veritas.sdk.OfflineDecisionContinuation
+import com.veritas.sdk.OfflineContinuationStage
+import com.veritas.sdk.OfflineUploadQueue
+import com.veritas.sdk.UploadDisposition
 import com.veritas.sdk.capture.DocumentCapture
 import com.veritas.sdk.capture.LivenessCapture
 import com.veritas.sdk.capture.challengeGuidance
@@ -52,11 +56,25 @@ class CaptureActivity : ComponentActivity() {
     private var docType = "bd_nid_smart"
     private var sides = listOf("doc-front")
     private var sideIndex = 0
+    private var replayStage: OfflineContinuationStage? = null
+    private var replayContinuation: OfflineDecisionContinuation? = null
+    private var replayFrameCount = 0
+    private var replayChallenge: FaceResult.Challenge? = null
     private var finished = false
+    private val offlineQueue by lazy { OfflineUploadQueue(this) }
 
     companion object {
         private const val CAMERA_REQUEST = 70
         private const val EXTRA_SESSION = "veritas.capture.session"
+        internal const val EXTRA_REPLAY_STAGE = "veritas.capture.replay.stage"
+        internal const val EXTRA_REPLAY_KIND = "veritas.capture.replay.kind"
+        internal const val EXTRA_REPLAY_FRAME = "veritas.capture.replay.frame"
+        internal const val EXTRA_REPLAY_FRAME_COUNT = "veritas.capture.replay.frame-count"
+        internal const val EXTRA_REPLAY_DOC_TYPE = "veritas.capture.replay.doc-type"
+        internal const val EXTRA_REPLAY_CHALLENGE_PROMPT = "veritas.capture.replay.challenge.prompt"
+        internal const val EXTRA_REPLAY_CHALLENGE_REASON = "veritas.capture.replay.challenge.reason"
+        internal const val EXTRA_REPLAY_CHALLENGE_OBSERVED = "veritas.capture.replay.challenge.observed"
+        internal const val EXTRA_REPLAY_CHALLENGE_EXPECTED = "veritas.capture.replay.challenge.expected"
         private var pending: Pending? = null
 
         private data class Pending(
@@ -65,9 +83,43 @@ class CaptureActivity : ComponentActivity() {
             val module: VeritasReactModule,
         )
 
-        fun launch(activity: Activity, client: JourneyClient, bootstrap: Bootstrap, module: VeritasReactModule) {
+        fun launch(
+            activity: Activity,
+            client: JourneyClient,
+            bootstrap: Bootstrap,
+            module: VeritasReactModule,
+            continuation: OfflineDecisionContinuation? = null,
+            faceChallenge: FaceResult.Challenge? = null,
+        ) {
             pending = Pending(client, bootstrap, module)
-            activity.startActivity(Intent(activity, CaptureActivity::class.java).putExtra(EXTRA_SESSION, true))
+            activity.startActivity(intent(activity, continuation, faceChallenge))
+        }
+
+        internal fun intent(
+            context: Context,
+            continuation: OfflineDecisionContinuation? = null,
+            faceChallenge: FaceResult.Challenge? = null,
+        ): Intent =
+            Intent(context, CaptureActivity::class.java)
+                .putExtra(EXTRA_SESSION, true)
+                .apply {
+                    continuation ?: return@apply
+                    putExtra(EXTRA_REPLAY_STAGE, continuation.stage.wireValue)
+                    putExtra(EXTRA_REPLAY_KIND, continuation.kind)
+                    putExtra(EXTRA_REPLAY_FRAME, continuation.frame)
+                    putExtra(EXTRA_REPLAY_FRAME_COUNT, continuation.frameCount ?: continuation.frame)
+                    putExtra(EXTRA_REPLAY_DOC_TYPE, continuation.docType)
+                    faceChallenge?.let {
+                        putExtra(EXTRA_REPLAY_CHALLENGE_PROMPT, it.prompt)
+                        putExtra(EXTRA_REPLAY_CHALLENGE_REASON, it.reason)
+                        putExtra(EXTRA_REPLAY_CHALLENGE_OBSERVED, it.observed)
+                        putExtra(EXTRA_REPLAY_CHALLENGE_EXPECTED, it.expected)
+                    }
+                }
+
+        internal fun nextDocumentIndex(kind: String?, sides: List<String>): Int {
+            val captured = sides.indexOf(kind)
+            return if (captured >= 0) captured + 1 else 0
         }
     }
 
@@ -78,20 +130,57 @@ class CaptureActivity : ComponentActivity() {
         client = item.client
         bootstrap = item.bootstrap
         module = item.module
-        docType = bootstrap.documents.firstOrNull() ?: "bd_nid_smart"
+        replayStage = intent.getStringExtra(EXTRA_REPLAY_STAGE)?.let { OfflineContinuationStage.fromWire(it) }
+        replayFrameCount = intent.getIntExtra(EXTRA_REPLAY_FRAME_COUNT, intent.getIntExtra(EXTRA_REPLAY_FRAME, 0))
+        replayChallenge = intent.getStringExtra(EXTRA_REPLAY_CHALLENGE_PROMPT)?.let {
+            FaceResult.Challenge(
+                prompt = it,
+                reason = intent.getStringExtra(EXTRA_REPLAY_CHALLENGE_REASON),
+                observed = intent.getStringExtra(EXTRA_REPLAY_CHALLENGE_OBSERVED),
+                expected = intent.getStringExtra(EXTRA_REPLAY_CHALLENGE_EXPECTED),
+            )
+        }
+        docType = intent.getStringExtra(EXTRA_REPLAY_DOC_TYPE)
+            ?: bootstrap.documents.firstOrNull()
+            ?: "bd_nid_smart"
+        replayContinuation = replayStage?.let { stage ->
+            OfflineDecisionContinuation(
+                baseUrl = client.baseUrl,
+                token = client.token,
+                stage = stage,
+                kind = intent.getStringExtra(EXTRA_REPLAY_KIND),
+                frame = intent.getIntExtra(EXTRA_REPLAY_FRAME, 0),
+                frameCount = replayFrameCount.takeIf { it > 0 },
+                docType = docType,
+            )
+        }
         sides = if (docType == "passport") listOf("doc-front") else listOf("doc-front", "doc-back")
+        if (replayStage == OfflineContinuationStage.DOCUMENT) {
+            sideIndex = nextDocumentIndex(intent.getStringExtra(EXTRA_REPLAY_KIND), sides)
+        }
         buildView()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), CAMERA_REQUEST)
         } else {
-            beginConsent()
+            beginAtPersistedStage()
         }
     }
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(request, permissions, results)
-        if (request == CAMERA_REQUEST && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginConsent()
+        if (request == CAMERA_REQUEST && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginAtPersistedStage()
         else showError("Camera permission is required for the native capture flow.")
+    }
+
+    private fun beginAtPersistedStage() {
+        when (replayStage) {
+            OfflineContinuationStage.DOCUMENT -> if (sideIndex < sides.size) showDocument() else extractAndConfirm()
+            OfflineContinuationStage.CONFIRM -> confirmAndShowLiveness()
+            OfflineContinuationStage.FACE -> showLiveness()
+            OfflineContinuationStage.EXTRACT -> extractAndConfirm()
+            OfflineContinuationStage.DECISION -> showError("The verification decision is still pending.")
+            null -> beginConsent()
+        }
     }
 
     private fun buildView() {
@@ -137,6 +226,7 @@ class CaptureActivity : ComponentActivity() {
 
     private fun showDocument() {
         preview.visibility = View.VISIBLE
+        action.visibility = View.VISIBLE
         title.text = if (sideIndex == 0) "Capture document front" else "Capture document back"
         detail.text = "Place the $docType inside the guide, then capture the ${sides[sideIndex]} side."
         action.text = "Capture ${if (sideIndex == 0) "front" else "back"}"
@@ -157,14 +247,22 @@ class CaptureActivity : ComponentActivity() {
     private fun captureDocument() {
         action.isEnabled = false
         val kind = sides[sideIndex]
-        document?.captureAndUpload(this, kind = kind, docType = docType) { result ->
+        document?.captureAndUpload(
+            this,
+            kind = kind,
+            docType = docType,
+            continuationStage = if (sideIndex + 1 < sides.size) OfflineContinuationStage.DOCUMENT else OfflineContinuationStage.EXTRACT,
+        ) { result ->
             result.onSuccess { quality ->
                 if (!quality.ok) {
                     detail.text = "The emulator camera did not pass the quality gate. Use the local sandbox fixture to continue."
                     action.text = "Use sandbox fixture"
                     action.isEnabled = true
                     action.setOnClickListener { uploadDocumentFixture(kind) }
+                } else if (offlineQueue.pendingCount() > 0) {
+                    showQueued()
                 } else {
+                    advanceAfterDocument(kind)
                     sideIndex += 1
                     if (sideIndex < sides.size) showDocument() else extractAndConfirm()
                 }
@@ -182,15 +280,33 @@ class CaptureActivity : ComponentActivity() {
         }
     }
 
+    private fun showQueued() {
+        title.text = "Upload queued"
+        detail.text = "Your capture is safely stored and will resume when the network returns."
+        action.visibility = View.VISIBLE
+        action.text = "Close"
+        action.isEnabled = true
+        action.setOnClickListener { finish() }
+    }
+
     private fun uploadDocumentFixture(kind: String) {
         action.isEnabled = false
         worker.execute {
             try {
-                val slot = client.uploadSlot(kind, docType = docType)
-                client.put(slot, fixtureJpeg(kind))
+                val disposition = client.putOrQueue(
+                    this@CaptureActivity,
+                    kind,
+                    fixtureJpeg(kind),
+                    docType = docType,
+                    stage = if (sideIndex + 1 < sides.size) OfflineContinuationStage.DOCUMENT else OfflineContinuationStage.EXTRACT,
+                )
                 runOnUiThread {
-                    sideIndex += 1
-                    if (sideIndex < sides.size) showDocument() else extractAndConfirm()
+                    if (disposition is UploadDisposition.Queued) showQueued()
+                    else {
+                        advanceAfterDocument(kind)
+                        sideIndex += 1
+                        if (sideIndex < sides.size) showDocument() else extractAndConfirm()
+                    }
                 }
             } catch (error: Exception) {
                 runOnUiThread { showError(error.message ?: "Document upload failed") }
@@ -211,6 +327,7 @@ class CaptureActivity : ComponentActivity() {
                 if (status == "face_pending") {
                     module.emitStep("confirm")
                     client.confirm()
+                    advanceReplay(OfflineContinuationStage.FACE)
                     runOnUiThread { showLiveness() }
                 } else {
                     runOnUiThread { complete(status.ifEmpty { "review" }) }
@@ -221,12 +338,31 @@ class CaptureActivity : ComponentActivity() {
         }
     }
 
+    private fun confirmAndShowLiveness() {
+        preview.visibility = View.GONE
+        title.text = "Confirming your document"
+        detail.text = "Your uploaded document is ready. Continuing to selfie liveness."
+        action.visibility = View.GONE
+        module.emitStep("confirm")
+        worker.execute {
+            try {
+                client.confirm()
+                advanceReplay(OfflineContinuationStage.FACE)
+                runOnUiThread { showLiveness() }
+            } catch (error: Exception) {
+                runOnUiThread { showError(error.message ?: "Document confirmation failed") }
+            }
+        }
+    }
+
     private fun showLiveness() {
         preview.visibility = View.VISIBLE
         title.text = "Selfie liveness"
-        detail.text = "Keep your face in the oval and follow the turn prompt."
+        detail.text = replayChallenge?.let {
+            promptMessage(it.prompt) + (challengeGuidance(it)?.let { guidance -> "\n$guidance" } ?: "")
+        } ?: "Keep your face in the oval and follow the turn prompt."
         action.visibility = View.VISIBLE
-        action.text = "Start selfie"
+        action.text = if (replayChallenge == null) "Start selfie" else "Continue selfie challenge"
         action.isEnabled = true
         module.emitStep("selfie")
         liveness?.release()
@@ -242,7 +378,11 @@ class CaptureActivity : ComponentActivity() {
     private fun startLiveness() {
         action.isEnabled = false
         val capture = liveness ?: return
-        capture.start(this, onPhase = { phase, challenge ->
+        capture.start(
+            this,
+            initialFrameCount = replayFrameCount,
+            initialChallenge = replayChallenge,
+            onPhase = { phase, challenge ->
             detail.text = when {
                 challenge != null -> promptMessage(challenge.prompt) + (challengeGuidance(challenge)?.let { "\n$it" } ?: "")
                 phase == LivenessCapture.Phase.HOLD_STILL -> "Hold still…"
@@ -250,8 +390,12 @@ class CaptureActivity : ComponentActivity() {
                 else -> "Follow the prompt…"
             }
         }) { result ->
-            result.onSuccess { complete(it.status) }
-                .onFailure { showFixtureLiveness(it.message ?: "Camera unavailable") }
+            result.onSuccess {
+                if (offlineQueue.pendingCount() > 0) showQueued() else complete(it.status)
+            }.onFailure {
+                if (offlineQueue.pendingCount() > 0) showQueued()
+                else showFixtureLiveness(it.message ?: "Camera unavailable")
+            }
         }
     }
 
@@ -269,19 +413,42 @@ class CaptureActivity : ComponentActivity() {
         action.isEnabled = false
         worker.execute {
             try {
-                var sent = 0
-                repeat(LivenessCapture.HOLD_FRAMES) { frame ->
-                    val slot = client.uploadSlot("selfie", frame = frame)
-                    client.put(slot, fixtureJpeg("selfie-$frame"))
-                    sent += 1
+                var sent = replayFrameCount
+                var queued = false
+                if (sent == 0) {
+                    repeat(LivenessCapture.HOLD_FRAMES) { frame ->
+                        if (client.putOrQueue(
+                            this@CaptureActivity,
+                            "selfie",
+                            fixtureJpeg("selfie-$frame"),
+                            frame = frame,
+                            stage = OfflineContinuationStage.FACE,
+                            frameCount = LivenessCapture.HOLD_FRAMES,
+                        ) is UploadDisposition.Queued) queued = true
+                        sent += 1
+                    }
                 }
-                var result = client.face(sent)
+                if (queued) {
+                    runOnUiThread { showQueued() }
+                    return@execute
+                }
+                var result: FaceResult = replayChallenge ?: client.face(sent)
                 while (result is FaceResult.Challenge) {
                     repeat(LivenessCapture.CHALLENGE_FRAMES) { frame ->
-                        val slot = client.uploadSlot("selfie", frame = sent + frame)
-                        client.put(slot, fixtureJpeg("selfie-${sent + frame}"))
+                        if (client.putOrQueue(
+                            this@CaptureActivity,
+                            "selfie",
+                            fixtureJpeg("selfie-${sent + frame}"),
+                            frame = sent + frame,
+                            stage = OfflineContinuationStage.FACE,
+                            frameCount = sent + LivenessCapture.CHALLENGE_FRAMES,
+                        ) is UploadDisposition.Queued) queued = true
                     }
                     sent += LivenessCapture.CHALLENGE_FRAMES
+                    if (queued) {
+                        runOnUiThread { showQueued() }
+                        return@execute
+                    }
                     result = client.face(sent)
                 }
                 val done = result as FaceResult.Done
@@ -302,7 +469,27 @@ class CaptureActivity : ComponentActivity() {
         action.isEnabled = true
         action.setOnClickListener { finish() }
         module.emitStep("result")
+        replayContinuation?.let { continuation ->
+            offlineQueue.finishHostOperation(continuation, status)
+            offlineQueue.consumeEvents()
+            replayContinuation = null
+        }
         module.emitCompleted(status)
+    }
+
+    private fun advanceAfterDocument(kind: String) {
+        val nextIndex = sideIndex + 1
+        advanceReplay(
+            if (nextIndex < sides.size) OfflineContinuationStage.DOCUMENT else OfflineContinuationStage.EXTRACT,
+            kind = kind,
+        )
+    }
+
+    private fun advanceReplay(stage: OfflineContinuationStage, kind: String? = replayContinuation?.kind) {
+        replayContinuation = replayContinuation?.let {
+            offlineQueue.advanceHostOperation(it, stage, kind = kind)
+        }
+        replayStage = replayContinuation?.stage
     }
 
     private fun showError(message: String) {
