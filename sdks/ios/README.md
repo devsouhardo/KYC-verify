@@ -76,9 +76,11 @@ app-private `OfflineUploadQueue` when the signed-slot request or PUT is
 unavailable. The queue stores metadata and compressed bytes durably (and marks
 its Application Support directory excluded from backup), requests a
 fresh signed slot after relaunch, and uses exponential persisted backoff while
-`BGTaskScheduler` supplies background execution. Register an identifier in the
-host app's `BGTaskSchedulerPermittedIdentifiers`, then call
-`registerBackgroundTask(identifier:)` once during app setup.
+`BGTaskScheduler` supplies background execution. Register the stable identifier
+in the host app's `BGTaskSchedulerPermittedIdentifiers`, then call the static
+registration API from `AppDelegate` during application launch. Registration at
+this point is required: constructing a capture queue later does not register a
+launch handler.
 
 The SDK's documented default identifier is
 `com.veritas.sdk.offline-upload`. The host must expose it in `Info.plist` (the
@@ -91,11 +93,38 @@ The SDK's documented default identifier is
 </array>
 ```
 
-`OfflineUploadQueue` registers the handler when a capture-created queue is
-constructed; hosts may call `registerBackgroundTask()` during app launch to
-make the registration order explicit. Registration is idempotent within a
-process, and the handler drains uploads with network connectivity before
-persisting any pending continuation.
+For a Swift AppDelegate:
+
+```swift
+import VeritasSDK
+
+func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+) -> Bool {
+    OfflineUploadQueue.registerBackgroundTask()
+    // Continue host/React Native initialization only after registration.
+    return true
+}
+```
+
+For the React Native 0.76 Objective-C++ AppDelegate used by the repository host:
+
+```objc
+@import VeritasSDK;
+
+- (BOOL)application:(UIApplication *)application
+    didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
+{
+  [OfflineUploadQueue registerBackgroundTask];
+  return [super application:application didFinishLaunchingWithOptions:launchOptions];
+}
+```
+
+The static registration call is idempotent within a process. Its handler
+creates and retains a queue at the SDK's stable default Application Support
+root until drain completion or task expiration, so it remains valid even when
+no capture/module object survived the relaunch.
 
 After relaunch, call `drain` while the app is active and consume
 `consumeEvents()`. An expired queued session yields the contract's
@@ -107,7 +136,9 @@ for the Android device rig; iOS queue persistence is covered by `swift test`
 and the BGTaskScheduler route on a host app's simulator/device.
 
 After the queue reports its uploads delivered, construct a new queue and resume
-each `decisionContinuations` entry with the queue's async `awaitDecision`
-callback. The app-private continuation remains when the server is still
-pending after the bounded window and is removed only after completion. Only the
-server's terminal status is surfaced as a decision.
+the matching `decisionContinuations` entry. `.document`, `.confirm`, and a face
+challenge require foreground host UI; seed it with the continuation's
+`kind`/`docType` or `frameCount` so the first side or selfie burst is not
+repeated. The app-private continuation remains when the server is still pending
+and is removed only after completion. Only the server's terminal status is
+surfaced as a decision.

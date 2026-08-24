@@ -78,10 +78,14 @@ the Android host.
 Offline capture uses the iOS SDK's stable BGTaskScheduler identifier
 `com.veritas.sdk.offline-upload`. iOS hosts must add that value to
 `BGTaskSchedulerPermittedIdentifiers`; the #72 `example-host` generator writes
-the exact key/value into the generated host `Info.plist`. The native module
-constructs the queue, registers the idempotent handler, drains persisted jobs,
-and resumes the stored extract/face/decision continuation before emitting a
-terminal event.
+the exact key/value into the generated host `Info.plist`. The generated
+Objective-C++ `AppDelegate.mm` must also `@import VeritasSDK;` and call
+`[OfflineUploadQueue registerBackgroundTask];` at the start of
+`application:didFinishLaunchingWithOptions:`, before React Native launch work.
+Queue construction does not register the handler. The native module drains
+persisted jobs before `autoCapture`, then reopens the native coordinator at the
+stored document/confirm/face stage (including document kind and selfie frame
+count) or emits the terminal event.
 
 For a repository-local React Native example host that uses CocoaPods, the
 SwiftPM target can be exposed without adding native SPM support to the

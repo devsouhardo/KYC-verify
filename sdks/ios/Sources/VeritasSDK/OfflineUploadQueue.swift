@@ -73,7 +73,7 @@ public struct OfflineDecisionContinuation: Equatable, Sendable {
 }
 
 public enum OfflineContinuationResult {
-    case needsHostOperation(OfflineDecisionContinuation)
+    case needsHostOperation(OfflineDecisionContinuation, faceChallenge: FaceChallenge? = nil)
     case pending(OfflineDecisionContinuation, status: String)
     case completed(FaceDecision)
     case failed(OfflineDecisionContinuation, Error)
@@ -98,7 +98,7 @@ public struct OfflineUploadSummary: Equatable, Sendable {
  * OS-owned retry window, while the persisted attempt time supplies exponential
  * backoff because BGProcessingTaskRequest has no backoff field.
  */
-public final class OfflineUploadQueue {
+public final class OfflineUploadQueue: NSObject {
     /** Stable identifier hosts add to BGTaskSchedulerPermittedIdentifiers. */
     public static let defaultBackgroundTaskIdentifier = "com.veritas.sdk.offline-upload"
 
@@ -223,18 +223,35 @@ public final class OfflineUploadQueue {
     #if canImport(BackgroundTasks) && os(iOS)
     private static let registrationLock = NSLock()
     private static var registeredTaskIdentifiers = Set<String>()
+    private static var activeBackgroundQueues = [UUID: OfflineUploadQueue]()
     #endif
 
     #if canImport(BackgroundTasks) && os(iOS)
-    private var backgroundTaskIdentifier: String?
+    private let backgroundTaskIdentifier: String?
     #endif
 
-    public init(
+    public convenience init(
         client: JourneyClient,
         rootURL: URL? = nil,
         session: URLSession = .shared,
         automaticScheduling: Bool = true,
         scheduler: ((Date?) -> Void)? = nil
+    ) {
+        self.init(
+            rootURL: rootURL,
+            session: session,
+            automaticScheduling: automaticScheduling,
+            scheduler: scheduler,
+            backgroundTaskIdentifier: Self.defaultBackgroundTaskIdentifier
+        )
+    }
+
+    private init(
+        rootURL: URL?,
+        session: URLSession,
+        automaticScheduling: Bool,
+        scheduler: ((Date?) -> Void)?,
+        backgroundTaskIdentifier: String?
     ) {
         let defaultRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("VeritasSDK/upload-queue", isDirectory: true)
@@ -246,6 +263,10 @@ public final class OfflineUploadQueue {
         self.session = session
         self.automaticScheduling = automaticScheduling
         self.schedulerOverride = scheduler
+        #if canImport(BackgroundTasks) && os(iOS)
+        self.backgroundTaskIdentifier = backgroundTaskIdentifier
+        #endif
+        super.init()
         try? FileManager.default.createDirectory(at: payloads, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: events, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: continuations, withIntermediateDirectories: true)
@@ -253,11 +274,6 @@ public final class OfflineUploadQueue {
         values.isExcludedFromBackup = true
         var excludedRoot = resolvedRoot
         try? excludedRoot.setResourceValues(values)
-        #if canImport(BackgroundTasks) && os(iOS)
-        if #available(iOS 13.0, *) {
-            _ = registerBackgroundTask(identifier: Self.defaultBackgroundTaskIdentifier)
-        }
-        #endif
     }
 
     /** Persist a compressed payload before asking the OS for background time. */
@@ -318,6 +334,15 @@ public final class OfflineUploadQueue {
     }
 
     public var pendingCount: Int { jobs().count }
+
+    /** Whether this persisted session still has bytes that must precede replay. */
+    public func hasPendingUploads(for continuation: OfflineDecisionContinuation) -> Bool {
+        jobs().contains {
+            $0.token == continuation.token &&
+                $0.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ==
+                continuation.baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        }
+    }
 
     /** Continuations survive queue drain and process death until completion. */
     public var decisionContinuations: [OfflineDecisionContinuation] {
@@ -431,7 +456,16 @@ public final class OfflineUploadQueue {
                 case .failure(let error): completion(.failed(continuation, error))
                 case .success(.done(let status, let redirectURL)):
                     completion(self.finishContinuation(continuation, status: status, redirectURL: redirectURL))
-                case .success(.challenge): completion(.needsHostOperation(continuation))
+                case .success(.challenge(let prompt, let reason, let observed, let expected)):
+                    completion(.needsHostOperation(
+                        continuation,
+                        faceChallenge: FaceChallenge(
+                            prompt: prompt,
+                            reason: reason,
+                            observed: observed,
+                            expected: expected
+                        )
+                    ))
                 }
             }
         case .decision:
@@ -449,29 +483,89 @@ public final class OfflineUploadQueue {
         }
     }
 
+    /** Advance a foreground-owned operation without dropping restart state. */
+    @discardableResult
+    public func advanceHostOperation(
+        _ continuation: OfflineDecisionContinuation,
+        to stage: OfflineContinuationStage,
+        kind: String? = nil,
+        frame: Int? = nil,
+        frameCount: Int? = nil
+    ) -> OfflineDecisionContinuation {
+        let next = OfflineDecisionContinuation(
+            baseURL: continuation.baseURL,
+            token: continuation.token,
+            stage: stage,
+            kind: kind ?? continuation.kind,
+            frame: frame ?? continuation.frame,
+            frameCount: frameCount ?? continuation.frameCount,
+            docType: continuation.docType
+        )
+        transition(from: continuation, to: next)
+        return next
+    }
+
+    /** Persist and clear the terminal result produced by foreground host UI. */
+    @discardableResult
+    public func finishHostOperation(
+        _ continuation: OfflineDecisionContinuation,
+        status: String,
+        redirectURL: URL? = nil
+    ) -> OfflineContinuationResult {
+        finishContinuation(continuation, status: status, redirectURL: redirectURL)
+    }
+
     #if canImport(BackgroundTasks) && os(iOS)
-    /** Register the stable handler; repeated calls in one process are idempotent. */
+    /**
+     * Register the stable handler during AppDelegate launch. Repeated calls in
+     * one process are idempotent. The task constructs and explicitly retains a
+     * queue rooted at the same stable Application Support location as capture.
+     */
     @available(iOS 13.0, *)
     @discardableResult
-    public func registerBackgroundTask(identifier: String = OfflineUploadQueue.defaultBackgroundTaskIdentifier) -> Bool {
-        backgroundTaskIdentifier = identifier
+    @objc(registerBackgroundTask)
+    public static func registerBackgroundTask() -> Bool {
+        let identifier = defaultBackgroundTaskIdentifier
         Self.registrationLock.lock()
         if Self.registeredTaskIdentifiers.contains(identifier) {
             Self.registrationLock.unlock()
             return true
         }
-        Self.registeredTaskIdentifiers.insert(identifier)
-        Self.registrationLock.unlock()
-        return BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { [weak self] task in
-            guard let processing = task as? BGProcessingTask, let self else {
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+            guard let processing = task as? BGProcessingTask else {
                 task.setTaskCompleted(success: false)
                 return
             }
-            processing.expirationHandler = { task.setTaskCompleted(success: false) }
-            self.drain { result in
-                task.setTaskCompleted(success: (try? result.get()) != nil)
+            let queue = OfflineUploadQueue(
+                rootURL: nil,
+                session: .shared,
+                automaticScheduling: true,
+                scheduler: nil,
+                backgroundTaskIdentifier: identifier
+            )
+            let runID = UUID()
+            Self.registrationLock.lock()
+            Self.activeBackgroundQueues[runID] = queue
+            Self.registrationLock.unlock()
+
+            let completionLock = NSLock()
+            var completed = false
+            let finish: (Bool) -> Void = { success in
+                completionLock.lock()
+                guard !completed else { completionLock.unlock(); return }
+                completed = true
+                completionLock.unlock()
+                Self.registrationLock.lock()
+                Self.activeBackgroundQueues.removeValue(forKey: runID)
+                Self.registrationLock.unlock()
+                processing.setTaskCompleted(success: success)
             }
+            processing.expirationHandler = { finish(false) }
+            queue.drain { result in finish((try? result.get()) != nil) }
         }
+        if registered { Self.registeredTaskIdentifiers.insert(identifier) }
+        Self.registrationLock.unlock()
+        return registered
     }
     #endif
 

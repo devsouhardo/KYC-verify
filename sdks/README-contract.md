@@ -36,7 +36,10 @@ or PUT cannot reach the network, the compressed bytes and session metadata are
 written to app-private durable storage. Android schedules
 `OfflineUploadWorker` with WorkManager network constraints and exponential
 backoff; iOS schedules an `OfflineUploadQueue` drain through
-`BGTaskScheduler`, with the same persisted backoff. Signed URLs are never
+`BGTaskScheduler`, with the same persisted backoff. iOS hosts register the
+stable handler from AppDelegate before other launch work; the handler retains a
+queue at the SDK's default Application Support root for the task lifetime.
+Signed URLs are never
 stored: every retry bootstraps the session and requests a fresh slot.
 
 After a process restart, construct the queue again and drain it when the host

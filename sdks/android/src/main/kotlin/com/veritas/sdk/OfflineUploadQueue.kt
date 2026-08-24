@@ -152,6 +152,11 @@ class OfflineUploadQueue(
     /** Current pending count, useful for showing a low-bandwidth indicator. */
     fun pendingCount(): Int = records().size
 
+    /** Whether this persisted session still has bytes that must precede replay. */
+    fun hasPendingUploads(continuation: OfflineDecisionContinuation): Boolean = records().any {
+        it.baseUrl.trimEnd('/') == continuation.baseUrl.trimEnd('/') && it.token == continuation.token
+    }
+
     /** Drain due uploads while the host is active; WorkManager remains the OS retry path. */
     fun drain(completion: (Boolean) -> Unit) {
         Thread {
@@ -221,7 +226,7 @@ class OfflineUploadQueue(
                     }
                     OfflineContinuationStage.FACE -> when (val face = client.face(continuation.frameCount ?: continuation.frame)) {
                         is FaceResult.Done -> finishContinuation(continuation, face.status, face.redirectUrl)
-                        is FaceResult.Challenge -> OfflineContinuationResult.NeedsHostOperation(continuation)
+                        is FaceResult.Challenge -> OfflineContinuationResult.NeedsHostOperation(continuation, face)
                     }
                     OfflineContinuationStage.DECISION -> {
                         val done = client.awaitDecision(
@@ -236,6 +241,27 @@ class OfflineUploadQueue(
             completion(result)
         }.start()
     }
+
+    /** Advance a foreground-owned operation without dropping restart state. */
+    fun advanceHostOperation(
+        continuation: OfflineDecisionContinuation,
+        stage: OfflineContinuationStage,
+        kind: String? = continuation.kind,
+        frame: Int = continuation.frame,
+        frameCount: Int? = continuation.frameCount,
+    ): OfflineDecisionContinuation = continuation.copy(
+        stage = stage,
+        kind = kind,
+        frame = frame,
+        frameCount = frameCount,
+    ).also { transition(continuation, it) }
+
+    /** Persist and clear the terminal result produced by foreground host UI. */
+    fun finishHostOperation(
+        continuation: OfflineDecisionContinuation,
+        status: String,
+        redirectUrl: String? = null,
+    ): OfflineContinuationResult = finishContinuation(continuation, status, redirectUrl)
 
     /**
      * Resume a persisted session's decision poll from a worker/background
@@ -499,7 +525,10 @@ class OfflineUploadQueue(
 }
 
 sealed class OfflineContinuationResult {
-    data class NeedsHostOperation(val continuation: OfflineDecisionContinuation) : OfflineContinuationResult()
+    data class NeedsHostOperation(
+        val continuation: OfflineDecisionContinuation,
+        val faceChallenge: FaceResult.Challenge? = null,
+    ) : OfflineContinuationResult()
     data class Pending(val continuation: OfflineDecisionContinuation, val status: String) : OfflineContinuationResult()
     data class Completed(val decision: FaceResult.Done) : OfflineContinuationResult()
     data class Failed(val continuation: OfflineDecisionContinuation, val error: Throwable) : OfflineContinuationResult()

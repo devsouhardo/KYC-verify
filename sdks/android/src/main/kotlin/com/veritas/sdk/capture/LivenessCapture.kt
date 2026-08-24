@@ -107,6 +107,8 @@ class LivenessCapture(private val client: JourneyClient) {
      */
     fun start(
         context: Context,
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceResult.Challenge? = null,
         onPhase: (Phase, FaceResult.Challenge?) -> Unit,
         onResult: (Result<FaceResult.Done>) -> Unit,
     ) {
@@ -114,6 +116,8 @@ class LivenessCapture(private val client: JourneyClient) {
         loop.execute {
             val result = runCatching {
                 run(
+                    initialFrameCount = initialFrameCount,
+                    initialChallenge = initialChallenge,
                     onPhase = { phase, challenge ->
                         // The turn cue has to land while the eyes are already
                         // moving off the screen, so it is a buzz, not text.
@@ -133,16 +137,26 @@ class LivenessCapture(private val client: JourneyClient) {
      * guided burst under it.
      */
     internal fun run(
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceResult.Challenge? = null,
         onPhase: (Phase, FaceResult.Challenge?) -> Unit,
         burst: (count: Int, base: Int, turn: Boolean) -> Unit,
     ): FaceResult.Done {
-        var sent = 0
-        onPhase(Phase.HOLD_STILL, null)
-        burst(HOLD_FRAMES, sent, false)
-        sent += HOLD_FRAMES
+        require(initialFrameCount in 0..MAX_SELFIE_FRAMES) { "Invalid persisted selfie frame count." }
+        var sent = initialFrameCount
+        var challenge = initialChallenge
+        if (sent == 0) {
+            onPhase(Phase.HOLD_STILL, null)
+            burst(HOLD_FRAMES, sent, false)
+            sent += HOLD_FRAMES
+        }
         while (true) {
-            onPhase(Phase.CHECKING, null)
-            when (val result = client.face(sent)) {
+            val result = challenge ?: run {
+                onPhase(Phase.CHECKING, null)
+                client.face(sent)
+            }
+            challenge = null
+            when (result) {
                 is FaceResult.Done -> return result
                 is FaceResult.Challenge -> {
                     // The server caps attempts; this only stops the frame index

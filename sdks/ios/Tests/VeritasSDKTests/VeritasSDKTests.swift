@@ -162,6 +162,25 @@ final class VeritasSDKTests: XCTestCase {
         XCTAssertEqual(fake.uploads.count, 26)
     }
 
+    func testPersistedChallengeContinuesAtNextFrameWithoutRepeatingHoldStill() throws {
+        fake.faceResponses = [.done(status: "review", redirectURL: nil)]
+        let capture = LivenessCapture(client: client)
+        var frames: [Int] = []
+        var phases: [(LivenessCapture.Phase, FaceChallenge?)] = []
+        let decision = try capture.run(
+            initialFrameCount: 6,
+            initialChallenge: FaceChallenge(prompt: "turn_left", reason: nil, observed: nil, expected: nil),
+            onPhase: { phases.append(($0, $1)) },
+            burst: { count, base, _ in frames.append(contentsOf: base..<(base + count)) }
+        )
+
+        XCTAssertEqual(decision.status, "review")
+        XCTAssertEqual(frames, Array(6..<16))
+        XCTAssertEqual(fake.faceCalls, [16])
+        XCTAssertEqual(phases.map(\.0), [.turn, .checking])
+        XCTAssertEqual(phases.first?.1?.prompt, "turn_left")
+    }
+
     func testLivenessStopsBeforeSelfieFrameCeiling() throws {
         fake.faceResponses = Array(repeating: .challenge(prompt: "turn_left", reason: nil, observed: nil, expected: nil), count: 10)
         let capture = LivenessCapture(client: client)
@@ -390,6 +409,38 @@ final class VeritasSDKTests: XCTestCase {
         XCTAssertEqual(continuation.frameCount, 6)
     }
 
+    func testFirstDocumentSideDrainRequiresHostReplayForRemainingSide() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-document-replay-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        _ = try queue.enqueue(
+            jpeg: Data([0xff, 0xd8, 0xff]),
+            kind: "doc-front",
+            docType: "bd_nid_smart",
+            baseURL: client.baseURL,
+            token: client.token,
+            stage: .document
+        )
+        XCTAssertEqual(try waitForQueueDrain(queue).get().uploaded, 1)
+        let continuation = try XCTUnwrap(queue.decisionContinuations.first)
+        let expectation = expectation(description: "document replay requested")
+        var outcome: OfflineContinuationResult?
+        queue.resume(continuation) {
+            outcome = $0
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: 5)
+        guard case .needsHostOperation(let replay, faceChallenge: nil) = outcome else {
+            return XCTFail("expected document host replay, got \(String(describing: outcome))")
+        }
+        XCTAssertEqual(replay.kind, "doc-front")
+        XCTAssertEqual(replay.docType, "bd_nid_smart")
+        queue.advanceHostOperation(replay, to: .extract, kind: "doc-back")
+        let relaunched = OfflineUploadQueue(client: client, rootURL: root, session: clientSession(), automaticScheduling: false)
+        XCTAssertEqual(relaunched.decisionContinuations.first?.stage, .extract)
+        XCTAssertEqual(relaunched.decisionContinuations.first?.kind, "doc-back")
+    }
+
     func testExtractContinuationResumesFaceAndPersistsTerminalEvent() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("veritas-extract-resume-(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -412,7 +463,7 @@ final class VeritasSDKTests: XCTestCase {
             firstExpectation.fulfill()
         }
         wait(for: [firstExpectation], timeout: 5)
-        guard case .needsHostOperation(let face) = first else {
+        guard case .needsHostOperation(let face, _) = first else {
             return XCTFail("expected face handoff after extract, got \(String(describing: first))")
         }
         XCTAssertEqual(face.stage, .face)

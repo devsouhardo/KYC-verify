@@ -119,9 +119,41 @@ class OfflineUploadQueueInstrumentedTest {
     }
 
     @Test
+    fun firstDocumentSideDrainRequiresHostReplayForTheRemainingSide() {
+        val queue = OfflineUploadQueue(context, scheduleWork = false)
+        queue.enqueue(
+            JourneyClient(fake.baseUrl, "tok_document"),
+            "doc-front",
+            byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte()),
+            docType = "bd_nid_smart",
+            stage = OfflineContinuationStage.DOCUMENT,
+        )
+        assertEquals(OfflineUploadQueue.ProcessResult.Success, queue.processPending())
+        val continuation = queue.decisionContinuations().single()
+        val done = CountDownLatch(1)
+        val result = AtomicReference<OfflineContinuationResult?>(null)
+        queue.resume(continuation) {
+            result.set(it)
+            done.countDown()
+        }
+        assertTrue(done.await(5, TimeUnit.SECONDS))
+        assertEquals(
+            OfflineContinuationResult.NeedsHostOperation(continuation),
+            result.get(),
+        )
+        assertEquals("doc-front", continuation.kind)
+        assertEquals("bd_nid_smart", continuation.docType)
+        queue.advanceHostOperation(continuation, OfflineContinuationStage.EXTRACT, kind = "doc-back")
+        val relaunched = OfflineUploadQueue(context, scheduleWork = false).decisionContinuations().single()
+        assertEquals(OfflineContinuationStage.EXTRACT, relaunched.stage)
+        assertEquals("doc-back", relaunched.kind)
+    }
+
+    @Test
     fun extractContinuationResumesFaceAndPersistsTerminalEvent() {
         val client = JourneyClient(fake.baseUrl, "tok_extract")
         fake.sessionStatuses.add("doc_captured")
+        fake.extractStatus = "face_pending"
         val queue = OfflineUploadQueue(context, scheduleWork = false)
         queue.enqueue(
             client,

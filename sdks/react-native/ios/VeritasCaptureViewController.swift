@@ -25,6 +25,26 @@ final class VeritasCaptureViewController: UIViewController {
     private var docType = "bd_nid_smart"
     private var sides = ["doc-front"]
     private var finished = false
+    private let resumeSeed: ResumeSeed?
+    private var replayContinuation: OfflineDecisionContinuation?
+
+    struct ResumeSeed {
+        let stage: OfflineContinuationStage
+        let kind: String?
+        let frame: Int
+        let frameCount: Int
+        let docType: String?
+        let faceChallenge: FaceChallenge?
+
+        init(_ continuation: OfflineDecisionContinuation, faceChallenge: FaceChallenge? = nil) {
+            stage = continuation.stage
+            kind = continuation.kind
+            frame = continuation.frame
+            frameCount = continuation.frameCount ?? continuation.frame
+            docType = continuation.docType
+            self.faceChallenge = faceChallenge
+        }
+    }
 
     /// What the single action button does next. Kept explicit so the button's
     /// behavior never has to be inferred from the copy on screen.
@@ -32,14 +52,26 @@ final class VeritasCaptureViewController: UIViewController {
 
     private var stage: Stage = .consent
 
-    init(client: JourneyClient, bootstrap: Bootstrap, module: VeritasReactNativeModule) {
+    init(
+        client: JourneyClient,
+        bootstrap: Bootstrap,
+        module: VeritasReactNativeModule,
+        continuation: OfflineDecisionContinuation? = nil,
+        faceChallenge: FaceChallenge? = nil
+    ) {
         self.client = client
         self.bootstrap = bootstrap
         self.module = module
         self.offlineQueue = OfflineUploadQueue(client: client)
+        self.resumeSeed = continuation.map { ResumeSeed($0, faceChallenge: faceChallenge) }
+        self.replayContinuation = continuation
         super.init(nibName: nil, bundle: nil)
-        docType = bootstrap.documents.first ?? "bd_nid_smart"
+        docType = resumeSeed?.docType ?? bootstrap.documents.first ?? "bd_nid_smart"
         sides = docType == "passport" ? ["doc-front"] : ["doc-front", "doc-back"]
+        if resumeSeed?.stage == .document, let captured = resumeSeed?.kind,
+           let capturedIndex = sides.firstIndex(of: captured) {
+            sideIndex = capturedIndex + 1
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -51,9 +83,20 @@ final class VeritasCaptureViewController: UIViewController {
         AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if granted { self.beginConsent() }
+                if granted { self.beginAtPersistedStage() }
                 else { self.showError("Camera permission is required for the native capture flow.") }
             }
+        }
+    }
+
+    private func beginAtPersistedStage() {
+        switch resumeSeed?.stage {
+        case .document: sideIndex < sides.count ? showDocument() : extractAndConfirm()
+        case .confirm: confirmAndShowLiveness()
+        case .face: showLiveness()
+        case .extract: extractAndConfirm()
+        case .decision: showError("The verification decision is still pending.")
+        case nil: beginConsent()
         }
     }
 
@@ -130,6 +173,7 @@ final class VeritasCaptureViewController: UIViewController {
         titleLabel.text = sideIndex == 0 ? "Capture document front" : "Capture document back"
         detailLabel.text = "Place the \(docType) inside the guide, then capture the \(sides[sideIndex]) side."
         action.setTitle("Capture \(sideIndex == 0 ? "front" : "back")", for: .normal)
+        action.isHidden = false
         action.isEnabled = true
         // Step names stay in the Web SDK's route vocabulary (see the package
         // README): a host's analytics keyed on "capture"/"selfie" keeps working
@@ -175,6 +219,7 @@ final class VeritasCaptureViewController: UIViewController {
                     if self.offlineQueue.pendingCount > 0 {
                         self.showQueued()
                     } else {
+                        self.advanceAfterDocument(kind)
                         self.sideIndex += 1
                         if self.sideIndex < self.sides.count { self.showDocument() } else { self.extractAndConfirm() }
                     }
@@ -220,6 +265,7 @@ final class VeritasCaptureViewController: UIViewController {
                 switch result {
                 case .success(.queued): self.showQueued()
                 case .success(.uploaded):
+                    self.advanceAfterDocument(kind)
                     self.sideIndex += 1
                     if self.sideIndex < self.sides.count { self.showDocument() } else { self.extractAndConfirm() }
                 case .failure(let error): self.showError(error.localizedDescription)
@@ -244,7 +290,9 @@ final class VeritasCaptureViewController: UIViewController {
                     self.client.confirm { confirmResult in
                         DispatchQueue.main.async {
                             switch confirmResult {
-                            case .success: self.showLiveness()
+                            case .success:
+                                self.advanceReplay(to: .face)
+                                self.showLiveness()
                             case .failure(let error): self.showError(error.localizedDescription)
                             }
                         }
@@ -256,13 +304,33 @@ final class VeritasCaptureViewController: UIViewController {
         }
     }
 
+    private func confirmAndShowLiveness() {
+        clearCaptureViews()
+        titleLabel.text = "Confirming your document"
+        detailLabel.text = "Your uploaded document is ready. Continuing to selfie liveness."
+        action.isHidden = true
+        module?.emitStep("confirm")
+        client.confirm { [weak self] result in
+            DispatchQueue.main.async {
+                switch result {
+                case .success:
+                    self?.advanceReplay(to: .face)
+                    self?.showLiveness()
+                case .failure(let error): self?.showError(error.localizedDescription)
+                }
+            }
+        }
+    }
+
     private func showLiveness() {
         clearCaptureViews()
         stage = .liveness
         titleLabel.text = "Selfie liveness"
-        detailLabel.text = "Keep your face in the oval and follow the turn prompt."
+        detailLabel.text = resumeSeed?.faceChallenge.map {
+            promptMessage($0.prompt) + (challengeGuidance($0).map { "\n\($0)" } ?? "")
+        } ?? "Keep your face in the oval and follow the turn prompt."
         action.isHidden = false
-        action.setTitle("Start selfie", for: .normal)
+        action.setTitle(resumeSeed?.faceChallenge == nil ? "Start selfie" : "Continue selfie challenge", for: .normal)
         action.isEnabled = true
         module?.emitStep("selfie")
         do {
@@ -284,7 +352,10 @@ final class VeritasCaptureViewController: UIViewController {
     private func startLiveness() {
         guard let capture = liveness else { uploadFixtureLiveness(); return }
         action.isEnabled = false
-        capture.start(onPhase: { [weak self] phase, challenge in
+        capture.start(
+            initialFrameCount: resumeSeed?.frameCount ?? 0,
+            initialChallenge: resumeSeed?.faceChallenge,
+            onPhase: { [weak self] phase, challenge in
             self?.faceGuide?.show(phase: phase, challenge: challenge)
             self?.detailLabel.text = challenge.map { promptMessage($0.prompt) + (challengeGuidance($0).map { "\n\($0)" } ?? "") } ?? {
                 switch phase { case .holdStill: return "Hold still…"; case .checking: return "Checking…"; case .turn: return "Follow the prompt…" }
@@ -310,6 +381,10 @@ final class VeritasCaptureViewController: UIViewController {
 
     private func uploadFixtureLiveness() {
         action.isEnabled = false
+        if let seed = resumeSeed, seed.frameCount > 0, seed.faceChallenge != nil {
+            uploadFixtureChallenge(sent: seed.frameCount, remaining: LivenessCapture.challengeFrames)
+            return
+        }
         uploadFixtureFrames(count: LivenessCapture.holdFrames, base: 0, sent: 0)
     }
 
@@ -378,7 +453,22 @@ final class VeritasCaptureViewController: UIViewController {
         action.setTitle("Done", for: .normal)
         action.isEnabled = true
         module?.emitStep("result")
+        if let continuation = replayContinuation {
+            offlineQueue.finishHostOperation(continuation, status: status)
+            _ = offlineQueue.consumeEvents()
+            replayContinuation = nil
+        }
         module?.emitCompleted(status)
+    }
+
+    private func advanceAfterDocument(_ kind: String) {
+        let nextIndex = sideIndex + 1
+        advanceReplay(to: nextIndex < sides.count ? .document : .extract, kind: kind)
+    }
+
+    private func advanceReplay(to stage: OfflineContinuationStage, kind: String? = nil) {
+        guard let continuation = replayContinuation else { return }
+        replayContinuation = offlineQueue.advanceHostOperation(continuation, to: stage, kind: kind)
     }
 
     private func showError(_ message: String) {

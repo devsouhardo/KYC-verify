@@ -121,17 +121,36 @@ public final class LivenessCapture {
     /// The challenge loop is intentionally camera-free at this seam. It makes
     /// the state machine testable without weakening the device capture path.
     internal func run(
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceChallenge? = nil,
         onPhase: (Phase, FaceChallenge?) -> Void,
         burst: (_ count: Int, _ base: Int, _ turn: Bool) throws -> Void
     ) throws -> FaceDecision {
-        var sent = 0
-        onPhase(.holdStill, nil)
-        try burst(Self.holdFrames, sent, false)
-        sent += Self.holdFrames
+        guard (0...Self.maxSelfieFrames).contains(initialFrameCount) else {
+            throw LivenessError.frameLimitExceeded
+        }
+        var sent = initialFrameCount
+        var challenge = initialChallenge
+        if sent == 0 {
+            onPhase(.holdStill, nil)
+            try burst(Self.holdFrames, sent, false)
+            sent += Self.holdFrames
+        }
 
         while true {
-            onPhase(.checking, nil)
-            let result = try face(frameCount: sent)
+            let result: FaceResult
+            if let seeded = challenge {
+                result = .challenge(
+                    prompt: seeded.prompt,
+                    reason: seeded.reason,
+                    observed: seeded.observed,
+                    expected: seeded.expected
+                )
+                challenge = nil
+            } else {
+                onPhase(.checking, nil)
+                result = try face(frameCount: sent)
+            }
             switch result {
             case .done(let status, let redirectURL):
                 return FaceDecision(status: status, redirectURL: redirectURL)
@@ -208,6 +227,8 @@ public final class LivenessCapture {
 
     @available(iOS 14.0, macOS 10.15, *)
     public func start(
+        initialFrameCount: Int = 0,
+        initialChallenge: FaceChallenge? = nil,
         onPhase: @escaping (Phase, FaceChallenge?) -> Void,
         onResult: @escaping (Result<FaceDecision, Error>) -> Void
     ) {
@@ -228,6 +249,8 @@ public final class LivenessCapture {
             guard let self else { return }
             let result = Result {
                 try self.run(
+                    initialFrameCount: initialFrameCount,
+                    initialChallenge: initialChallenge,
                     onPhase: { phase, challenge in
                         DispatchQueue.main.async { onPhase(phase, challenge) }
                     },
