@@ -5,6 +5,7 @@
 #
 #   bash cbx.sh up   <name>            # sync + setup.sh on the box → STACK READY
 #   bash cbx.sh test <name>            # scripts/check.sh on the box (pytest + tsc)
+#   bash cbx.sh android <name>         # sdks/android: ./gradlew build (AAR + unit tests + lint)
 #   bash cbx.sh e2e  <name>            # e2e/run.sh on the box against the running stack
 #   bash cbx.sh logs <name>            # tail setup/GUI logs
 #   bash cbx.sh tunnel <name> &        # localhost:8000/:8088 → box (use YOUR browser)
@@ -16,7 +17,8 @@ set -euo pipefail
 # ── project config ──────────────────────────────────────────────────────────
 API_PORT=8000                        # compose host ports are fixed in docker-compose.yml
 GUI_PORT=8088
-TUNNEL_PORTS="8000:localhost:8000 8088:localhost:8088"
+GCS_PORT=4588                        # floci-gcp; the browser PUTs its captures straight at it
+TUNNEL_PORTS="8000:localhost:8000 8088:localhost:8088 4588:localhost:4588"
 TEST_KEY=vk_test_localdevlocaldevlocal000   # seeded by VERITAS_SEED=1 (services/api/app/main.py)
 # ── static box constants (box identity lives in ~/.config/crabbox/config.yaml) ─
 SSH_ALIAS=crabbox                    # ~/.ssh/config alias → crabbox@46.62.232.186
@@ -37,8 +39,15 @@ up)
 
 test)   crabbox run -- ./scripts/check.sh ;;
 
+# Compile → AAR → JVM unit tests → lint. The box carries the Android SDK at
+# ~/Android/Sdk; Gradle comes from the checked-in wrapper, so nothing to
+# install. Instrumented tests are NOT here: no /dev/kvm on the box means no
+# emulator — they stay a local device gate (CLAUDE.md → Mobile SDKs).
+android) crabbox run -- bash -c 'cd sdks/android && ANDROID_HOME=$HOME/Android/Sdk ./gradlew build --console=plain' ;;
+
 e2e)    crabbox run --no-sync -- bash -c \
-          "API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} GUI_URL=http://localhost:${GUI_PORT} ./e2e/run.sh" ;;
+          "API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} GUI_URL=http://localhost:${GUI_PORT} \
+           GCS_URL=http://localhost:${GCS_PORT} ./e2e/run.sh" ;;
 
 logs)   ssh "$SSH_ALIAS" "tail -40 /tmp/setup-${REPO}.log /tmp/dev-${REPO}.log 2>/dev/null" ;;
 
@@ -67,5 +76,5 @@ down)
   crabbox stop --id 46-62-232-186 2>/dev/null | tail -1 || true
   ;;
 
-*)      echo "usage: bash cbx.sh {up|test|e2e|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
+*)      echo "usage: bash cbx.sh {up|test|android|e2e|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
 esac

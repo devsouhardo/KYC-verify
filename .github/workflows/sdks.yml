@@ -34,13 +34,12 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          # AGP 8.7 (the capture module, G8.2) needs Gradle 8.9+.
-          gradle-version: "8.9"
-      # Builds the library and runs the JVM unit tests (the quality gate and
-      # the /j client). The instrumented tests need an emulator and stay a
-      # local/manual gate — see sdks/android/README.md.
-      - run: gradle build
+      # Builds the library and runs the JVM unit tests + lint (the quality gate
+      # and the /j client). The Gradle version comes from the checked-in
+      # wrapper, so CI, the crabbox box and laptops all build with the same one.
+      # The instrumented tests need an emulator or a device and stay a local
+      # gate — see sdks/android/README.md.
+      - run: ./gradlew build
         working-directory: sdks/android
 
   react-native:

@@ -78,22 +78,29 @@ image survives the process.
 ## Build and test
 
 ```sh
-gradle build                       # library + JVM unit tests (what CI runs)
-gradle connectedDebugAndroidTest   # instrumented, needs a running emulator
+./gradlew build                       # library + JVM unit tests + lint (what CI runs)
+./gradlew connectedDebugAndroidTest   # instrumented, needs an emulator or a device
 ```
+
+The wrapper pins Gradle 8.9 (AGP 8.7 needs 8.9+), so CI, the crabbox box and
+laptops all build with the same one — only the Android SDK has to be present.
+`bash cbx.sh android <name>` runs the first line on the box. The second line
+cannot run there: the box has no `/dev/kvm`, so no AVD boots (CLAUDE.md →
+Mobile SDKs). Keep it on a machine with an emulator or a plugged-in device.
 
 The instrumented suite runs against an in-process fake `/j/…` by default. Point
-it at a stack to exercise the real thing end to end:
+it at a stack to exercise the real thing end to end — `../scripts/android-e2e.sh`
+wraps both modes and pulls the guide PNGs off the device afterwards:
 
 ```sh
-gradle connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.apiUrl=http://10.0.2.2:8000 \
-  -Pandroid.testInstrumentationRunnerArguments.apiKey=vk_test_localdevlocaldevlocal000 \
-  -Pandroid.testInstrumentationRunnerArguments.gcsUrl=http://10.0.2.2:8300
+./sdks/scripts/android-e2e.sh                                  # in-process fake
+API_URL=http://10.0.2.2:8000 TEST_KEY=vk_test_localdevlocaldevlocal000 \
+  GCS_URL=http://10.0.2.2:4588 ./sdks/scripts/android-e2e.sh   # against `up full`
+./sdks/scripts/android-e2e.sh --testlab                        # real devices, billed
 ```
 
-`10.0.2.2` is the emulator's route to the host. `gcsUrl` is compose mode's
-fake GCS (`scripts/dev-local.sh up full`); with it the test reads the uploaded
+`10.0.2.2` is the emulator's route to the host. `GCS_URL` is compose mode's GCP
+emulator (`scripts/dev-local.sh up full`); with it the test reads the uploaded
 object back out of the bucket. Emulators need JDK 21 or older — AGP does not
 run on newer JDKs.
 

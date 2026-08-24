@@ -158,3 +158,27 @@ never attached and no longer exist, so the device rig (#73) and the runnable sam
 that gap. Registry-driven document lists are half-done — #228 has the corrected starting state and
 #251 is the dashboard half nobody had filed.
 Refs: PRs #250, #253; issues #249, #251, #252 (new), #228/#70/#72/#73 (updated); `e2e/reject-shot.cjs`.
+## 2026-08-24 · The upload path is finally testable, and the mobile SDKs have gates · #e2e #infra #sdks
+What: The applicant's real upload — browser mints a V4 signed URL, PUTs straight into the bucket,
+API never sees the bytes — had never been exercised outside production. `fake-gcs-server` cannot
+mint signed URLs, so `emulated()` routed the whole journey through `/j/upload-local` and every e2e
+walk tested a stand-in. Swapped the emulator for `floci-gcp` (one container, real GCS REST surface,
+V4 signing *and* per-bucket CORS), deleted the fallback, and made compose sign for real with an
+ephemeral key against a browser-reachable host. `app/main.py` now mirrors Terraform's uploads-bucket
+CORS rule onto the emulated bucket from the same variable, without which the browser dies on the
+preflight with nothing in the API log to explain it. New `e2e/storage-signed.sh` asserts the whole
+contract — absolute V4 URL, preflight answered, PUT accepted *and its response carrying
+allow-origin*, object byte-identical, state gate still 409ing — and runs unchanged against compose
+and a deployed API, so it gates before main in `ci.yml` (floci as a service container) and re-runs
+against real GCS after every deploy. floci's Cloud Tasks is a control plane only, so webhooks stay
+on the local outbox where delivery is assertable; that was measured, not assumed.
+
+Alongside: the box turns out to carry an Android SDK but no `/dev/kvm`, so a Gradle wrapper went in
+and `cbx.sh android` builds/tests/lints there while `sdks/scripts/android-e2e.sh` keeps the
+instrumented suite on a device (`--testlab` hands the same self-instrumenting APK to Firebase Test
+Lab). iOS gets `sdks/scripts/ios-e2e.sh` on Nasif's Mac — the Simulator has no camera, so once
+AVFoundation capture lands `--device` is the only real gate. `check-event-contract.py` now reads the
+three SDK sources instead of diffing two prose documents. `verify` is a which-legs-apply table.
+Verified on the box: `check.sh` green, `e2e/run.sh` green, a real Chromium cross-origin XHR PUT
+returning 200, and the new CI job shape replayed end to end.
+Refs: .claude/docs/crabbox-build-targets.md; AGENTS.md (new: Claude orchestrates, Opus verifies).

@@ -131,14 +131,34 @@ if settings().local or _os.getenv("VERITAS_SEED") == "1":
     from app.storage import emulated
 
     if emulated():
-        # fake-gcs-server does not auto-create buckets.
+        # The emulator does not auto-create buckets, and — because the browser
+        # now PUTs straight at it with a signed URL — the uploads bucket needs
+        # the same CORS rule Terraform puts on the real one (infra/terraform/
+        # main.tf), or every upload dies on the preflight instead. Same origin
+        # variable feeds both: VERIFY_BASE_URL is Terraform's verify_origin.
         from app.storage import objects as _objects
 
+        _client = _objects()._client
         for b in (settings().uploads_bucket, settings().evidence_bucket):
             try:
-                _objects()._client.create_bucket(b)
+                _client.create_bucket(b)
             except Exception:
                 pass  # already exists
+        _uploads = _client.bucket(settings().uploads_bucket)
+        _uploads.cors = [{
+            "origin": [settings().verify_base_url],
+            "method": ["PUT"],
+            # responseHeader doubles as the request-header allowlist, and the
+            # PUT carries the V4-signed x-goog-content-length-range header.
+            "responseHeader": ["Content-Type", "x-goog-content-length-range"],
+            "maxAgeSeconds": 3600,
+        }]
+        try:
+            _uploads.patch()
+        except Exception:  # noqa: BLE001 - never fail startup on the emulator
+            # Loud, not silent: without CORS the journey's uploads fail in the
+            # browser and nothing else explains why.
+            logging.getLogger("veritas").warning("emulator: could not set uploads-bucket CORS; browser PUTs will fail")
     store().put("levels", "lv_local", {
         "id": "lv_local", "customer_id": "cus_local", "name": "default",
         "documents": ["bd_nid_smart"], "steps": ["document", "face"],

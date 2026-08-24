@@ -11,8 +11,9 @@ reality diverges.
 | `services/api/` | FastAPI: `/v1` customer API, `/j` journey, `/d` dashboard, `/internal/cron`; decisions, webhooks, extraction ladder |
 | `services/face/` | InsightFace container: rectify, portrait, liveness+match; models baked in image |
 | `frontend/` | Build-free static GUI (journey + ops dashboard) |
+| `sdks/` | Native capture SDKs — `ios/`, `android/`, `react-native/` — against one event contract (`README-contract.md`) |
 | `infra/terraform/` | All GCP resources; `envs/{dev,prod}.tfvars` |
-| `e2e/` | The gate: `run.sh` = API smoke + GUI screenshot walk |
+| `e2e/` | The gate: `run.sh` = API smoke + no-browser door + signed-upload storage leg + GUI screenshot walk |
 | `scripts/` | `dev-local.sh`, `deploy.sh` (bootstrap), `promote.sh` (prod), `mint-key.py`, `set-dashboard-claims.py` |
 | `.claude/skills/` | `dev-local`, `verify` — read before running/shipping; `new-loop` — spin up a domain |
 
@@ -43,12 +44,13 @@ laptop. Quick in-memory dev and single-file test loops stay local.
 ```sh
 bash cbx.sh up demo        # sync + full stack on the box (API :8000, GUI :8088)
 bash cbx.sh test demo      # scripts/check.sh there
+bash cbx.sh android demo   # sdks/android: ./gradlew build (needs no `up`)
 bash cbx.sh e2e demo       # e2e/run.sh there (run `up` first)
 bash cbx.sh tunnel demo &  # box localhost → your browser   · also: logs | down
 bash cbx.sh get demo <remote-path> <local-path>   # pull screenshots/artifacts
 ```
 
-- Shared box (Siam + Sou-hardo), fixed ports (8000/8088/8100/8300/5433): one
+- Shared box (Siam + Sou-hardo), fixed ports (8000/8088/8100/4588/5433): one
   veritas stack at a time — `ssh crabbox 'docker ps'` shows who's on.
 - Commit before `up`: a tree matching HEAD syncs in ~1 s, dirty ≈ 15–20 s.
 - Clean up when done: `bash cbx.sh down demo` stops this repo's containers +
@@ -58,10 +60,86 @@ bash cbx.sh get demo <remote-path> <local-path>   # pull screenshots/artifacts
 - Box identity + key live in each user's `~/.config/crabbox/config.yaml`
   (static host 46.62.232.186, user crabbox), never in the repo.
 
+## Mobile SDKs — who builds what, and where
+
+Hardware decides this, not taste.
+
+**Android → crabbox.** `bash cbx.sh android <name>` compiles the library,
+assembles both AARs, runs the JVM unit tests and lints — ~2 min cold, ~15 s
+warm. The box carries the Android SDK at `~/Android/Sdk` (build-tools 35/36,
+platform-tools, NDK) and Gradle comes from the checked-in wrapper, so there is
+nothing to install and CI builds with the same 8.9.
+
+What does **not** run there: the capture e2e, `./sdks/scripts/android-e2e.sh`.
+The box is a Hetzner VM with no `/dev/kvm` and no `system-images` — no AVD
+boots, and the emulator refuses x86 images without hardware acceleration. That
+gate needs an emulator or a plugged-in phone, which today means Nasif's Mac
+(AVD setup in [CONTRIBUTING.md](CONTRIBUTING.md)). It defaults to an in-process
+fake `/j/…` and takes `API_URL`/`GCS_URL` to run against a real stack.
+`--testlab` hands the same self-instrumenting APK to Firebase Test Lab (real
+devices, same GCP project, billed) if it ever has to gate CI. The G8.7 offline
+queue has its own device script alongside it,
+`sdks/scripts/offline-queue-device-test.sh`.
+
+**iOS → local, on Nasif's Mac.** [@nasifsafwan](https://github.com/nasifsafwan)
+owns everything Apple. `./sdks/scripts/ios-e2e.sh` is his gate: `swift test`
+plus an iOS Simulator build/test, `--device` for a real iPhone. He has the only
+Mac and the only iPhone, so an iOS change is not verified until it has run
+there — paste the output into the PR the way `verify` asks for screenshots.
+Setup for that machine is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The `ios` CI job builds on `ubuntu-latest` and stays green now that capture has
+landed (G8.4/G8.5) only because every Apple framework is behind
+`#if canImport(…)`. Read that for what it is: **Linux compiles the capture code
+out**, so `AVFoundation`, `UIKit` and `BackgroundTasks` paths are compiled
+nowhere but a Mac. CI proves the package still builds; it does not prove the
+SDK does. `--device` is the only gate that touches a camera at all — the
+Simulator has none.
+
+CI builds `sdks/ios` on `ubuntu-latest` today, which only works while the
+package is still pure Foundation. When AVFoundation capture lands (G8.4/G8.5)
+that job stops compiling on Linux, and this repo is private — GitHub's macOS
+runners bill at 10× — so the iOS gate moves to Nasif's Mac, not to a hosted
+runner.
+
+**React Native → anywhere.** TypeScript bridge over the two native modules,
+`npm test` on any machine.
+
+## Who writes the code — Claude orchestrates, Opus signs off
+
+Other models may write code here. None of them may decide it is done. Full
+rules for every agent, Claude or not, in [AGENTS.md](AGENTS.md).
+
+- **Claude Code starts the task and stays the orchestrator.** Codex and ChatGPT
+  are delegates: hand them a scoped piece, take the diff back, integrate it
+  yourself. They never pick the approach, own the branch, or call it finished.
+- **Sanitize what comes back.** Read the whole diff, not the summary attached
+  to it. Delegated code arrives with the usual tells — a helper reinvented when
+  one exists two files over, `any` or a bare `except`, a config knob for a value
+  that never changes, a fix patched at one call site instead of the shared
+  function every caller routes through. Fix them or send it back.
+- **Codex and ChatGPT do not verify.** Not their own work, not each other's. A
+  model grading its own output is grading the story it told itself.
+- **Opus verifies before `dev` or `main`** — actually verifies: the full diff
+  line by line, and the `verify` legs the diff touches, run, with their output.
+  "Looks correct" is not a verification.
+- **Reject tests that cannot fail.** Asserting a function was called, mocking
+  the thing under test, pinning whatever the code currently returns, a
+  regression test for a deleted feature — all of it makes the gate lie, which is
+  worse than no gate. Every test names a real failure it would catch.
+
 ## Golden rules
 
 - Local-first: `scripts/dev-local.sh up` (quick = in-memory; `up full` = compose
   with Postgres + GCS emulator + real face container — same code, no model swaps).
+- GCP emulation is `floci-gcp` (compose service `gcs`, port 4588), and it is a
+  **compose service, not a CI job** — one line covers `dev-local up full`, the
+  box and the e2e gate at once. It serves the real GCS REST surface: V4 signed
+  URLs and per-bucket CORS included, so compose runs the applicant's *actual*
+  upload (browser → signed PUT → bucket) instead of an API stand-in. Its Cloud
+  Tasks is a control plane only — it stores tasks and never dispatches them —
+  so webhooks stay on the local outbox, where delivery can be asserted. No
+  Document AI. Probed in `.claude/docs/crabbox-build-targets.md`.
 - Verify before ship: follow `.claude/skills/verify/SKILL.md` (tests → dev-local
   → `e2e/run.sh` → screenshot proof in PR).
 - State in Cloud SQL Postgres, files in GCS, queues in Cloud Tasks — nothing assumes

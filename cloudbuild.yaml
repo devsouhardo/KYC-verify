@@ -98,6 +98,11 @@ steps:
         apt-get -qq update >/dev/null && apt-get -qq install -y jq >/dev/null
         API_URL=$$(gcloud run services describe veritas-api --region=$_REGION --format='value(status.url)')
         API_URL=$$API_URL TEST_KEY=$$TEST_KEY ./e2e/smoke.sh
+        # Real GCS this time: the same signing + bucket-CORS assertions CI runs
+        # against the emulator, so a Terraform change that drops the cors block
+        # is caught here and not by an applicant whose upload silently fails.
+        # No GCS_URL — a deployed bucket is private, as it must be.
+        API_URL=$$API_URL TEST_KEY=$$TEST_KEY GUI_URL=$_VERIFY_ORIGIN ./e2e/storage-signed.sh
 
 availableSecrets:
   secretManager:
@@ -108,6 +113,9 @@ availableSecrets:
 
 substitutions:
   _REGION: asia-southeast1
+  # Terraform's verify_origin (infra/terraform/envs/dev.tfvars): the journey
+  # origin the uploads bucket's CORS rule has to allow.
+  _VERIFY_ORIGIN: https://veritas-serverless.web.app
 
 timeout: 2700s
 options:

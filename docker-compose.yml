@@ -25,10 +25,15 @@ services:
       postgres:
         condition: service_healthy
 
+  # GCP emulator (floci-gcp): GCS on the same REST surface the cloud serves,
+  # including V4 signed URLs and per-bucket CORS — which is why the journey's
+  # browser->bucket upload is a real signed PUT here and not an API stand-in.
+  # Cloud Tasks lives here too but only as a control plane (it stores tasks and
+  # never dispatches them), so webhooks stay on the local outbox where their
+  # delivery can actually be asserted.
   gcs:
-    image: fsouza/fake-gcs-server:1.49
-    command: -scheme http -port 8300 -external-url http://localhost:8300
-    ports: ["8300:8300"]
+    image: floci/floci-gcp:latest
+    ports: ["4588:4588"]
 
   face:
     build: services/face
@@ -36,7 +41,7 @@ services:
       GCP_PROJECT: local
       UPLOADS_BUCKET: veritas-uploads
       EVIDENCE_BUCKET: veritas-evidence
-      STORAGE_EMULATOR_HOST: http://gcs:8300
+      STORAGE_EMULATOR_HOST: http://gcs:4588
     ports: ["8100:8080"]
 
   api:
@@ -45,7 +50,10 @@ services:
       GCP_PROJECT: local
       UPLOADS_BUCKET: veritas-uploads
       EVIDENCE_BUCKET: veritas-evidence
-      STORAGE_EMULATOR_HOST: http://gcs:8300
+      STORAGE_EMULATOR_HOST: http://gcs:4588
+      # Signed URLs are handed to the browser, which is on the host and cannot
+      # resolve `gcs` — so they are signed for this host instead.
+      STORAGE_PUBLIC_HOST: http://localhost:4588
       FACE_SERVICE_URL: http://face:8080
       VERIFY_BASE_URL: http://localhost:8088
       # Primary store: Postgres (G0). Firestore emulator stays only until the

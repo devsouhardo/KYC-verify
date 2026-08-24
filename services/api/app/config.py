@@ -29,6 +29,11 @@ class Settings(BaseModel):
 
     uploads_bucket: str = os.getenv("UPLOADS_BUCKET", "veritas-uploads")
     evidence_bucket: str = os.getenv("EVIDENCE_BUCKET", "veritas-evidence")
+    # Emulated storage only (compose): the host the *browser* reaches the
+    # emulator on. The API reaches it over the compose network, the applicant
+    # does not — so a signed URL handed to the browser has to carry this one.
+    # Empty in the cloud, where there is only one host and it is GCS.
+    storage_public_host: str = os.getenv("STORAGE_PUBLIC_HOST", "")
     # Reference data, no applicant bytes: the geoip table and ASN sets the
     # refresh cron writes. Separate from evidence so retention rules can't
     # reach it and so it carries no PII lifecycle.
