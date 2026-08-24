@@ -111,12 +111,12 @@ func application(
 For the React Native 0.76 Objective-C++ AppDelegate used by the repository host:
 
 ```objc
-@import VeritasSDK;
+#import <VeritasSDK/VeritasOfflineUploadQueue.h>
 
 - (BOOL)application:(UIApplication *)application
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
-  [OfflineUploadQueue registerBackgroundTask];
+  VeritasRegisterOfflineUploadBackgroundTask();
   return [super application:application didFinishLaunchingWithOptions:launchOptions];
 }
 ```
