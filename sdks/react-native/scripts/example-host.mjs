@@ -19,8 +19,18 @@ const exampleRoot = join(packageRoot, "example");
 const generatedRoot = join(exampleRoot, ".generated");
 const hostName = "VeritasBridgeHost";
 const hostRoot = join(generatedRoot, hostName);
+const iosSdkRoot = resolve(packageRoot, "../ios/Sources/VeritasSDK");
 const rnVersion = process.env.VERITAS_RN_VERSION || "0.76.9";
 const cliVersion = process.env.VERITAS_RN_CLI_VERSION || "15.0.1";
+const iosBackgroundTaskIdentifier = "com.veritas.sdk.offline-upload";
+
+function hasStaticIosBackgroundTaskRegistration() {
+  const source = join(iosSdkRoot, "OfflineUploadQueue.swift");
+  if (!existsSync(source)) return false;
+  const contents = readFileSync(source, "utf8");
+  return contents.includes("@objc(registerBackgroundTask)")
+    && /public static func registerBackgroundTask\(\)\s*->\s*Bool/.test(contents);
+}
 
 function fail(message) {
   console.error(`example host: ${message}`);
@@ -115,7 +125,8 @@ function patchIos() {
   const ios = join(hostRoot, "ios");
   const podfile = join(ios, "Podfile");
   const info = join(ios, hostName, "Info.plist");
-  if (![podfile, info].every(existsSync)) {
+  const appDelegate = join(ios, hostName, "AppDelegate.mm");
+  if (![podfile, info, appDelegate].every(existsSync)) {
     throw new Error("the React Native CLI did not create the expected iOS host files");
   }
 
@@ -132,14 +143,69 @@ function patchIos() {
     writeFileSync(podfile, next);
   }
 
-  const infoSource = readFileSync(info, "utf8");
+  if (!readFileSync(podfile, "utf8").includes("fmt_apple_clang_compatible")) {
+    const fmtWorkaround = `
+
+    # React Native 0.76.9 vendors fmt 11.0.2, whose Apple Clang detection
+    # enables a consteval path rejected by Apple Clang 21 (Xcode 26.4+).
+    # Preserve fmt's existing behavior on older toolchains and disable that
+    # path only for the incompatible compiler generation. Remove this after
+    # the pinned React Native version carries fmt 11.1 or newer.
+    fmt_base = installer.sandbox.root + 'fmt/include/fmt/base.h'
+    if File.exist?(fmt_base)
+      fmt_source = File.read(fmt_base)
+      fmt_apple_clang_detection = '#elif defined(__apple_build_version__) && __apple_build_version__ < 14000029L'
+      fmt_apple_clang_compatible = <<~'FMT'.strip
+        #elif defined(__apple_build_version__) && \\
+            (__apple_build_version__ < 14000029L || __apple_build_version__ >= 21000000L)
+      FMT
+      unless fmt_source.include?(fmt_apple_clang_compatible)
+        fmt_patched = fmt_source.sub(fmt_apple_clang_detection, fmt_apple_clang_compatible)
+        raise 'Unsupported fmt header: cannot apply the Apple Clang 21 compatibility fix' if fmt_patched == fmt_source
+        File.write(fmt_base, fmt_patched)
+      end
+    end
+`;
+    const source = readFileSync(podfile, "utf8");
+    const next = source.replace(/(\n {4}react_native_post_install\([\s\S]*?\n {4}\)\n)/, `$1${fmtWorkaround}`);
+    if (next === source) throw new Error("could not add the fmt compatibility fix to the generated Podfile");
+    writeFileSync(podfile, next);
+  }
+
+  let infoSource = readFileSync(info, "utf8");
+  let infoEntries = "";
   if (!infoSource.includes("NSCameraUsageDescription")) {
-    const next = infoSource.replace(
-      /<\/dict>/,
-      "\t<key>NSCameraUsageDescription</key>\n\t<string>Veritas uses the camera to capture identity evidence.</string>\n</dict>",
+    infoEntries += "\t<key>NSCameraUsageDescription</key>\n\t<string>Veritas uses the camera to capture identity evidence.</string>\n";
+  }
+  if (!infoSource.includes("BGTaskSchedulerPermittedIdentifiers")) {
+    infoEntries += `\t<key>BGTaskSchedulerPermittedIdentifiers</key>\n\t<array>\n\t\t<string>${iosBackgroundTaskIdentifier}</string>\n\t</array>\n`;
+  }
+  if (infoEntries) {
+    const next = infoSource.replace(/<\/dict>\s*<\/plist>\s*$/, `${infoEntries}</dict>\n</plist>\n`);
+    if (next === infoSource) throw new Error(`could not add Veritas entries to ${info}`);
+    infoSource = next;
+  }
+  if (!infoSource.includes("NSCameraUsageDescription")) {
+    throw new Error(`could not declare camera usage in ${info}`);
+  }
+  if (!infoSource.includes(iosBackgroundTaskIdentifier)) {
+    throw new Error(`could not permit the Veritas background task in ${info}`);
+  }
+  writeFileSync(info, infoSource);
+
+  if (hasStaticIosBackgroundTaskRegistration()) {
+    replaceOnce(
+      appDelegate,
+      "#import <React/RCTBundleURLProvider.h>",
+      "#import <React/RCTBundleURLProvider.h>\n\n#import <VeritasSDK/VeritasOfflineUploadQueue.h>",
+      "import VeritasSDK in the generated AppDelegate",
     );
-    if (next === infoSource) throw new Error(`could not declare camera usage in ${info}`);
-    writeFileSync(info, next);
+    replaceOnce(
+      appDelegate,
+      /(didFinishLaunchingWithOptions:\(NSDictionary \*\)launchOptions\s*\n\{)/,
+      "$1\n  [OfflineUploadQueue registerBackgroundTask];",
+      "register the Veritas background task during app launch",
+    );
   }
 }
 
@@ -194,6 +260,20 @@ function checkHost() {
       throw new Error(`${path} does not contain Veritas host wiring`);
     }
   }
+  if (!readFileSync(join(hostRoot, "ios/Podfile"), "utf8").includes("fmt_apple_clang_compatible")) {
+    throw new Error("ios/Podfile does not contain the Apple Clang 21 fmt compatibility fix");
+  }
+  const infoSource = readFileSync(join(hostRoot, `ios/${hostName}/Info.plist`), "utf8");
+  if (!infoSource.includes(iosBackgroundTaskIdentifier)) {
+    throw new Error("ios/Info.plist does not permit the Veritas background task identifier");
+  }
+  if (hasStaticIosBackgroundTaskRegistration()) {
+    const appDelegate = readFileSync(join(hostRoot, `ios/${hostName}/AppDelegate.mm`), "utf8");
+    if (!appDelegate.includes("#import <VeritasSDK/VeritasOfflineUploadQueue.h>")
+        || !appDelegate.includes("[OfflineUploadQueue registerBackgroundTask];")) {
+      throw new Error("ios/AppDelegate.mm does not register the Veritas background task during app launch");
+    }
+  }
   const hostManifest = JSON.parse(readFileSync(join(hostRoot, "package.json"), "utf8"));
   const dependency = hostManifest.dependencies?.["@veritas/react-native"];
   if (!dependency?.startsWith("file:../") || !dependency.endsWith(".tgz")) {
@@ -227,6 +307,7 @@ function checkSource() {
     "LivenessCapture.swift",
     "VeritasSDK.swift",
   ];
+  if (hasStaticIosBackgroundTaskRegistration()) swiftSources.push("OfflineUploadQueue.swift");
   const missingLinks = swiftSources.filter((name) => {
     const path = join(exampleRoot, "Sources/VeritasSDK", name);
     return !existsSync(path) || !lstatSync(path).isSymbolicLink();

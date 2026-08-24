@@ -50,7 +50,20 @@ pod 'VeritasSDK', :path => '/path/to/veritas-serverless/sdks/react-native/exampl
 The wrapper podspec uses the `sdks/ios` source files through its local
 `Sources/VeritasSDK` symlink view; no SwiftPM package needs to be added to the
 generated host's Xcode project. The generator also adds
-`NSCameraUsageDescription` and the bridge's Android camera permission.
+`NSCameraUsageDescription`, the bridge's Android camera permission, and the
+`com.veritas.sdk.offline-upload` identifier to
+`BGTaskSchedulerPermittedIdentifiers` for the iOS offline queue.
+When the iOS SDK includes #71's static background-task registration API, the
+generator also imports the SDK's public `VeritasOfflineUploadQueue.h` shim in
+`AppDelegate.mm` and calls
+`[OfflineUploadQueue registerBackgroundTask]` before React Native launch work.
+
+React Native 0.76.9 vendors fmt 11.0.2, whose `consteval` feature detection is
+incompatible with Apple Clang 21 in Xcode 26.4 and newer. The generated
+Podfile's `post_install` narrowly disables that fmt path for Apple Clang 21+
+while leaving older Xcode toolchains, including macOS 15 CI, unchanged. Remove
+the compatibility block when the pinned React Native release carries fmt 11.1
+or newer.
 
 When a simulator has no camera device, the native screen explicitly offers a
 clearly labelled **Use sandbox fixture** action. It uploads a deterministic
