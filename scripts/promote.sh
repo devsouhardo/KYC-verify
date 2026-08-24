@@ -3,7 +3,8 @@
 #   1. deploy images to veritas-prod as revision tag "stage" with 0% traffic
 #   2. e2e against the private stage URL — the exact build, the real prod env
 #   3. shift traffic 10 -> 50 -> 100 with health checks between
-# Usage: PROJECT=veritas-prod TAG=<image-sha> TEST_KEY=vk_test_... ./scripts/promote.sh
+# Usage: PROJECT=veritas-prod TAG=<image-sha> TEST_KEY=vk_test_... \
+#          VERIFY_ORIGIN=https://<prod journey origin> ./scripts/promote.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${PROJECT:?}" "${TAG:?}" "${TEST_KEY:?}"
@@ -18,8 +19,17 @@ done
 STAGE_URL=$(gcloud run services describe veritas-api --region="$REGION" \
   --format=json | python3 -c "import json,sys; t=json.load(sys.stdin)['status']['traffic']; print(next(x['url'] for x in t if x.get('tag')=='stage'))")
 
+# The deployed-environment legs, the same ones cloudbuild.yaml runs after a
+# deploy — not the whole gate. run.sh defaults GUI_URL to localhost:8088, so
+# calling it here asserted a PROD bucket's CORS against a laptop origin: it
+# either failed for the wrong reason or passed vacuously against `*`.
+# VERIFY_ORIGIN is the verify_origin Terraform sets for this project: the
+# journey's real hosting origin, which is the origin the bucket must allow.
+: "${VERIFY_ORIGIN:?set VERIFY_ORIGIN to the verify_origin Terraform sets for $PROJECT}"
 echo "==> e2e against the stage revision: $STAGE_URL"
-API_URL="$STAGE_URL" TEST_KEY="$TEST_KEY" ./e2e/run.sh
+API_URL="$STAGE_URL" TEST_KEY="$TEST_KEY" ./e2e/smoke.sh
+# No GCS_URL: a deployed bucket is private, so there is no read-back leg here.
+API_URL="$STAGE_URL" TEST_KEY="$TEST_KEY" GUI_URL="$VERIFY_ORIGIN" ./e2e/storage-signed.sh
 
 echo "==> traffic shift"
 for pct in 10 50 100; do

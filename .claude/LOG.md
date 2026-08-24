@@ -182,3 +182,38 @@ three SDK sources instead of diffing two prose documents. `verify` is a which-le
 Verified on the box: `check.sh` green, `e2e/run.sh` green, a real Chromium cross-origin XHR PUT
 returning 200, and the new CI job shape replayed end to end.
 Refs: .claude/docs/crabbox-build-targets.md; AGENTS.md (new: Claude orchestrates, Opus verifies).
+## 2026-08-25 · Every service has a gate, and the gates stopped lying · #e2e #infra #sdks #harness
+What: Audited all nine surfaces against five pillars (dev-local, unit/CI, e2e, a verify leg, a
+crabbox target) and found the harness green in places where nothing was being tested. The proof was
+one command: `docker stop veritas-serverless-face-1`, then `e2e/run.sh` — "e2e gate: PASS". Nothing
+in the repo talked to the face container; `_doc_quality` and `_tamper_signals` fail open by design
+so a missed check never strands an applicant, and a test-key session answers from sandbox templates,
+so the whole vision surface could be dead and every leg stayed green. Same shape elsewhere: the
+deploy path installed no vision deps, so 43 of 58 face tests `importorskip`ped themselves green on
+the only path that reaches production — the exact PR #135 regression `ci.yml` was patched for.
+`gradlew build` builds the androidTest *lint model* and never its Kotlin, so 628 lines of
+instrumented tests were compiled by nothing. `frontend/tests/image-quality.test.ts` had never run
+anywhere: `npm test` listed its files by hand. The four Playwright specs — the only thing that
+drives `getUserMedia` → the quality gate → a signed PUT — ran only when a human typed a command.
+And `CLAUDE.md` told every agent a check was required on `main` when this repo's plan cannot have
+branch protection at all.
+
+New gates, each verified able to fail: `e2e/face-service.sh` (models loaded, clean vs blur scored
+differently, rectify writes, portrait embeds via the ghost cross-check, tamper signals present —
+fails with the container stopped, passes with it up); `scripts/sql-gate.sh` (alembic up/down/up plus
+the 22 SQLStore tests that skip themselves without a DSN, and it fails if none ran); a `browser` CI
+job running all four specs on every PR without the 2.8 GB face image, because the capture specs stop
+at the upload. `run.sh` now names skipped legs instead of absorbing them into PASS, and
+`E2E_REQUIRE_ALL=1` makes a skip fatal where every leg is reachable. `cbx.sh` gained `sql`, `face`,
+`ios` (swift on Linux in Docker — the box has no macOS but it has Docker, and that covers ~1200
+lines of pure-Foundation Swift that had no gate before a push), `contract`, `api-contract`, and
+`gate`, which runs every surface the box can reach and names the two it cannot instead of passing
+over them. cloudbuild prints its terraform plan and applies from the plan file.
+
+Not fixed, and now written down in `verify`'s "Known holes" rather than implied away: the RN
+bridge's ~1400 lines of native Kotlin/Swift are compiled by nothing; the selfie/liveness capture
+screen and every mutating dashboard screen have no browser e2e; `/v1/openapi.json` under-declares
+its own error responses (schemathesis is runnable now and red for that reason).
+Verified on the box: test, sql, face, e2e (all five legs), contract, tf, android, rn, ios, and all
+four specs green; the face gate red with the container stopped.
+Refs: PR #263 (merged, `setup-trivy` pinned to a tag that exists); .claude/docs/crabbox-build-targets.md.

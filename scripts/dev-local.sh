@@ -2,7 +2,8 @@
 # One-command dev stack. Two modes:
 #   quick (default): in-memory API (VERITAS_LOCAL=1) + GUI server. Zero deps
 #     beyond the venv; face/liveness are stubs. Starts in ~2 s.
-#   full: docker compose — Firestore emulator + fake GCS + real face container
+#   full: docker compose — Postgres + floci-gcp (real GCS REST surface, V4
+#     signed URLs and bucket CORS) + the real face container
 #     (baked models) + API on real cloud code paths. First run builds ~2.8 GB.
 #
 #   scripts/dev-local.sh up [full] | down | status | logs [svc] | restart

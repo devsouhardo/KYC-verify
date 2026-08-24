@@ -17,6 +17,25 @@ Run the whole stack locally with one command.
 
 GUI: `http://localhost:8088/index.html?api=http://localhost:8000&token=<tok>`
 (create sessions with the seeded key), dashboard at `/index.html?cust=cus_local`
-then navigate to `/dashboard`. `up` rebuilds and serves `frontend/dist`.
-Tests: `./scripts/check.sh` (api + face + tsc). Browser e2e lives in
-`e2e/specs` — `npx playwright test --project=journey` against `up full`.
+then navigate to `/dashboard`. `up` rebuilds and serves `frontend/dist` — the
+built bundle, never `frontend/` itself: this is a Vite + React app, and a static
+server 404s on `/src/main.tsx`.
+
+Tests: `./scripts/check.sh` (api + face pytest, frontend tests + bundle guard).
+Browser e2e is `e2e/specs`, and it runs against an already-running stack from
+`e2e/`, not the repo root:
+
+```sh
+cd e2e && npm ci && npx playwright install chromium
+../.venv/bin/python fixtures/make-camera-feed.py --tier clean --index 00
+../.venv/bin/python fixtures/make-camera-feed.py --tier clean --index 00 --blur 8
+API_URL=http://localhost:8000 GUI_URL=http://localhost:8088 GCS_URL=http://localhost:4588 \
+  npx playwright test --project=journey      # needs `up full`
+API_URL=http://localhost:8001 GUI_URL=http://localhost:8089 \
+  npx playwright test --project=dashboard    # needs scripts/quick-box.sh
+```
+
+The camera feeds are generated, not committed (`e2e/fixtures/camera/` is
+gitignored) — without them Chromium silently substitutes its own fake device
+and the capture specs stop testing capture. `bash cbx.sh spec <name> <project>`
+does all of this on the box.

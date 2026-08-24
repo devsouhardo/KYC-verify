@@ -26,7 +26,7 @@ protocol around them.
 scripts/dev-local.sh up        # in-memory stack: API :8000, GUI :8088 (~2s)
 scripts/dev-local.sh up full   # compose: emulators + real face container
 cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q
-cd frontend && pnpm build      # typecheck + bundle
+cd frontend && npm test && npm run check:bundle   # tests + typecheck + bundle budget
 ```
 
 Seeded local identity: key `vk_test_localdevlocaldevlocal000`, customer

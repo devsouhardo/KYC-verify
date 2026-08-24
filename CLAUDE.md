@@ -10,7 +10,7 @@ reality diverges.
 |---|---|
 | `services/api/` | FastAPI: `/v1` customer API, `/j` journey, `/d` dashboard, `/internal/cron`; decisions, webhooks, extraction ladder |
 | `services/face/` | InsightFace container: rectify, portrait, liveness+match; models baked in image |
-| `frontend/` | Build-free static GUI (journey + ops dashboard) |
+| `frontend/` | Vite + React GUI (journey + ops dashboard); serve `dist/`, never `src/` |
 | `sdks/` | Native capture SDKs — `ios/`, `android/`, `react-native/` — against one event contract (`README-contract.md`) |
 | `infra/terraform/` | All GCP resources; `envs/{dev,prod}.tfvars` |
 | `e2e/` | The gate: `run.sh` (API smoke + no-browser door + signed upload + GUI walk); `specs/` = Playwright (capture with a real camera, Web SDK, dashboard) |
@@ -26,8 +26,13 @@ reality diverges.
 - `dev` — all work lands here (direct or feature branches → PR into dev).
   GitHub Actions (`.github/workflows/ci.yml`) runs tests + typecheck on every
   PR and every dev push — free minutes, native PR checks. No deploy.
-- `main` — deploys automatically. Only PRs `dev → main`, never direct pushes;
-  the Actions `tests` check is required. Cloud Build trigger `deploy-main`
+- `main` — deploys automatically. Only PRs `dev → main`, never direct pushes.
+  **No check is enforced, and none can be**: branch protection and rulesets are
+  not available on this repo's plan (`gh api …/branches/main/protection` → 403
+  "Upgrade to GitHub Pro"). Every Actions job is advisory — the gates that
+  actually stand between a bad change and production are the ones inside
+  `cloudbuild.yaml`, which is why the deploy path carries its own tests.
+  Cloud Build trigger `deploy-main`
   (`cloudbuild.yaml`): tests → build both images → terraform apply → firebase
   hosting → e2e smoke against the live API. Deploys stay on Cloud Build
   because they belong inside GCP (registry pushes, terraform via ADC).
@@ -44,12 +49,18 @@ laptop. Quick in-memory dev and single-file test loops stay local.
 
 ```sh
 bash cbx.sh up demo        # sync + full stack on the box (API :8000, GUI :8088)
-bash cbx.sh test demo      # scripts/check.sh there
-bash cbx.sh android demo   # sdks/android: ./gradlew build (needs no `up`)
+bash cbx.sh gate demo      # EVERY surface the box can gate, in one run
+bash cbx.sh test demo      # scripts/check.sh there (api+face pytest, frontend tests+bundle)
+bash cbx.sh sql demo       # alembic up/down/up + the SQLStore integration tests
+bash cbx.sh face demo      # services/face: the container's own gate (needs `up`)
+bash cbx.sh android demo   # sdks/android: gradlew build + assembleDebugAndroidTest
 bash cbx.sh apk demo       # sdks/android: the Firebase Test Lab artifact
-bash cbx.sh rn demo        # sdks/react-native: build + test + typecheck + pack guard
-bash cbx.sh tf demo        # infra/check.sh: terraform fmt/validate + trivy
-bash cbx.sh e2e demo       # e2e/run.sh there (run `up` first)
+bash cbx.sh ios demo       # sdks/ios: swift build+test on Linux, in Docker (the CI half)
+bash cbx.sh rn demo        # sdks/react-native: build + test + typecheck + pack + contract
+bash cbx.sh contract demo  # the shared event contract across all four SDKs
+bash cbx.sh tf demo        # infra/check.sh: terraform fmt/validate + trivy (required)
+bash cbx.sh e2e demo       # e2e/run.sh there, every leg required (run `up` first)
+bash cbx.sh api-contract demo     # schemathesis over /v1/openapi.json (red today, see verify)
 bash cbx.sh spec demo journey     # browser e2e: real camera → signed PUT (also journey-blur, web-sdk)
 bash cbx.sh quick demo     # quick stack on :8001/:8089, beside compose (dashboard specs)
 bash cbx.sh tunnel demo &  # box localhost → your browser   · also: logs | down
@@ -57,9 +68,12 @@ bash cbx.sh get demo <remote-path> <local-path>   # pull screenshots/artifacts
 ```
 
 - Shared box (Siam + Sou-hardo), fixed ports (8000/8088/8100/4588/5433 compose,
-  8001/8089 quick): one veritas stack at a time — `ssh crabbox 'docker ps'`
-  shows who's on. Everything that *can* run there does; the two that cannot are
-  Android instrumented tests (no `/dev/kvm`) and anything Apple (no macOS).
+  8001/8089 quick, 5434 the throwaway Postgres `sql` uses): one veritas stack at
+  a time — `ssh crabbox 'docker ps'` shows who's on. Everything that *can* run
+  there does; the two that cannot are Android **instrumented** tests (no
+  `/dev/kvm`) and anything needing **Xcode** (no macOS). `cbx.sh ios` still runs
+  the Linux half in a `swift` container, and `cbx.sh gate` names both holes at
+  the end of its run rather than passing over them.
 - Commit before `up`: a tree matching HEAD syncs in ~1 s, dirty ≈ 15–20 s.
 - Clean up when done: `bash cbx.sh down demo` stops this repo's containers +
   GUI (synced files persist for fast re-sync; full wipe printed by `down`).
@@ -104,11 +118,10 @@ nowhere but a Mac. CI proves the package still builds; it does not prove the
 SDK does. `--device` is the only gate that touches a camera at all — the
 Simulator has none.
 
-CI builds `sdks/ios` on `ubuntu-latest` today, which only works while the
-package is still pure Foundation. When AVFoundation capture lands (G8.4/G8.5)
-that job stops compiling on Linux, and this repo is private — GitHub's macOS
-runners bill at 10× — so the iOS gate moves to Nasif's Mac, not to a hosted
-runner.
+`bash cbx.sh ios <name>` runs that same Linux build and its 20 tests on the box,
+in a `swift:5.9` container — so an iOS change has a gate before it is pushed,
+covering `JourneyClient`, `OfflineUploadQueue` and the quality thresholds.
+Three tests skip themselves there for the same `#if canImport` reason.
 
 **React Native → anywhere.** TypeScript bridge over the two native modules,
 `npm test` on any machine.
