@@ -11,11 +11,15 @@ Configure a sandbox session before launching:
 ```sh
 export VERITAS_SESSION_TOKEN='<token from POST /v1/sessions>'
 export VERITAS_BASE_URL='http://10.0.2.2:8000' # Android emulator
+cd sdks/react-native
+npm run example:host
+cd example/.generated/VeritasBridgeHost
 npx react-native run-android
 ```
 
 For an iOS simulator use the host-reachable API URL and run
-`npx react-native run-ios --simulator '<available device>'`. The native
+`npx react-native run-ios --simulator '<available device>'` from
+`example/.generated/VeritasBridgeHost`. The native
 module must be linked as `VeritasNative` and the host app must link
 `sdks/ios`/`sdks/android` as described in the package README. For a
 repository-local generated host, add the local SwiftPM wrapper before
@@ -58,6 +62,6 @@ For the issue's sandbox evidence, record one complete Android emulator run and
 one complete iOS Simulator run, then diff the screen's event log against
 `sdks/README-contract.md`. If a required emulator/simulator is absent, report
 the exact missing runtime in the PR instead of substituting a fake pass. CI
-uses `sdks/scripts/prepare-rn-example.sh` to generate the temporary native
-host from a clean checkout; it does not commit generated `android/` or `ios/`
-projects into this package.
+sets `VERITAS_SESSION_TOKEN` before running `npm run example:host` from
+`sdks/react-native`; the generated native host lives at
+`example/.generated/VeritasBridgeHost` and is not committed into this package.

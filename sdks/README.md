@@ -77,10 +77,12 @@ the event-contract check on every PR/push touching `sdks/`.
 
 `.github/workflows/sdk-device-rig.yml` runs the React Native example's full
 Maestro journey on Android emulator API 35 and 36 plus an iOS Simulator. Each
-matrix job starts the seeded local sandbox API, generates a clean native host
-around `react-native/example/`, and retains a screen recording, final event-log
-screenshot, Maestro output, and API log for 14 days. The matrix uses the
-checked-in flow at
+matrix job starts the seeded local sandbox API, mints and exports
+`VERITAS_SESSION_TOKEN`, then runs `npm run example:host` from
+`sdks/react-native`. The generator writes the clean native host to
+`react-native/example/.generated/VeritasBridgeHost`; the job retains a screen
+recording, final event-log screenshot, Maestro output, and API log for 14 days.
+The matrix uses the checked-in flow at
 [`react-native/example/.maestro/journey.yaml`](react-native/example/.maestro/journey.yaml);
 the fixture path offered by the native coordinator is still a real `/j/*`
 session, upload, extraction, confirmation, and liveness run when an emulator
@@ -96,9 +98,13 @@ cannot merge without fresh Android and iOS device evidence, while unrelated PRs
 are not charged emulator minutes. A failed or unavailable emulator is a failed
 gate; the workflow never substitutes a mocked device result.
 
-After G8.8 (#72) lands its clean-host generator, reproduce the host setup
-locally with an installed React Native CLI and an emulator/Simulator:
+To generate the host locally, first mint a sandbox session and export its token,
+then run the #72 generator from the React Native package directory:
 
 ```sh
-bash sdks/scripts/prepare-rn-example.sh "$TMPDIR/veritas-rn-host" "$PWD"
+cd sdks/react-native
+export VERITAS_SESSION_TOKEN='<token from POST /v1/sessions>'
+export VERITAS_BASE_URL='http://10.0.2.2:8000' # Android emulator
+npm run example:host
+# Native project: example/.generated/VeritasBridgeHost
 ```
