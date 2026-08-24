@@ -112,6 +112,23 @@ jobs:
         run: npm run example:host
         working-directory: sdks/react-native
 
+      - name: Start Metro for Android
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/veritas-device-rig/android"
+          test -n "${VERITAS_SESSION_TOKEN:-}"
+          test -n "${VERITAS_BASE_URL:-}"
+          VERITAS_SESSION_TOKEN="$VERITAS_SESSION_TOKEN" \
+          VERITAS_BASE_URL="$VERITAS_BASE_URL" \
+            nohup npx react-native start --host 0.0.0.0 --port 8081 \
+              >"$RUNNER_TEMP/veritas-device-rig/android/metro.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl --fail --silent http://127.0.0.1:8081/status >/dev/null && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8081/status >/dev/null
+        working-directory: ${{ github.workspace }}/sdks/react-native/example/.generated/VeritasBridgeHost
+
       - name: Build the Android host
         run: ./gradlew app:assembleDebug --no-daemon
         working-directory: ${{ github.workspace }}/sdks/react-native/example/.generated/VeritasBridgeHost/android
@@ -149,6 +166,7 @@ jobs:
                 >"$RUNNER_TEMP/veritas-device-rig/android/event-log.png" || true
             }
             trap finish_recording EXIT
+            export MAESTRO_VERSION=2.8.0
             curl --fail --silent --show-error \
               https://get.maestro.mobile.dev | bash
             export PATH="$HOME/.maestro/bin:$PATH"
@@ -228,6 +246,23 @@ jobs:
         run: npm run example:host
         working-directory: sdks/react-native
 
+      - name: Start Metro for iOS
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/veritas-device-rig/ios"
+          test -n "${VERITAS_SESSION_TOKEN:-}"
+          test -n "${VERITAS_BASE_URL:-}"
+          VERITAS_SESSION_TOKEN="$VERITAS_SESSION_TOKEN" \
+          VERITAS_BASE_URL="$VERITAS_BASE_URL" \
+            nohup npx react-native start --host 0.0.0.0 --port 8081 \
+              >"$RUNNER_TEMP/veritas-device-rig/ios/metro.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl --fail --silent http://127.0.0.1:8081/status >/dev/null && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8081/status >/dev/null
+        working-directory: ${{ github.workspace }}/sdks/react-native/example/.generated/VeritasBridgeHost
+
       - name: Install iOS pods
         run: pod install --silent
         working-directory: ${{ github.workspace }}/sdks/react-native/example/.generated/VeritasBridgeHost/ios
@@ -266,6 +301,7 @@ jobs:
               "$RUNNER_TEMP/veritas-device-rig/ios/event-log.png" >/dev/null 2>&1 || true
           }
           trap finish_recording EXIT
+          export MAESTRO_VERSION=2.8.0
           curl --fail --silent --show-error \
             https://get.maestro.mobile.dev | bash
           export PATH="$HOME/.maestro/bin:$PATH"
