@@ -16,7 +16,14 @@ Closes #<!-- issue number — required; closing the issue moves the board -->
 
 ## UI proof (if frontend changed)
 
-<!-- Screenshots are the repo convention — attach yours or e2e/artifacts/gui-*.png from a local run. -->
+<!-- Screenshots are the repo convention. GitHub does NOT resolve repo-relative
+     paths in a PR body, and e2e/artifacts/ is gitignored, so
+     ![shot](e2e/artifacts/gui-1-consent.png) renders as a broken image. Use one of:
+       * drag the PNG into the PR body in the browser (GitHub uploads it), or
+       * commit the shot past the ignore rule and link the blob:
+           git add -f e2e/artifacts/<name>.png
+           ![shot](https://github.com/ledgercross-team/veritas-serverless/blob/dev/e2e/artifacts/<name>.png?raw=1)
+     Say which command produced the shot so a reviewer can reproduce it. -->
 
 ## Boundaries
 
