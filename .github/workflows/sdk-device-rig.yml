@@ -1,0 +1,320 @@
+# Release gate for the native SDK sample journey.  The required check is the
+# final `Required device rig` job; platform matrix jobs remain visible evidence
+# and upload their recordings even when another matrix entry fails.
+name: SDK Device E2E
+
+on:
+  # Keep this workflow present on every PR so the required aggregate check is
+  # never left pending by GitHub path-filter skipping. The changes job below
+  # keeps the emulator minutes scoped to SDK or rig-workflow changes.
+  pull_request:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-device-rig-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  API_KEY: vk_test_localdevlocaldevlocal000
+
+jobs:
+  changes:
+    name: Detect SDK changes
+    runs-on: ubuntu-latest
+    outputs:
+      sdk: ${{ steps.manual.outputs.sdk || steps.filter.outputs.sdk }}
+    steps:
+      - name: Check out source
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run the device rig on demand
+        if: github.event_name == 'workflow_dispatch'
+        id: manual
+        run: echo "sdk=true" >> "$GITHUB_OUTPUT"
+
+      - name: Detect SDK or rig-workflow changes
+        if: github.event_name != 'workflow_dispatch'
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            sdk:
+              - 'sdks/**'
+              - '.github/workflows/sdk-device-rig.yml'
+
+  android:
+    name: Android emulator API ${{ matrix.api-level }}
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # API 36 is the version used by the G8.6 evidence; API 35 keeps the
+        # release gate on the current stable Android image as well.
+        api-level: [35, 36]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdks/react-native/package-lock.json
+
+      - name: Build the bridge package
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        working-directory: sdks/react-native
+
+      - name: Generate the native host
+        run: |
+          test -f sdks/scripts/prepare-rn-example.sh || {
+            echo "::error::G8.8 (#72) must land its clean React Native host generator before this rig can run"
+            exit 1
+          }
+          bash sdks/scripts/prepare-rn-example.sh "$RUNNER_TEMP/veritas-rn-host" "$GITHUB_WORKSPACE"
+
+      - name: Set up Python for the local sandbox API
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/api/requirements.txt
+
+      - name: Start the local sandbox API
+        run: |
+          pip install -q -r services/api/requirements.txt
+          (
+            cd services/api
+            VERITAS_LOCAL=1 VERIFY_BASE_URL=http://localhost:8088 \
+              nohup python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 \
+              >"$RUNNER_TEMP/veritas-api.log" 2>&1 &
+          )
+          for _ in $(seq 1 30); do
+            curl --fail --silent http://127.0.0.1:8000/health >/dev/null && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health >/dev/null
+          SESSION_URL=$(curl --fail --silent --show-error \
+            -X POST http://127.0.0.1:8000/v1/sessions \
+            -H "Authorization: Bearer $API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"level":"lv_local","reference":"sdk-device-rig"}' | jq -r .url)
+          test -n "$SESSION_URL" && test "$SESSION_URL" != "null"
+          echo "VERITAS_SESSION_TOKEN=${SESSION_URL##*/}" >> "$GITHUB_ENV"
+          echo "VERITAS_BASE_URL=http://10.0.2.2:8000" >> "$GITHUB_ENV"
+
+      - name: Build the Android host
+        run: ./gradlew app:assembleDebug --no-daemon
+        working-directory: ${{ runner.temp }}/veritas-rn-host/android
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-veritas-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the Android emulator journey
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          emulator-options: >-
+            -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+            -camera-back none -no-snapshot-save
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            mkdir -p "$RUNNER_TEMP/veritas-device-rig/android"
+            adb install -r "$RUNNER_TEMP/veritas-rn-host/android/app/build/outputs/apk/debug/app-debug.apk"
+            adb shell screenrecord --bit-rate 8000000 /sdcard/veritas-device-rig.mp4 \
+              >"$RUNNER_TEMP/veritas-device-rig/android/screenrecord.log" 2>&1 &
+            RECORD_PID=$!
+            finish_recording() {
+              kill "$RECORD_PID" 2>/dev/null || true
+              adb pull /sdcard/veritas-device-rig.mp4 \
+                "$RUNNER_TEMP/veritas-device-rig/android/journey.mp4" >/dev/null 2>&1 || true
+              adb exec-out screencap -p \
+                >"$RUNNER_TEMP/veritas-device-rig/android/event-log.png" || true
+            }
+            trap finish_recording EXIT
+            curl --fail --silent --show-error \
+              https://get.maestro.mobile.dev | bash
+            export PATH="$HOME/.maestro/bin:$PATH"
+            maestro test \
+              --env MAESTRO_APP_ID=com.veritasbridgehost \
+              "$GITHUB_WORKSPACE/sdks/react-native/example/.maestro/journey.yaml" \
+              2>&1 | tee "$RUNNER_TEMP/veritas-device-rig/android/maestro.log"
+
+      - name: Upload Android journey evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-device-rig-android-api-${{ matrix.api-level }}
+          path: |
+            ${{ runner.temp }}/veritas-device-rig/android
+            ${{ runner.temp }}/veritas-api.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  ios:
+    name: iOS Simulator ${{ matrix.simulator }}
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        simulator: ["iPhone 16 Pro"]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdks/react-native/package-lock.json
+
+      - name: Build the bridge package
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+        working-directory: sdks/react-native
+
+      - name: Generate the native host
+        run: |
+          test -f sdks/scripts/prepare-rn-example.sh || {
+            echo "::error::G8.8 (#72) must land its clean React Native host generator before this rig can run"
+            exit 1
+          }
+          bash sdks/scripts/prepare-rn-example.sh "$RUNNER_TEMP/veritas-rn-host" "$GITHUB_WORKSPACE"
+
+      - name: Install iOS pods
+        run: pod install --silent
+        working-directory: ${{ runner.temp }}/veritas-rn-host/ios
+
+      - name: Set up Python for the local sandbox API
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/api/requirements.txt
+
+      - name: Start the local sandbox API
+        run: |
+          pip install -q -r services/api/requirements.txt
+          (
+            cd services/api
+            VERITAS_LOCAL=1 VERIFY_BASE_URL=http://localhost:8088 \
+              nohup python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 \
+              >"$RUNNER_TEMP/veritas-api.log" 2>&1 &
+          )
+          for _ in $(seq 1 30); do
+            curl --fail --silent http://127.0.0.1:8000/health >/dev/null && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8000/health >/dev/null
+          SESSION_URL=$(curl --fail --silent --show-error \
+            -X POST http://127.0.0.1:8000/v1/sessions \
+            -H "Authorization: Bearer $API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"level":"lv_local","reference":"sdk-device-rig"}' | jq -r .url)
+          test -n "$SESSION_URL" && test "$SESSION_URL" != "null"
+          echo "VERITAS_SESSION_TOKEN=${SESSION_URL##*/}" >> "$GITHUB_ENV"
+          echo "VERITAS_BASE_URL=http://127.0.0.1:8000" >> "$GITHUB_ENV"
+
+      - name: Select an available iOS simulator
+        run: |
+          set -euo pipefail
+          requested='${{ matrix.simulator }}'
+          udid=$(xcrun simctl list devices available | awk -F '[()]' -v wanted="$requested" \
+            '$1 ~ wanted {print $2; exit}')
+          if [ -z "$udid" ]; then
+            udid=$(xcrun simctl list devices available | awk -F '[()]' \
+              '/iPhone/ {print $2; exit}')
+          fi
+          test -n "$udid" || { echo "no available iPhone Simulator runtime" >&2; exit 1; }
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid" 2>/dev/null || true
+          xcrun simctl bootstatus "$udid" -b
+
+      - name: Build and install the iOS host
+        run: |
+          npx react-native run-ios --udid "$SIMULATOR_UDID" --no-packager
+        working-directory: ${{ runner.temp }}/veritas-rn-host
+
+      - name: Run the iOS Simulator journey
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/veritas-device-rig/ios"
+          xcrun simctl io "$SIMULATOR_UDID" recordVideo \
+            "$RUNNER_TEMP/veritas-device-rig/ios/journey.mp4" \
+            >"$RUNNER_TEMP/veritas-device-rig/ios/record.log" 2>&1 &
+          RECORD_PID=$!
+          finish_recording() {
+            kill "$RECORD_PID" 2>/dev/null || true
+            xcrun simctl io "$SIMULATOR_UDID" screenshot \
+              "$RUNNER_TEMP/veritas-device-rig/ios/event-log.png" >/dev/null 2>&1 || true
+          }
+          trap finish_recording EXIT
+          curl --fail --silent --show-error \
+            https://get.maestro.mobile.dev | bash
+          export PATH="$HOME/.maestro/bin:$PATH"
+          maestro test --device "$SIMULATOR_UDID" \
+            --env MAESTRO_APP_ID=org.reactjs.native.example.VeritasBridgeHost \
+            "$GITHUB_WORKSPACE/sdks/react-native/example/.maestro/journey.yaml" \
+            2>&1 | tee "$RUNNER_TEMP/veritas-device-rig/ios/maestro.log"
+
+      - name: Upload iOS journey evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-device-rig-ios-${{ matrix.simulator }}
+          path: |
+            ${{ runner.temp }}/veritas-device-rig/ios
+            ${{ runner.temp }}/veritas-api.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  required:
+    name: Required device rig
+    if: always()
+    needs: [changes, android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every emulator and simulator matrix entry
+        env:
+          SDK_CHANGED: ${{ needs.changes.outputs.sdk }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          IOS_RESULT: ${{ needs.ios.result }}
+        run: |
+          if [ "$SDK_CHANGED" != true ]; then
+            echo "No SDK or device-rig workflow change; device matrix not required."
+            exit 0
+          fi
+          test "$ANDROID_RESULT" = success || {
+            echo "Android SDK device rig result: $ANDROID_RESULT" >&2
+            exit 1
+          }
+          test "$IOS_RESULT" = success || {
+            echo "iOS SDK device rig result: $IOS_RESULT" >&2
+            exit 1
+          }
+          echo "SDK device rig matrix passed; retained video and screenshot artifacts are attached to each matrix job."

@@ -72,3 +72,33 @@ released together.
 
 `.github/workflows/sdks.yml` builds all three package scaffolds and runs
 the event-contract check on every PR/push touching `sdks/`.
+
+## Native device release gate
+
+`.github/workflows/sdk-device-rig.yml` runs the React Native example's full
+Maestro journey on Android emulator API 35 and 36 plus an iOS Simulator. Each
+matrix job starts the seeded local sandbox API, generates a clean native host
+around `react-native/example/`, and retains a screen recording, final event-log
+screenshot, Maestro output, and API log for 14 days. The matrix uses the
+checked-in flow at
+[`react-native/example/.maestro/journey.yaml`](react-native/example/.maestro/journey.yaml);
+the fixture path offered by the native coordinator is still a real `/j/*`
+session, upload, extraction, confirmation, and liveness run when an emulator
+has no camera.
+
+The repository's `dev` branch ruleset must require the exact check
+`SDK Device E2E / Required device rig`. Require this aggregate check rather
+than the platform matrix checks: it remains a stable branch-protection name
+while every matrix entry is still required by the aggregate job. The workflow
+always creates the stable aggregate check, while its changes detector runs the
+matrix only for `sdks/**` or rig-workflow changes. Therefore an SDK version bump
+cannot merge without fresh Android and iOS device evidence, while unrelated PRs
+are not charged emulator minutes. A failed or unavailable emulator is a failed
+gate; the workflow never substitutes a mocked device result.
+
+After G8.8 (#72) lands its clean-host generator, reproduce the host setup
+locally with an installed React Native CLI and an emulator/Simulator:
+
+```sh
+bash sdks/scripts/prepare-rn-example.sh "$TMPDIR/veritas-rn-host" "$PWD"
+```

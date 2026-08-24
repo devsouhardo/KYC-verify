@@ -50,9 +50,14 @@ maestro test --env MAESTRO_APP_ID=org.reactjs.native.example.VeritasBridgeHost .
 ```
 
 Record the run with the platform recorder (`adb shell screenrecord`,
-`xcrun simctl io <udid> recordVideo`) while the flow drives the device.
+`xcrun simctl io <udid> recordVideo`) while the flow drives the device. The
+release gate does this automatically and uploads both the recording and the
+final event-log screenshot as retained CI artifacts.
 
 For the issue's sandbox evidence, record one complete Android emulator run and
 one complete iOS Simulator run, then diff the screen's event log against
 `sdks/README-contract.md`. If a required emulator/simulator is absent, report
-the exact missing runtime in the PR instead of substituting a fake pass.
+the exact missing runtime in the PR instead of substituting a fake pass. CI
+uses `sdks/scripts/prepare-rn-example.sh` to generate the temporary native
+host from a clean checkout; it does not commit generated `android/` or `ios/`
+projects into this package.
