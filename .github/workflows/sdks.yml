@@ -58,3 +58,10 @@ jobs:
         working-directory: sdks/react-native
       - run: npm test
         working-directory: sdks/react-native
+      # The example host's TS must compile against the built types — it is the
+      # only consumer of the package in the repo (G8.6).
+      - run: npm run example:typecheck
+        working-directory: sdks/react-native
+      # Publish dry-run gate: what `npm publish` would ship must carry the
+      # built bridge, no repo-local example host and no symlinks.
+      - run: python3 sdks/scripts/check-rn-package.py
