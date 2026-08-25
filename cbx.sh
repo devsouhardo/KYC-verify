@@ -168,7 +168,7 @@ quick)  crabbox run -- bash -c "QUICK_API_PORT=${QUICK_API_PORT} QUICK_GUI_PORT=
 # field or status rename breaking the iOS SDK runs nowhere. Needs `up`.
 ios)    crabbox run -- bash -c \
           'docker run --rm --network host -e VERITAS_IOS_API_URL=http://localhost:'"${API_PORT}"' \
-             -v "$PWD/sdks/ios":/pkg -w /pkg swift:5.9-jammy swift test' \
+             -v "$PWD/sdks/ios":/pkg -w /pkg swift:6.1-jammy swift test' \
         && cat <<'EOT'
 
 ⚠ Linux only — every Apple framework in this package is behind #if canImport,

@@ -122,7 +122,7 @@ SDK does. `--device` is the only gate that touches a camera at all — the
 Simulator has none.
 
 `bash cbx.sh ios <name>` runs that same Linux build and its 20 tests on the box,
-in a `swift:5.9` container — so an iOS change has a gate before it is pushed,
+in a `swift:6.1` container — so an iOS change has a gate before it is pushed,
 covering `JourneyClient`, `OfflineUploadQueue` and the quality thresholds.
 Two tests skip themselves there (they need ImageIO). The container runs on
 `--network host` with `VERITAS_IOS_API_URL` set, so the one test that speaks

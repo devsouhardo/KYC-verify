@@ -28,12 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # Pinned, not floating: cbx.sh runs the same package in a swift:5.9-jammy
+      # Pinned, not floating: cbx.sh runs the same package in a swift:6.1-jammy
       # container, and ios-e2e.sh tells Nasif this job is "exactly what CI runs".
       # An unpinned `v2` moves under both claims. Change this and cbx.sh together.
       - uses: swift-actions/setup-swift@v2
         with:
-          swift-version: "5.9"
+          swift-version: "6.1"
       - run: swift build
         working-directory: sdks/ios
       - run: swift test
