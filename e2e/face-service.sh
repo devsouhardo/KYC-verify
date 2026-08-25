@@ -30,16 +30,18 @@ put() { # $1 object path, $2 local file
 }
 face() { curl -sf -X POST "$FACE_URL/$1" -H 'Content-Type: application/json' -d "{\"session_id\":\"$2\"}"; }
 
-# 1. Models loaded, not merely a process listening. /health reports which
-#    detector, which embedder and whether the PAD model is present — a
-#    container that started without its baked models answers this differently.
+# 1. Reachable, and honest about what that proves. /health does NOT prove a
+#    model loaded: `model` echoes $FACE_MODEL_PACK, `embedder` is a ternary
+#    that is never empty, and the InsightFace detector loads lazily on first
+#    use — a container shipped without its baked weights answers this
+#    identically. The one thing /health reads off disk is whether pad.onnx is
+#    baked, so that is the only thing asserted here. Detector and embedder are
+#    proven for real by step 4's ghost_match, PAD by step 6's `pad` mode.
 health=$(curl -sf "$FACE_URL/health") || fail "face service unreachable at $FACE_URL"
 echo "health -> $health"
 [ "$(jq -r .ok <<<"$health")" = true ] || fail "face /health not ok: $health"
-[ "$(jq -r '.model // empty' <<<"$health")" != "" ] || fail "no detector model loaded: $health"
-[ "$(jq -r '.embedder // empty' <<<"$health")" != "" ] || fail "no embedder loaded: $health"
 [ "$(jq -r .pad <<<"$health")" = true ] \
-  || fail "PAD model missing — liveness would silently fall back to detector confidence: $health"
+  || fail "pad.onnx is not in the image — liveness would fall back to detector confidence: $health"
 
 # 2. The quality gate discriminates. Same card, two capture tiers: the sharp
 #    one must pass clean and the defocused one must come back naming "blur".
@@ -91,4 +93,68 @@ for signal in exif_software missing_camera_metadata double_compression ela_hotsp
   jq -e ".signals | has(\"$signal\")" <<<"$tamper" >/dev/null || fail "tamper signal $signal missing: $tamper"
 done
 
-echo "face-service OK: models loaded, quality gate discriminates, rectify writes, portrait embeds, tamper scores"
+# 6. The biometric half: /liveness-match, and with it MiniFASNet PAD, the
+#    frame-quality floor, the top-k aggregation and embed B. Nothing else in
+#    the repo executes any of it — every e2e session uses a test key, so
+#    services/api answers from sandbox templates with canned scores.
+#
+#    A DISCRIMINATION, not a 200: the doc staged in step 3 carries face_id 0
+#    (fixtures/realistic/manifest.json), so face 00 is the cardholder and face
+#    01 is a different person — both scored against the SAME doc embedding
+#    step 4 cached. A dead embedder, a broken cosine, or a match path that
+#    stopped reading the frames cannot separate the two.
+#
+#    The frames are BUILT, not taken from fixtures/realistic/selfies/: those are
+#    512x512 crops where the head fills the whole frame, and SCRFD misses a face
+#    that large relative to its input. Measured against this container — the same
+#    portrait scores 0 detections at 100% of frame and 0.88-0.90 once padded to
+#    67% or less — which is why this leg answered `no_usable_frames` on every
+#    run until the fixture was reshaped like an actual selfie.
+SELFIES=fixtures/selfies
+if [ ! -f "$SELFIES/face_00/selfie-001.jpg" ] || [ ! -f "$SELFIES/face_01/selfie-001.jpg" ]; then
+  PY=../.venv/bin/python; [ -x "$PY" ] || PY=python3
+  "$PY" fixtures/make-selfie-frames.py --face 00 --frames 2 >/dev/null \
+    || fail "could not build the selfie frames (needs numpy + Pillow: ./scripts/setup.sh)"
+  "$PY" fixtures/make-selfie-frames.py --face 01 --frames 2 >/dev/null \
+    || fail "could not build the impostor selfie frames"
+fi
+lm() { curl -sf -X POST "$FACE_URL/liveness-match" -H 'Content-Type: application/json' \
+  -d "{\"session_id\":\"$SID\",\"frame_count\":2}"; }
+put "$SID/selfie-000.jpg" "$SELFIES/face_00/selfie-000.jpg"
+put "$SID/selfie-001.jpg" "$SELFIES/face_00/selfie-001.jpg"
+spoof=$(lm) || fail "/liveness-match errored on the pasted-photo burst"
+echo "liveness-match spoof -> $(jq -c '{pad, pad_score, liveness, match, eligible_frames, portrait_px}' <<<"$spoof")"
+
+# The frames reached the detector. Without this, everything below would also be
+# true of a burst where no face was found at all — which is exactly the state
+# this leg sat in while it used the tight-crop fixtures.
+[ "$(jq -r '.portrait_px // empty' <<<"$spoof")" != "" ] \
+  || fail "no portrait_px: the doc embedding never happened, so nothing was scored: $spoof"
+
+# MiniFASNet actually produced a verdict. `pad` reports the scoring ATTEMPT, not
+# Path.is_file(), so this is the line that catches PAD going quiet: it read
+# "minifasnet" for months while pad_adapter.evaluate() returned score=None on
+# every call and `liveness` was really RetinaFace detection confidence — which a
+# printed photo maxes out.
+[ "$(jq -r .pad <<<"$spoof")" = minifasnet ] \
+  || fail "passive PAD scored nothing — liveness falls back to detector confidence: $spoof"
+
+# ...and its verdict is the RIGHT one. These frames are a portrait pasted flat
+# onto a background: a presentation attack, and PAD must refuse it. A model
+# swapped for a stub, a threshold inverted, or scores that stop varying would
+# all show up here as an accepted spoof.
+THRESH=${PAD_REVIEW_THRESHOLD:-0.50}
+awk -v s="$(jq -r .pad_score <<<"$spoof")" -v t="$THRESH" 'BEGIN { exit !(s < t) }' \
+  || fail "PAD accepted a pasted-photo selfie (score $(jq -r .pad_score <<<"$spoof") >= $THRESH): $spoof"
+# Ordering, not just the label: a rejected frame must contribute no match. The
+# spec is explicit that a spoofed frame can never supply the winning similarity.
+[ "$(jq -r .eligible_frames <<<"$spoof")" = 0 ] \
+  || fail "a frame PAD rejected was still allowed to contribute a match score: $spoof"
+
+echo "face-service OK: quality gate discriminates, rectify writes, portrait embeds, tamper scores, MiniFASNet scores and refuses a pasted-photo selfie"
+# NOT covered here, and it is a fixture limit rather than a harness one: the
+# accept side of liveness. Passing PAD needs a genuine live capture of a real
+# person, which this repo deliberately does not carry — every face fixture is
+# GAN-generated and flat, and PAD is right to refuse all of them. So the
+# cardholder-vs-impostor match comparison has no runnable path here; the match
+# maths itself is covered by step 4's ghost cross-check. See verify/SKILL.md.
