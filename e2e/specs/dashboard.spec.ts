@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { API, entryURL, logPageErrors, newSession, TEST_KEY } from "../lib/session";
+import { advance, API, entryURL, logPageErrors, newSession, result, TEST_KEY } from "../lib/session";
 
 /**
  * The ops dashboard, which had no e2e coverage at all.
@@ -62,5 +62,50 @@ test.describe("ops dashboard", () => {
     // carries the Sessions nav the first test clicks.
     await expect(page.getByRole("link", { name: "Sessions", exact: true })).toHaveCount(0);
     await expect(page.getByText(/sign in|sign-in/i).first()).toBeVisible();
+  });
+
+  test("a reviewer resolves a review, and the server records who decided", async ({ page, request }) => {
+    logPageErrors(page);
+    // The reviewer's own words, asserted back off the server: a decision that
+    // records no note is a decision an auditor cannot read.
+    const NOTE = "e2e: ID checked by hand";
+    // "review" in the reference is the documented sandbox fixture (docs/api.html:
+    // "Lands in review; resolve it from the sandbox dashboard"). It is the only
+    // way to reach the Approve/Decline card, which SessionDetail.tsx renders
+    // solely for `status === "review"` — lv_local auto-approves, so a plain
+    // newSession lands terminal and the card never exists.
+    const reference = `e2e-dash-review-${Date.now()}`;
+    const session = await newSession(request, reference);
+    await advance(request, session.token, ["consent", "extract", "confirm", "face"]);
+    // Assert the fixture before the UI: if this ever stops producing a review
+    // the spec must say so here, not fail on a button it can't explain.
+    expect((await result(request, session.id)).status).toBe("review");
+
+    await page.goto(entryURL());
+    await page.getByRole("link", { name: /sign in to dashboard/i }).click();
+    await page.getByRole("link", { name: "Sessions", exact: true }).click();
+    // The operator's real route in: find the case by reference, open the row.
+    await page.getByRole("row").filter({ hasText: reference }).click({ timeout: 20_000 });
+
+    await page.getByPlaceholder("What did you check?").fill(NOTE);
+    await page.getByRole("button", { name: /^approve$/i }).click();
+
+    // UI: the card is gone (nothing left to resolve) and the page now shows
+    // the human's decision, note and all.
+    await expect(page.getByRole("button", { name: /^approve$/i })).toHaveCount(0);
+    await expect(page.getByText(`Reviewer note: ${NOTE}`)).toBeVisible();
+
+    // Server: the decision landed as a REVIEWER decision. `status` alone would
+    // pass on an auto-approval, so decided_by is the field that makes this test
+    // able to fail — a no-op button or a wrong path in client.ts leaves the
+    // session in review, and the auto path would read "auto".
+    const decided = await (
+      await request.get(`${API}/v1/sessions/${session.id}/result`, {
+        headers: { Authorization: `Bearer ${TEST_KEY}` },
+      })
+    ).json();
+    expect(decided.status).toBe("approved");
+    expect(decided.decision.decided_by).toBe("reviewer");
+    expect(decided.decision.reviewer_note).toBe(NOTE);
   });
 });
