@@ -7,13 +7,13 @@
 #   bash cbx.sh test <name>            # scripts/check.sh on the box (api+face pytest, frontend tests+bundle)
 #   bash cbx.sh sql  <name>            # scripts/sql-gate.sh: alembic up/down/up + SQLStore tests
 #   bash cbx.sh face <name>            # e2e/face-service.sh against the running face container
-#   bash cbx.sh android <name>         # sdks/android: ./gradlew build (AAR + unit tests + lint)
+#   bash cbx.sh android <name>         # sdks/android: gradlew build + assembleDebugAndroidTest
 #   bash cbx.sh apk  <name>            # sdks/android: the Firebase Test Lab artifact
 #   bash cbx.sh ios  <name>            # sdks/ios: swift build+test on Linux, in Docker (the CI half)
-#   bash cbx.sh rn   <name>            # sdks/react-native: build + test + example typecheck + pack + contract
+#   bash cbx.sh rn   <name>            # sdks/react-native: TS build+test+typecheck, pack, contract, Kotlin bridge
 #   bash cbx.sh contract <name>        # the shared event contract + the RN package guard
 #   bash cbx.sh tf   <name>            # infra/check.sh: terraform fmt/validate + trivy (required)
-#   bash cbx.sh spec <name> [project]  # e2e/specs: journey | journey-blur | web-sdk | dashboard
+#   bash cbx.sh spec <name> [project]  # e2e/specs: journey | journey-blur | journey-selfie | web-sdk | dashboard
 #   bash cbx.sh quick <name>           # quick in-memory stack on :8001/:8089 (what dashboard specs need)
 #   bash cbx.sh e2e  <name>            # e2e/run.sh on the box against the running stack
 #   bash cbx.sh gate <name>            # every surface the box can gate, in one run (see below)
@@ -71,7 +71,14 @@ face)   crabbox run -- bash -c \
 # set's lint model — so all 628 lines of instrumented tests could fail to
 # compile and every gate stayed green. assembleDebugAndroidTest compiles them
 # (23s warm). Running them still needs a device; compiling them does not.
+# VERITAS_ANDROID_API_URL points LiveJourneyTest at compose: it is the only
+# Android test scored by the real /j rather than by FakeJourney, which this repo
+# also wrote — so it is the only one that notices a field or status rename in
+# services/api. Nothing in it needs a device (JourneyClient is java.net.URL, and
+# LivenessCapture.run is the camera-free seam), which is what lets it run here.
+# Needs `up`. Its iOS twin is in the ios) arm.
 android) crabbox run -- bash -c 'set -e; cd sdks/android && export ANDROID_HOME=$HOME/Android/Sdk \
+          VERITAS_ANDROID_API_URL=http://localhost:'"${API_PORT}"' VERITAS_ANDROID_API_KEY='"${TEST_KEY}"' \
           && ./gradlew build --console=plain && ./gradlew assembleDebugAndroidTest --console=plain' ;;
 
 # The one thing the box CAN do for the instrumented suite: build its APK. It is
@@ -83,9 +90,23 @@ apk)    crabbox run -- bash -c 'cd sdks/android && ANDROID_HOME=$HOME/Android/Sd
 # The contract check rides along: the verify skill pairs Contract with npm test
 # for an RN diff, and an agent that ran only this target used to skip the one
 # gate that catches an event rename across the four SDKs.
+# example:check is the only thing asserting example/Sources/VeritasSDK is still
+# symlinks into sdks/ios — check-rn-package.py scans only package.json's `files`
+# and example/ is deliberately not in it, so a materialized link broke nothing
+# until someone ran `pod install` on a Mac.
+# The gradle leg compiles the bridge's Kotlin half. Those sources are normally
+# built only inside a generated RN host app, and that host is never committed —
+# so a syntax error in 908 lines of Kotlin + 66 of androidTest shipped past every
+# gate. sdks/android's checked-in wrapper drives the standalone settings.gradle
+# beside the module; assembleDebugAndroidTest is what compiles
+# CaptureReplayIntentTest.kt (same reason as `android` above). The Swift half
+# stays Mac-only — nothing on Linux compiles it.
 rn)     crabbox run -- bash -c 'set -e; cd sdks/react-native && npm ci --no-audit --no-fund && npm run build && npm test \
-          && npm run example:typecheck && cd ../.. && python3 sdks/scripts/check-rn-package.py \
-          && python3 sdks/scripts/check-event-contract.py' ;;
+          && npm run example:typecheck && npm run example:check && cd ../.. \
+          && python3 sdks/scripts/check-rn-package.py \
+          && python3 sdks/scripts/check-event-contract.py \
+          && cd sdks/android && ANDROID_HOME=$HOME/Android/Sdk \
+             ./gradlew -p ../react-native/android assembleDebug assembleDebugAndroidTest --console=plain' ;;
 
 # The cross-SDK gates on their own, for a diff that touches the contract but no
 # single SDK (sdks/README-contract.md, frontend/public/veritas.js, docs/integration.html).
@@ -102,8 +123,8 @@ tf)     crabbox run -- bash -c 'REQUIRE_TRIVY=1 ./infra/check.sh' ;;
 # specs change constantly, and a run of yesterday's spec against today's code
 # is the most misleading green there is. Syncing cannot disturb the stack —
 # the API is a built image and frontend/dist is a sync exclude.
-# Pass a project: journey | journey-blur | web-sdk need `up`, dashboard needs
-# `quick`. No project runs them all, which needs both stacks up.
+# Pass a project: journey | journey-blur | journey-selfie | web-sdk need `up`,
+# dashboard needs `quick`. No project runs them all, which needs both stacks up.
 spec)   PROJECT="${3:-}"
         case "$PROJECT" in
           dashboard) SPEC_API=$QUICK_API_PORT; SPEC_GUI=$QUICK_GUI_PORT ;;
@@ -140,14 +161,20 @@ quick)  crabbox run -- bash -c "QUICK_API_PORT=${QUICK_API_PORT} QUICK_GUI_PORT=
 # gate anywhere before a push. Run that half here; name the half it cannot
 # reach rather than refusing the whole surface.
 # First run pulls the ~1.5 GB swift image; .build stays out of the sync.
+# --network host + VERITAS_IOS_API_URL: testLivenessFlowAgainstDevLocalReaches-
+# Decision is the only test that speaks the real /j contract instead of the
+# hand-written FakeJourneyServer, and nothing in its body needs iOS. Without
+# these two flags it XCTSkips itself, and the one gate that would catch a /j
+# field or status rename breaking the iOS SDK runs nowhere. Needs `up`.
 ios)    crabbox run -- bash -c \
-          'docker run --rm -v "$PWD/sdks/ios":/pkg -w /pkg swift:5.9-jammy swift test' \
+          'docker run --rm --network host -e VERITAS_IOS_API_URL=http://localhost:'"${API_PORT}"' \
+             -v "$PWD/sdks/ios":/pkg -w /pkg swift:5.9-jammy swift test' \
         && cat <<'EOT'
 
 ⚠ Linux only — every Apple framework in this package is behind #if canImport,
   so AVFoundation capture, the UIKit/SwiftUI overlays and BackgroundTasks were
   compiled OUT of the run above. A symbol that exists only on a Mac still
-  passes here, and 3 tests skip themselves for the same reason.
+  passes here, and 2 tests skip themselves for the same reason.
   The full gate is ./sdks/scripts/ios-e2e.sh on @nasifsafwan's Mac, and
   --device is the only thing that ever touches a camera (the Simulator has none).
 EOT
@@ -155,22 +182,41 @@ EOT
 
 # Syncs first, for the same reason `spec` does: running the previous version of
 # a test script against the current stack reports on neither.
+# The venv guard is spec)'s, for the same reason: `up` never builds one and it
+# is a sync exclude, so on a fresh box workdir api-only.sh fell back to the
+# box's system python3, which has no cryptography — and under E2E_REQUIRE_ALL
+# that is a hard fail on the report-signature leg, not a skip.
 e2e)    crabbox run -- bash -c \
-          "API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} GUI_URL=http://localhost:${GUI_PORT} \
+          "set -e; \
+           [ -x .venv/bin/python ] || ./scripts/setup.sh; \
+           cd e2e && { [ -d node_modules ] || npm ci --no-audit --no-fund; }; \
+           npx playwright install --with-deps chromium >/dev/null 2>&1 || npx playwright install chromium; \
+           cd ..; export PATH=\"\$PWD/e2e/node_modules/.bin:\$PATH\"; \
+           API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} GUI_URL=http://localhost:${GUI_PORT} \
            GCS_URL=http://localhost:${GCS_PORT} FACE_URL=http://localhost:${FACE_PORT} \
            E2E_REQUIRE_ALL=1 ./e2e/run.sh" ;;
 
 # Every surface the box can gate, cheapest first, stopping at the first red.
 # This is the answer to "did I miss a service?" — the list is the repo's
-# services, and the two it cannot reach are named at the end rather than
-# quietly absent. Run `up` first (and `quick` too, for the dashboard specs).
+# services, and everything it does NOT run is named at the end rather than
+# quietly absent. It boots its own prerequisites: both are idempotent and cheap
+# warm (setup.sh and quick-box.sh each check before acting), and merely
+# printing "needs `up`" turned a forgotten prerequisite into a red gate six legs
+# and many minutes in that read like broken code, not a missing stack.
 gate)
-  echo "▸ gate: every surface the box can reach. Needs \`up\` (and \`quick\` for the dashboard specs)."
+  echo "▸ gate: every surface the box can reach. Boots \`up\` + \`quick\` first (both idempotent)."
+  echo; echo '══════ venv (quick, sql and every python leg reach for it; up never builds one)'
+  crabbox run -- bash -c '[ -x .venv/bin/python ] || ./scripts/setup.sh' \
+    || { echo "✗ gate FAILED at: venv"; exit 1; }
+  for pre in up quick; do
+    echo; echo "══════ cbx.sh $pre $NAME"
+    bash "$0" "$pre" "$NAME" || { echo "✗ gate FAILED at: $pre"; exit 1; }
+  done
   for t in contract tf test sql face e2e rn ios android; do
     echo; echo "══════ cbx.sh $t $NAME"
     bash "$0" "$t" "$NAME" || { echo "✗ gate FAILED at: $t"; exit 1; }
   done
-  for project in journey journey-blur web-sdk dashboard; do
+  for project in journey journey-blur journey-selfie web-sdk dashboard; do
     echo; echo "══════ cbx.sh spec $NAME $project"
     bash "$0" spec "$NAME" "$project" || { echo "✗ gate FAILED at: spec $project"; exit 1; }
   done
@@ -178,12 +224,17 @@ gate)
 
 ✓ gate PASS — every surface the box can reach.
 
-  NOT covered here. Both are hardware, not gaps in the harness:
-    · iOS past the Linux half — Xcode, the Simulator and a device all need
-      macOS: ./sdks/scripts/ios-e2e.sh on @nasifsafwan's Mac.
-    · Android instrumented tests — no /dev/kvm on the box, so no AVD boots:
-      ./sdks/scripts/android-e2e.sh on an emulator or a plugged-in phone
+  NOT run here, and why. Everything else in this script is plumbing:
+    · iOS past the Linux half — hardware: Xcode, the Simulator and a device all
+      need macOS. ./sdks/scripts/ios-e2e.sh on @nasifsafwan's Mac.
+    · Android instrumented tests — hardware: no /dev/kvm on the box, so no AVD
+      boots. ./sdks/scripts/android-e2e.sh on an emulator or a plugged-in phone
       (`cbx.sh apk` builds the Firebase Test Lab artifact here).
+    · `cbx.sh apk` — adds no coverage: the same assembleDebugAndroidTest that
+      `android` just ran. It exists for the artifact, not the compile.
+    · `cbx.sh api-contract` — red today for a pre-existing reason (the published
+      /v1 schema under-declares its own 400/404s), and a gate nobody can turn
+      green is one everybody learns to skip. Run it on a /v1 shape change.
 EOT
   ;;
 
@@ -217,7 +268,12 @@ down)
   # the crabbox user.
   ssh "$SSH_ALIAS" "
     [ -f /tmp/dev-${REPO}.pid ] && { kill -- -\$(cat /tmp/dev-${REPO}.pid) 2>/dev/null || true; rm -f /tmp/dev-${REPO}.pid; }
-    cd ~/${BOX_DIR} 2>/dev/null && docker compose -p '${REPO}' down 2>/dev/null || true
+    cd ~/${BOX_DIR} 2>/dev/null && {
+      # gate boots the quick stack itself now, so stopping only compose would
+      # strand a uvicorn on :${QUICK_API_PORT} of a shared box that said it stopped.
+      QUICK_API_PORT=${QUICK_API_PORT} QUICK_GUI_PORT=${QUICK_GUI_PORT} ./scripts/quick-box.sh down >/dev/null 2>&1 || true
+      docker compose -p '${REPO}' down 2>/dev/null || true
+    }
     echo '✓ ${REPO} stopped (files kept for fast re-sync; wipe: rm -rf ~/${BOX_DIR})'"
   crabbox stop --id 46-62-232-186 2>/dev/null | tail -1 || true
   ;;

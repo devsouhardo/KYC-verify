@@ -4,12 +4,18 @@ name: SDKs
 on:
   push:
     branches: [dev]
-    # veritas.js is the reference implementation check-event-contract.py compares
-    # the three native SDKs against — without it here, the Web SDK could rename an
-    # event and drift from all three with no job running.
-    paths: ["sdks/**", "frontend/public/veritas.js", "docs/integration.html", ".github/workflows/sdks.yml"]
+    # docs/integration.html is the reference check-event-contract.py compares
+    # against; the Web SDK's own code is a CHECKED SOURCE like the four SDKs, not
+    # the reference. It lives in two files — journey.ts holds the full event
+    # union, veritas.js dispatches the two it maps to callbacks — so both have to
+    # be listed here or a rename in one fires no job at all.
+    # GitHub Actions does not support YAML anchors, so this list is duplicated
+    # below on purpose — keep the two in step.
+    paths: ["sdks/**", "frontend/public/veritas.js", "frontend/src/lib/journey.ts",
+            "docs/integration.html", ".github/workflows/sdks.yml"]
   pull_request:
-    paths: ["sdks/**", "frontend/public/veritas.js", "docs/integration.html", ".github/workflows/sdks.yml"]
+    paths: ["sdks/**", "frontend/public/veritas.js", "frontend/src/lib/journey.ts",
+            "docs/integration.html", ".github/workflows/sdks.yml"]
 
 jobs:
   contract-check:
@@ -22,7 +28,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Pinned, not floating: cbx.sh runs the same package in a swift:5.9-jammy
+      # container, and ios-e2e.sh tells Nasif this job is "exactly what CI runs".
+      # An unpinned `v2` moves under both claims. Change this and cbx.sh together.
       - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "5.9"
       - run: swift build
         working-directory: sdks/ios
       - run: swift test
@@ -35,7 +46,10 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          # 21, matching sdks/android/gradle/gradle-daemon-jvm.properties. Gradle
+          # 8.9 does not auto-provision a daemon JVM, so a mismatch here is not a
+          # slow build, it is "cannot find a Java installation" and no build.
+          java-version: "21"
       - uses: gradle/actions/setup-gradle@v4
       # Builds the library and runs the JVM unit tests + lint (the quality gate
       # and the /j client). The Gradle version comes from the checked-in
@@ -49,6 +63,13 @@ jobs:
       # rot into a non-compiling state with every gate green. Running them needs
       # a device (no /dev/kvm on crabbox, none here); compiling them does not.
       - run: ./gradlew assembleDebugAndroidTest
+        working-directory: sdks/android
+      # sdks/react-native/android's Kotlin belongs to no other Gradle build: a
+      # real RN host generates its own settings.gradle and is never committed, so
+      # until this step nothing in the repo compiled those 974 lines — a syntax
+      # error there shipped to npm. Built from this job because it already has
+      # the JDK and the wrapper; `-p` points the same wrapper at the other dir.
+      - run: ./gradlew -p ../react-native/android assembleDebugAndroidTest --console=plain
         working-directory: sdks/android
 
   react-native:

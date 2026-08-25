@@ -21,6 +21,10 @@ sync:
     - sdks/react-native/example/.generated
     - sdks/android/.gradle
     - sdks/android/build
+    # The RN bridge's Kotlin half now has a standalone gradle build (cbx.sh rn),
+    # so it produces the same churn sdks/android/ does.
+    - sdks/react-native/android/.gradle
+    - sdks/react-native/android/build
     - sdks/ios/.build
     - infra/terraform/.terraform
     - e2e/artifacts

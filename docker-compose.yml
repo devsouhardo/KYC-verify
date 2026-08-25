@@ -32,7 +32,13 @@ services:
   # never dispatches them), so webhooks stay on the local outbox where their
   # delivery can actually be asserted.
   gcs:
-    image: floci/floci-gcp:latest
+    # Pinned, for the same reason trivy is pinned in ci.yml: floci publishes a
+    # nightly and moves `latest` with it, so an unpinned tag lets an upstream
+    # change break the stack, the storage gate and the browser gate at once,
+    # with no diff behind it. 0.7.0 is what `latest` resolved to when this was
+    # written. Bump deliberately, and run `cbx.sh e2e` + `cbx.sh spec journey`
+    # against the new tag before committing it.
+    image: floci/floci-gcp:0.7.0
     ports: ["4588:4588"]
 
   face:

@@ -49,34 +49,37 @@ laptop. Quick in-memory dev and single-file test loops stay local.
 
 ```sh
 bash cbx.sh up demo        # sync + full stack on the box (API :8000, GUI :8088)
-bash cbx.sh gate demo      # EVERY surface the box can gate, in one run
+bash cbx.sh gate demo      # EVERY surface the box can gate, in one run (boots `up` + `quick`)
 bash cbx.sh test demo      # scripts/check.sh there (api+face pytest, frontend tests+bundle)
 bash cbx.sh sql demo       # alembic up/down/up + the SQLStore integration tests
 bash cbx.sh face demo      # services/face: the container's own gate (needs `up`)
 bash cbx.sh android demo   # sdks/android: gradlew build + assembleDebugAndroidTest
 bash cbx.sh apk demo       # sdks/android: the Firebase Test Lab artifact
-bash cbx.sh ios demo       # sdks/ios: swift build+test on Linux, in Docker (the CI half)
-bash cbx.sh rn demo        # sdks/react-native: build + test + typecheck + pack + contract
+bash cbx.sh ios demo       # sdks/ios: swift build+test on Linux, in Docker; live /j vs `up`
+bash cbx.sh rn demo        # sdks/react-native: TS build+test+typecheck, pack, contract, Kotlin bridge
 bash cbx.sh contract demo  # the shared event contract across all four SDKs
 bash cbx.sh tf demo        # infra/check.sh: terraform fmt/validate + trivy (required)
 bash cbx.sh e2e demo       # e2e/run.sh there, every leg required (run `up` first)
 bash cbx.sh api-contract demo     # schemathesis over /v1/openapi.json (red today, see verify)
-bash cbx.sh spec demo journey     # browser e2e: real camera → signed PUT (also journey-blur, web-sdk)
+bash cbx.sh spec demo journey     # browser e2e (also journey-blur, journey-selfie, web-sdk, dashboard)
 bash cbx.sh quick demo     # quick stack on :8001/:8089, beside compose (dashboard specs)
-bash cbx.sh tunnel demo &  # box localhost → your browser   · also: logs | down
+bash cbx.sh tunnel demo &  # box localhost → your browser   · also: logs | pw | down
 bash cbx.sh get demo <remote-path> <local-path>   # pull screenshots/artifacts
 ```
 
 - Shared box (Siam + Sou-hardo), fixed ports (8000/8088/8100/4588/5433 compose,
   8001/8089 quick, 5434 the throwaway Postgres `sql` uses): one veritas stack at
   a time — `ssh crabbox 'docker ps'` shows who's on. Everything that *can* run
-  there does; the two that cannot are Android **instrumented** tests (no
-  `/dev/kvm`) and anything needing **Xcode** (no macOS). `cbx.sh ios` still runs
-  the Linux half in a `swift` container, and `cbx.sh gate` names both holes at
-  the end of its run rather than passing over them.
+  there does; the two that cannot are hardware: Android **instrumented** tests
+  (no `/dev/kvm`) and anything needing **Xcode** (no macOS). `cbx.sh ios` still
+  runs the Linux half in a `swift` container, and `cbx.sh gate` ends by naming
+  the four things it did not run — those two holes plus `apk` (no extra
+  coverage) and `api-contract` (red for a pre-existing reason) — rather than
+  passing over them.
 - Commit before `up`: a tree matching HEAD syncs in ~1 s, dirty ≈ 15–20 s.
-- Clean up when done: `bash cbx.sh down demo` stops this repo's containers +
-  GUI (synced files persist for fast re-sync; full wipe printed by `down`).
+- Clean up when done: `bash cbx.sh down demo` stops this repo's containers, the
+  GUI and the quick stack `gate` boots (synced files persist for fast re-sync;
+  full wipe printed by `down`).
 - The box serves tuiber.com prod: crabbox user has no sudo, never bind public
   ports, reach services via `tunnel` only.
 - Box identity + key live in each user's `~/.config/crabbox/config.yaml`
@@ -121,10 +124,16 @@ Simulator has none.
 `bash cbx.sh ios <name>` runs that same Linux build and its 20 tests on the box,
 in a `swift:5.9` container — so an iOS change has a gate before it is pushed,
 covering `JourneyClient`, `OfflineUploadQueue` and the quality thresholds.
-Three tests skip themselves there for the same `#if canImport` reason.
+Two tests skip themselves there (they need ImageIO). The container runs on
+`--network host` with `VERITAS_IOS_API_URL` set, so the one test that speaks
+the real `/j` contract runs against compose instead of skipping — run `up`
+first.
 
-**React Native → anywhere.** TypeScript bridge over the two native modules,
-`npm test` on any machine.
+**React Native → the box (or anywhere, for the TS half).** `npm test` on the
+TypeScript bridge runs on any machine. The Kotlin module under
+`sdks/react-native/android/` is compiled by `cbx.sh rn` and the `android` CI
+job, both driving `sdks/android`'s wrapper at it — it belongs to no generated
+host app here, so nothing else ever built it. The Swift half stays Mac-only.
 
 ## Who writes the code — Claude orchestrates, Opus signs off
 
