@@ -214,9 +214,21 @@ final class VeritasSDKTests: XCTestCase {
         XCTAssertEqual(capture.cameraCapability, .wideAngle)
     }
 
+    /// The only test here that speaks to a real `/j` — every other one talks to
+    /// the hand-written FakeJourneyServer, so a field or status rename breaks the
+    /// SDK with every gate green. Nothing in this body needs iOS: JourneyClient
+    /// has no platform fences, `makeJPEG` falls back to a base64 still without
+    /// ImageIO, and `LivenessCapture.run` is the deliberately camera-free seam —
+    /// so unfencing it is what lets the Linux container on crabbox run the iOS
+    /// SDK against compose for the first time.
+    ///
+    /// Opt in by env rather than defaulting to localhost: the default is why
+    /// `xcodebuild test` on a clean Mac failed for a reason unrelated to the
+    /// diff, and a gate that fails for unrelated reasons is one everybody skips.
     func testLivenessFlowAgainstDevLocalReachesDecision() throws {
-        #if os(iOS)
-        let apiString = ProcessInfo.processInfo.environment["VERITAS_IOS_API_URL"] ?? "http://127.0.0.1:8000"
+        guard let apiString = ProcessInfo.processInfo.environment["VERITAS_IOS_API_URL"] else {
+            throw XCTSkip("set VERITAS_IOS_API_URL to run against a live stack")
+        }
         let apiURL = try XCTUnwrap(URL(string: apiString))
         let apiKey = ProcessInfo.processInfo.environment["VERITAS_IOS_API_KEY"] ?? "vk_test_localdevlocaldevlocal000"
 
@@ -252,9 +264,6 @@ final class VeritasSDKTests: XCTestCase {
         )
         XCTAssertTrue(["approved", "review", "declined"].contains(decision.status), "unexpected decision: \(decision.status)")
         XCTAssertFalse(prompts.isEmpty, "the challenge fixture must exercise the active-liveness prompt")
-        #else
-        throw XCTSkip("The dev-local liveness flow runs on the iOS simulator target.")
-        #endif
     }
 
     func testRejectedJPEGNeverRequestsAnUpload() throws {

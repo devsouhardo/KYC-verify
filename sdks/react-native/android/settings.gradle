@@ -1,0 +1,39 @@
+// Standalone build for the bridge's Android half.
+//
+// This module is normally compiled inside a generated React Native host app,
+// which is where `:veritas-sdk` and the react-android version come from — and
+// that host is generated on demand (`npm run example:host`), never committed.
+// The consequence was that NOTHING in the repo compiled these Kotlin sources:
+// not CI, not crabbox, not any script. A syntax error here shipped.
+//
+// This file gives the module a build of its own, so `cbx.sh rn` can compile it.
+// It changes nothing for a real host app: a host's own settings.gradle wins,
+// and this file is not in package.json's `files` list, so it is never published.
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    plugins {
+        id 'com.android.library' version '8.7.3'
+        id 'org.jetbrains.kotlin.android' version '1.9.24'
+    }
+}
+dependencyResolutionManagement {
+    repositories { google(); mavenCentral() }
+}
+
+rootProject.name = 'veritas-rn-bridge'
+include ':veritas-sdk'
+project(':veritas-sdk').projectDir = file('../../android')
+
+// `compileOnly 'com.facebook.react:react-android'` is deliberately versionless
+// in build.gradle — the host supplies the version that matches its own RN. A
+// standalone build has no host, so pin the release example-host.mjs generates
+// against (VERITAS_RN_VERSION there). Keep the two in step.
+gradle.beforeProject { p ->
+    p.configurations.configureEach { c ->
+        c.resolutionStrategy.eachDependency { d ->
+            if (d.requested.group == 'com.facebook.react' && !d.requested.version) {
+                d.useVersion '0.76.9'
+            }
+        }
+    }
+}

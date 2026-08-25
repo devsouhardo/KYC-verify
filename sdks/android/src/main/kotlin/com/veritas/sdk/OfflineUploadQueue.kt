@@ -374,7 +374,7 @@ class OfflineUploadQueue(
 
     private fun defer(record: QueueRecord) {
         val attempts = record.attempts + 1
-        val seconds = min(60L * 60L, 10L * (1L shl min(attempts - 1, 8)))
+        val seconds = backoffSeconds(attempts)
         val updated = record.copy(attempts = attempts, nextAttemptAt = System.currentTimeMillis() + seconds * 1000)
         atomicWrite(record.metadata) { it.write(updated.json().toString().toByteArray()) }
         schedule()
@@ -459,7 +459,10 @@ class OfflineUploadQueue(
         }
     }
 
-    private data class QueueRecord(
+    // internal, not private: the JSON round-trip below is the only thing that
+    // survives a process restart, and it had no test at all until the JVM suite
+    // could reach it (the instrumented suite runs on no automated gate).
+    internal data class QueueRecord(
         val id: String,
         val baseUrl: String,
         val token: String,
@@ -518,6 +521,15 @@ class OfflineUploadQueue(
 
     companion object {
         internal const val WORK_NAME = "veritas-offline-upload"
+
+        /**
+         * Retry backoff: 10s doubling per attempt. The shift is capped at 8, so
+         * the real ceiling is 2560s (~43 min) and the `60 * 60` guard never
+         * binds. Pulled out of [defer] so the curve is assertable without a
+         * Context — the base or either cap decides how long a queued upload sits
+         * on a flaky 2G link, and nothing else in the SDK would notice a change.
+         */
+        internal fun backoffSeconds(attempts: Int): Long = min(60L * 60L, 10L * (1L shl min(attempts - 1, 8)))
 
         private fun defaultStage(kind: String): OfflineContinuationStage =
             if (kind == "selfie") OfflineContinuationStage.FACE else OfflineContinuationStage.EXTRACT

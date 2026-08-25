@@ -115,7 +115,7 @@ function nativeModule(options: MountOptions): NativeVeritasModule | undefined {
   if (options.nativeModule) return options.nativeModule;
   if (testNativeModule) return testNativeModule;
   const runtime = reactNative();
-  return runtime?.NativeModules?.VeritasNative ?? runtime?.NativeModules?.VeritasNativeModule;
+  return runtime?.NativeModules?.VeritasNative;
 }
 
 function eventEmitter(module: NativeVeritasModule): NativeEventEmitter | undefined {

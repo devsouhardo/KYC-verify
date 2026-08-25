@@ -59,13 +59,28 @@ DEVICES=$("$ANDROID_HOME/platform-tools/adb" devices | awk 'NR>1 && $2=="device"
   exit 1
 }
 
-./gradlew connectedDebugAndroidTest --console=plain "${ARGS[@]}"
+# `${ARGS[@]+"${ARGS[@]}"}`, not `"${ARGS[@]}"`: this only ever runs on Nasif's
+# Mac, macOS still ships bash 3.2, and there expanding an EMPTY array under
+# `set -u` is an unbound-variable abort. The documented default invocation
+# (no API_URL/TEST_KEY/GCS_URL) is exactly the one that leaves ARGS empty, so
+# the gate died before gradle started on its most common call.
+./gradlew connectedDebugAndroidTest --console=plain ${ARGS[@]+"${ARGS[@]}"}
 
 # The overlay tests render the applicant-facing guides to PNG — the UI proof,
 # the same role e2e/artifacts/gui-*.png plays for the web journey.
 OUT="$(cd ../.. && pwd)/e2e/artifacts/android"
-mkdir -p "$OUT"
-"$ANDROID_HOME/platform-tools/adb" pull /sdcard/Android/data/com.veritas.sdk.test/cache/ "$OUT" >/dev/null 2>&1 \
-  && echo "✓ capture guides pulled to e2e/artifacts/android/ — LOOK at them before shipping UI changes" \
-  || echo "(no guide PNGs on the device — the overlay tests may not have run)"
+# Wipe first, then assert. e2e/artifacts/android is never cleaned, so checking a
+# non-empty directory would pass on a previous run's PNGs; and the tests write to
+# `externalCacheDir ?: cacheDir`, so on a device with no external cache they land
+# in internal storage that adb cannot read unrooted. Both halves are needed: the
+# pull can fail hard (set -e catches that, with adb's own error on stderr) or
+# "succeed" having copied nothing.
+rm -rf "$OUT"; mkdir -p "$OUT"
+"$ANDROID_HOME/platform-tools/adb" pull /sdcard/Android/data/com.veritas.sdk.test/cache/ "$OUT" >/dev/null
+find "$OUT" -name '*.png' -print -quit | grep -q . || {
+  echo "FAIL: no guide PNGs pulled — the overlay tests wrote to internal cache"
+  echo "      (externalCacheDir null on this device), so the UI proof does not exist."
+  exit 1
+}
+echo "✓ capture guides pulled to e2e/artifacts/android/ — LOOK at them before shipping UI changes"
 echo "android-e2e OK"

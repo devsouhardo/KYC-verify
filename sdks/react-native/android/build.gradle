@@ -11,6 +11,15 @@ android {
         minSdk 24
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
+
+    // Must match sdks/android (Java 17). Without it nothing pins the Kotlin
+    // side and AGP defaults javac to 1.8, which fails the JVM-target check the
+    // moment anything actually compiles these sources.
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
 }
 
 dependencies {

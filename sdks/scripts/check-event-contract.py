@@ -2,11 +2,19 @@
 """Guards the one thing the three SDKs and the Web SDK must never drift on:
 the event surface a customer's analytics code binds to.
 
-Two halves, both required:
+Three halves, all required:
   1. the docs agree — sdks/README-contract.md's event table matches the Web SDK
      table in docs/integration.html (event name + payload fields);
   2. the code agrees — each SDK's own event type declares exactly those events
-     with exactly those payload fields.
+     with exactly those payload fields, and the shipped Web SDK code
+     (frontend/src/lib/journey.ts + frontend/public/veritas.js) declares the
+     same event names;
+  3. the React Native bridge's two magic strings — the native module name and
+     the event channel — are spelled identically in all four files that carry
+     them.
+
+The reference every source is compared against is docs/integration.html; the
+Web SDK's own code is a checked source like the other four, not the reference.
 
 Half 2 is the one that catches a rename: prose is easy to leave behind.
 "Fires when" wording may reasonably differ per platform and is not compared.
@@ -76,6 +84,62 @@ def typescript() -> Events:
     }
 
 
+def web_code() -> set[str]:
+    """The shipped Web SDK, names only: neither file declares payload fields.
+    journey.ts's `emit` union is the full event set; veritas.js dispatches only
+    the two it maps to callbacks, so its strings must be a subset of that set.
+
+    Without this the only "Web SDK" the gate ever read was the HTML table —
+    renaming `completed` in both journey.ts and veritas.js left every check
+    green while a customer's onComplete stopped firing.
+    """
+    union = re.search(r"emit\(type: ([^,]+),", (ROOT / "frontend/src/lib/journey.ts").read_text())
+    names = set(re.findall(r'"(\w+)"', union.group(1))) if union else set()
+    dispatch = set(re.findall(r'type === "(\w+)"', (ROOT / "frontend/public/veritas.js").read_text()))
+    # A stray name in veritas.js is no longer a subset, so unioning it in makes
+    # the comparison below fail on a rename in either file.
+    return names if dispatch <= names else names | dispatch
+
+
+# The React Native bridge's two magic strings. Every package test injects a fake
+# native module, so nothing in `npm test` ever resolves NativeModules.VeritasNative
+# or subscribes to the real channel — rename one of these six literals and the
+# bridge is dead on device with every gate green.
+RN = "sdks/react-native"
+RN_KOTLIN = f"{RN}/android/src/main/java/com/veritas/reactnative/VeritasReactModule.kt"
+RN_MODULE_NAME = {
+    # `NativeModules?.` — the real lookup optional-chains, so a plain `\.` here
+    # would only ever match the doc comment above it and never the live path.
+    f"{RN}/src/index.ts": r"NativeModules\??\.(\w+)",
+    RN_KOTLIN: r'getName\(\): String = "(\w+)"',
+    f"{RN}/ios/VeritasReactNativeModule.swift": r"@objc\((\w+)\)",
+    f"{RN}/ios/VeritasReactNativeModule.m": r"RCT_EXTERN_MODULE\((\w+),",
+}
+RN_EVENT_CHANNEL = {
+    f"{RN}/src/index.ts": r'NATIVE_EVENT = "(\w+)"',
+    RN_KOTLIN: r'EVENT_NAME = "(\w+)"',
+    f"{RN}/ios/VeritasReactNativeModule.swift":
+        r'(?:supportedEvents\(\) -> \[String\]! \{ \["|sendEvent\(withName: ")(\w+)"',
+}
+
+
+def rn_bridge(kind: str, patterns: dict[str, str]) -> bool:
+    """One literal, spelled the same everywhere — or a named failure."""
+    ok = True
+    values: set[str] = set()
+    for path, pattern in patterns.items():
+        hits = re.findall(pattern, (ROOT / path).read_text())
+        if not hits:
+            print(f"FAIL {kind}: no match in {path} — the file was restructured, "
+                  "so this check went blind rather than red")
+            ok = False
+        values.update(hits)
+    if len(values) > 1:
+        print(f"FAIL {kind}: spelled {len(values)} ways across the bridge: {sorted(values)}")
+        ok = False
+    return ok
+
+
 SOURCES = {
     "sdks/README-contract.md": contract,
     "sdks/android/…/VeritasSDK.kt": kotlin,
@@ -106,10 +170,22 @@ def main() -> int:
             if web.get(name) != found.get(name):
                 print(f"    {name}: web={web.get(name)} {label}={found.get(name)}")
 
+    code = web_code()
+    if code != set(web):
+        failed = True
+        print("FAIL frontend Web SDK code has drifted from docs/integration.html:")
+        print(f"    only in code: {sorted(code - set(web))}  only in docs: {sorted(set(web) - code)}")
+
+    if not rn_bridge("RN native module name", RN_MODULE_NAME):
+        failed = True
+    if not rn_bridge("RN event channel", RN_EVENT_CHANNEL):
+        failed = True
+
     if failed:
         return 1
-    print(f"Event contract matches across the Web SDK and {len(SOURCES)} sources "
-          f"({len(web)} events): {', '.join(sorted(web))}")
+    print(f"Event contract matches across the Web SDK (docs + code) and {len(SOURCES)} "
+          f"sources ({len(web)} events): {', '.join(sorted(web))}")
+    print("RN bridge: one native module name and one event channel across all four files")
     return 0
 
 
