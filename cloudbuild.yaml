@@ -43,6 +43,10 @@ steps:
     args:
       - -c
       - |
+        # bash -c exits with the LAST command's status: without this a failed api
+        # push rode out on a green face push. Caught downstream (terraform cannot
+        # apply an image that is not in the registry), but not here, where it is.
+        set -e
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/api:$SHORT_SHA
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/face:$SHORT_SHA
 
@@ -79,8 +83,28 @@ steps:
     args:
       - -c
       - |
+        # Without this the step exited with `current`'s status, and `current`
+        # only needs a working connection — it exits 0 against an un-migrated DB.
+        # So a failed `upgrade head` was swallowed and the build went on to
+        # deploy new code onto the old schema: exactly what this step exists to
+        # prevent, on the only path that reaches production.
+        set -e
         VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini upgrade head
         VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini current
+
+  # The policy scan CI runs (.github/workflows/ci.yml -> infra/check.sh) is
+  # advisory: no check on this repo can be required, so main deploys whether it
+  # passed or not. This is the copy that can turn the build red, and it is the
+  # only gate that would catch a public bucket ACL before terraform applies it.
+  # fmt is deliberately left out — a deploy that fails on whitespace is a gate
+  # people route around — and `terraform plan` below already covers validate.
+  # Same command and same --ignorefile as infra/check.sh's trivy leg; keep the
+  # two in step, and a reviewed exception stays a one-file edit in
+  # .trivyignore.yaml (whose expired_at trivy enforces, unlike the plain format).
+  - id: policy
+    name: aquasec/trivy:0.74.0
+    entrypoint: sh
+    args: [-c, "cd infra/terraform && trivy config . --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml"]
 
   # `apply -auto-approve` against the live project used to be the first time
   # anyone — human or machine — saw what the change did. The plan is now printed
@@ -119,7 +143,16 @@ steps:
     args:
       - -c
       - |
-        apt-get -qq update >/dev/null && apt-get -qq install -y jq >/dev/null
+        # Without this the step exited with storage-signed.sh's status: a red
+        # smoke.sh deployed green, and a failed `describe` handed the scripts an
+        # empty API_URL instead of stopping. This is the post-deploy check on the
+        # only path to production — it has to be able to turn the build red.
+        set -e
+        # python3-cryptography, not just jq: api-only.sh's report-signature leg
+        # falls back to the image python3 (there is no repo .venv here) and
+        # SKIPS itself when the module is absent. On the only gate before
+        # production a skip must not read as a pass, so install it and require it.
+        apt-get -qq update >/dev/null && apt-get -qq install -y jq python3-cryptography >/dev/null
         API_URL=$$(gcloud run services describe veritas-api --region=$_REGION --format='value(status.url)')
         API_URL=$$API_URL TEST_KEY=$$TEST_KEY ./e2e/smoke.sh
         # Real GCS this time: the same signing + bucket-CORS assertions CI runs
@@ -127,6 +160,15 @@ steps:
         # is caught here and not by an applicant whose upload silently fails.
         # No GCS_URL — a deployed bucket is private, as it must be.
         API_URL=$$API_URL TEST_KEY=$$TEST_KEY GUI_URL=$_VERIFY_ORIGIN ./e2e/storage-signed.sh
+        # The whole no-browser customer door — document POST, liveness, signed
+        # report + its signature, /v1/files, batch invites, the 400 on non-JPEG.
+        # smoke.sh and storage-signed.sh are sandbox paths; without this leg the
+        # API the customers actually integrate against was never called after a
+        # deploy. Its 17 MB body test self-skips off localhost, so it needs no
+        # flags here. E2E_REQUIRE_ALL turns the signature leg's self-skip into a
+        # failure — the deployed report signature is exactly what a customer
+        # verifies, so it is not optional after a deploy.
+        API_URL=$$API_URL TEST_KEY=$$TEST_KEY E2E_REQUIRE_ALL=1 ./e2e/api-only.sh
 
 availableSecrets:
   secretManager:
