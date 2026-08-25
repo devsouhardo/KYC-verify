@@ -600,6 +600,29 @@ resource "google_cloud_scheduler_job" "watchlist_refresh" {
   }
 }
 
+# Hourly, not nightly like its neighbours. The four materialized views behind
+# /d/analytics/* are created WITH NO DATA inside the refresh itself
+# (app/analytics.py) and exist nowhere else, so until this job's first run the
+# Overview and Billing screens 500 on a fresh environment — a nightly cadence
+# would leave that hole open for up to a day after every new deploy, and leave
+# every dashboard a day behind the sessions it reports on.
+resource "google_cloud_scheduler_job" "analytics_refresh" {
+  name     = "veritas-analytics-refresh"
+  schedule = "0 * * * *"
+  # DDL for four views plus four full REFRESH passes in one transaction under an
+  # advisory lock does not fit Scheduler's 180s default. 300s and no more: that
+  # is the api service's own request timeout above, so a longer deadline would
+  # only wait on a request Cloud Run has already killed.
+  attempt_deadline = "300s"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/analytics-refresh"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
 resource "google_cloud_run_v2_service_iam_member" "scheduler_invokes_api" {
   name     = google_cloud_run_v2_service.api.name
   location = var.region

@@ -1,5 +1,7 @@
 """Cron sweeps run through the store's sweep_sessions query (the prod path),
-not a memory-only scan: expiry respects the status machine and fires webhooks."""
+not a memory-only scan: expiry respects the status machine and fires webhooks.
+Plus the two things about /internal/cron nothing else checks: that the OIDC door
+holds when local mode is off, and that every route here has a Scheduler job."""
 
 import os
 
@@ -88,3 +90,51 @@ def test_an_oversized_download_is_refused_before_it_lands(monkeypatch):
     assert len(internal._fetch("https://example.test/list.xml", 5, 10 * 1024)) == 10 * 1024
     with pytest.raises(ValueError, match="refusing a response over"):
         internal._fetch("https://example.test/list.xml", 5, 4 * 1024)
+
+
+def test_cloud_rejects_a_caller_that_is_not_the_scheduler(monkeypatch):
+    """Off-local, the OIDC check is the only thing between the internet and
+    these sweeps: the api service is allUsers-invokable with INGRESS_TRAFFIC_ALL
+    (main.tf) and Hosting rewrites /api/** at it, so /api/internal/cron/retention
+    is a public URL. Every other test in the suite runs local, where
+    _require_scheduler returns on its first line — deleting all seven guards
+    left the whole suite green.
+
+    Driven off internal.router.routes, not app.routes: include_router does not
+    flatten into app.routes on this FastAPI, so an app.routes-based loop would
+    assert over an empty set and pass with the door wide open.
+    """
+    from app.config import settings
+    from app.routers import internal
+
+    monkeypatch.setattr(settings(), "local", False)
+    # The wrong-caller path, not the malformed-token path: a token that verifies
+    # and carries someone else's email is the attack the email check exists for.
+    monkeypatch.setattr(
+        "google.oauth2.id_token.verify_oauth2_token",
+        lambda *a, **k: {"email": "attacker@example.com"},
+    )
+    paths = sorted({r.path for r in internal.router.routes})
+    assert paths, "no /internal/cron routes found — the loop below would assert nothing"
+    for p in paths:
+        assert client.post(p, headers={"Authorization": "Bearer forged"}).status_code == 403, p
+
+
+def test_every_cron_endpoint_has_a_scheduler_job():
+    """An /internal/cron route nothing calls is dead code that looks alive:
+    analytics-refresh shipped with no job, so the materialized views it creates
+    never existed and /d/analytics/* 500ed in prod while its unit tests passed.
+
+    Set equality both ways — a job aimed at a path the router no longer serves
+    is a Scheduler run that 404s on every tick and pages nobody.
+    """
+    import re
+    from pathlib import Path
+
+    from app.routers import internal
+
+    tf = (Path(__file__).parents[3] / "infra" / "terraform" / "main.tf").read_text()
+    # Only the http_target uri counts — main.tf:91 names a cron path in a
+    # comment, and a comment is not a caller.
+    scheduled = set(re.findall(r'uri\s*=\s*"[^"]*(/internal/cron/[a-z-]+)"', tf))
+    assert scheduled == {r.path for r in internal.router.routes}
