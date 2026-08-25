@@ -204,7 +204,7 @@
       <tr><td>Cloud Tasks</td><td>in-process webhook loop</td>
         <td>Webhook delivery queue: HMAC-signed POST to the customer, exponential backoff, dead-letter after N attempts. Survives deploys and crashes.</td></tr>
       <tr><td>Cloud Scheduler</td><td>cron on VPS</td>
-        <td>Session expiry sweep, retention cleanup, nightly sandbox purge, and the idempotent nightly analytics materialized-view refresh. Usage counters still increment live at decision time, on live traffic only &mdash; sandbox sessions are neither capped nor metered; a nightly job reports the month-to-date totals to Stripe. Scheduler hits internal Cloud Run endpoints with OIDC auth.</td></tr>
+        <td>Session expiry sweep, retention cleanup, nightly sandbox purge, and the idempotent hourly analytics materialized-view refresh. Usage counters still increment live at decision time, on live traffic only &mdash; sandbox sessions are neither capped nor metered; a nightly job reports the month-to-date totals to Stripe. Scheduler hits internal Cloud Run endpoints with OIDC auth.</td></tr>
       <tr><td>Secret Manager</td><td>.env on disk</td>
         <td>API-key pepper, webhook signing secrets, third-party keys. Mounted into Cloud Run as env vars or volumes.</td></tr>
       <tr><td>Artifact Registry</td><td>Dokploy image store</td>
@@ -869,7 +869,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>POST /d/levels/{id}/revisions/{rev_id}/restore</td><td>ID token (admin)</td><td>Rollback: reapplies a past revision's snapshot through the same PATCH validation, after snapshotting the current config so the restore is itself one more undoable revision. Never touches <code>sessions</code> — an in-flight session's own stored row is unaffected by a level edit</td></tr>
       <tr><td>GET·PATCH /d/settings</td><td>ID token (admin to patch)</td><td>Tenant notification toggle, review alert recipient, optional SMS opt-in, retention, redirect and review-SLA settings (<code>review_sla_hours</code>, positive number or <code>null</code> to reset to the 24h default — a per-customer contract term, not a per-level threshold)</td></tr>
       <tr><td>GET /d/risk-labels.csv</td><td>ID token (admin)</td><td>Reviewer labels as CSV — the training set for a future risk model</td></tr>
-      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, nightly metered-usage report to Stripe, weekly geoip table rebuild, daily OFAC/UN/EU watchlist refresh</td></tr>
+      <tr><td>POST /internal/cron/*</td><td>OIDC (Scheduler SA)</td><td>Expiry sweep, retention cleanup, usage rollup, hourly analytics materialized-view refresh, nightly sandbox purge, nightly metered-usage report to Stripe, weekly geoip table rebuild, daily OFAC/UN/EU watchlist refresh</td></tr>
     </table>
     </div>
   </section>

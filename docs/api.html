@@ -401,6 +401,7 @@ screening_hits,doc_type,full_name,date_of_birth,id_number,risk_score,risk_flags<
       <tr><td>approve (or anything else)</td><td>Auto-approved with a canned NID result payload; webhook <code>verification.completed</code></td></tr>
       <tr><td>decline</td><td>Auto-declined, <code>reasons: ["face_match_failed"]</code></td></tr>
       <tr><td>review</td><td>Lands in review; resolve it from the sandbox dashboard to receive <code>review.opened</code> then <code>review.resolved</code></td></tr>
+      <tr><td>challenge</td><td>The first <code>/j/face</code> comes back with a randomized head-turn prompt instead of a verdict: exercises the active-liveness path (prompt → guided burst → re-score). Complete the turn and the session proceeds to a decision</td></tr>
       <tr><td>expire</td><td>Session expires after 60 s regardless of <code>expires_in</code>; webhook <code>verification.expired</code></td></tr>
       <tr><td>wrongdoc</td><td>Extraction fails as <code>wrong_document</code>; journey shows the recapture path</td></tr>
       <tr><td>tamper</td><td>Auto-declined, <code>reasons: ["document_integrity"]</code> — exercises the G2.4 hard-reject gate without a real forged document</td></tr>
