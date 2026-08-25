@@ -10,9 +10,9 @@
  * same command on every maintainer machine.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const packageRoot = resolve(import.meta.dirname, "..");
 const exampleRoot = join(packageRoot, "example");
@@ -65,6 +65,40 @@ function runForOutput(command, args, cwd, env = process.env) {
     throw new Error(`${command} ${args.join(" ")} exited ${result.status}`);
   }
   return result.stdout;
+}
+
+// Metro's PID lands here so rn-e2e.sh can kill it once the Maestro run (which
+// happens after this process has already exited) is done. Started fully
+// detached — not just backgrounded — because a child of this process tree
+// does not reliably survive this script's own process exiting in a
+// non-interactive shell (no terminal for RN CLI to open one itself).
+const metroPidFile = join(hostRoot, ".metro.pid");
+
+function startMetro(env) {
+  const log = openSync(join(hostRoot, ".metro.log"), "a");
+  const child = spawn("npx", ["react-native", "start", "--reset-cache"], {
+    cwd: hostRoot,
+    env,
+    detached: true,
+    stdio: ["ignore", log, log],
+  });
+  child.unref();
+  writeFileSync(metroPidFile, String(child.pid));
+  return child.pid;
+}
+
+async function waitForMetroHealthy(timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch("http://localhost:8081/status");
+      if (response.ok && (await response.text()).includes("packager-status:running")) return;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error(`Metro did not report healthy on :8081 within ${timeoutMs}ms — see ${join(hostRoot, ".metro.log")}`);
 }
 
 function requireCommand(command, prerequisite) {
@@ -231,8 +265,17 @@ function writeHostConfig(tarballName) {
   };
   manifest.scripts = {
     ...(manifest.scripts || {}),
-    "example:android": "react-native run-android",
-    "example:ios": "react-native run-ios",
+    // --no-packager: Metro is started explicitly by startMetro() below, detached
+    // from this process tree, so it survives past this npm/node process exiting
+    // and stays up for the Maestro run that follows in rn-e2e.sh. Without the
+    // flag, react-native run-android/run-ios races its own packager start
+    // against the app's first bundle fetch, and in a non-interactive shell
+    // (no terminal for RN CLI to open) that packager doesn't reliably survive
+    // past this command returning — the app then either hits a hard
+    // "Unable to load script" or, if the timing is worse, boots against no
+    // packager at all.
+    "example:android": "react-native run-android --no-packager",
+    "example:ios": "react-native run-ios --no-packager",
   };
   writeFileSync(packagePath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
@@ -365,16 +408,20 @@ if (command === "check") {
     run("npm", ["run", "build"], packageRoot);
     generate();
     if (command === "android") {
-      run("npm", ["run", "example:android"], hostRoot, {
-        ...process.env,
-        VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://10.0.2.2:8000",
-      });
+      const env = { ...process.env, VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://10.0.2.2:8000" };
+      const metroPid = startMetro(env);
+      console.log(`example host: Metro started detached (pid ${metroPid}, ${metroPidFile})`);
+      await waitForMetroHealthy();
+      console.log("example host: Metro healthy on :8081");
+      run("npm", ["run", "example:android"], hostRoot, env);
     } else if (command === "ios") {
       run("pod", ["install"], join(hostRoot, "ios"));
-      run("npm", ["run", "example:ios"], hostRoot, {
-        ...process.env,
-        VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://127.0.0.1:8000",
-      });
+      const env = { ...process.env, VERITAS_BASE_URL: process.env.VERITAS_BASE_URL || "http://127.0.0.1:8000" };
+      const metroPid = startMetro(env);
+      console.log(`example host: Metro started detached (pid ${metroPid}, ${metroPidFile})`);
+      await waitForMetroHealthy();
+      console.log("example host: Metro healthy on :8081");
+      run("npm", ["run", "example:ios"], hostRoot, env);
     }
   } catch (error) {
     fail(error.message);
