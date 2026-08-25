@@ -58,8 +58,11 @@ services:
       EVIDENCE_BUCKET: veritas-evidence
       STORAGE_EMULATOR_HOST: http://gcs:4588
       # Signed URLs are handed to the browser, which is on the host and cannot
-      # resolve `gcs` — so they are signed for this host instead.
-      STORAGE_PUBLIC_HOST: http://localhost:4588
+      # resolve `gcs` — so they are signed for this host instead. Override to
+      # http://10.0.2.2:4588 when driving this stack from the Android emulator
+      # (sdks/scripts/android-e2e.sh's GCS_URL), which cannot resolve `localhost`
+      # to the host Mac either.
+      STORAGE_PUBLIC_HOST: ${STORAGE_PUBLIC_HOST:-http://localhost:4588}
       FACE_SERVICE_URL: http://face:8080
       VERIFY_BASE_URL: http://localhost:8088
       # Primary store: Postgres (G0). Firestore emulator stays only until the

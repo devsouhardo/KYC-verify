@@ -18,17 +18,28 @@ import org.junit.runner.RunWith
 /**
  * Renders the edge guide in both states. The assertions are the contract (the
  * cutout is ID-1 shaped, the two states do not look the same); the PNGs it
- * leaves behind are the UI proof — they are written to the *test* app's
- * storage, never the host app's, so the purge assertion stays honest.
- *
- *   adb pull /sdcard/Android/data/com.veritas.sdk.test/cache/ .
+ * leaves behind are the UI proof — they are written to UTP's
+ * `additionalTestOutputDir`, never the host app's storage, so the purge
+ * assertion stays honest. AGP 8.7 uninstalls the self-instrumenting test APK
+ * immediately after the run (`uninstall_after_test: true`, not configurable
+ * from here), which wipes app-private storage — cacheDir included — before a
+ * script gets a chance to `adb pull` it. additionalTestOutputDir is the one
+ * on-device path UTP copies back to the host itself, before that uninstall:
+ * `sdks/android/build/outputs/androidTest-results/connected/debug/<device>/additional_test_output/`.
  */
 @RunWith(AndroidJUnit4::class)
 class EdgeGuideOverlayTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val artifacts: File
-        get() = (InstrumentationRegistry.getInstrumentation().context.externalCacheDir
-            ?: InstrumentationRegistry.getInstrumentation().context.cacheDir)
+        get() {
+            val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            return if (dir != null) {
+                File(dir).apply { mkdirs() }
+            } else {
+                InstrumentationRegistry.getInstrumentation().context.externalCacheDir
+                    ?: InstrumentationRegistry.getInstrumentation().context.cacheDir
+            }
+        }
 
     @Test
     fun guideIsCardShapedAndSignalsReadiness() {
