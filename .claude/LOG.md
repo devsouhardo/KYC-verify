@@ -217,3 +217,47 @@ its own error responses (schemathesis is runnable now and red for that reason).
 Verified on the box: test, sql, face, e2e (all five legs), contract, tf, android, rn, ios, and all
 four specs green; the face gate red with the container stopped.
 Refs: PR #263 (merged, `setup-trivy` pinned to a tag that exists); .claude/docs/crabbox-build-targets.md.
+
+## 2026-08-25 — a gate per service, and gates that can fail
+
+The previous pass left three surfaces compiled or executed by nothing, and this one closes them on
+crabbox rather than declaring them hardware. The RN bridge's Kotlin half (908 lines + 66 of
+androidTest) belonged to no Gradle build at all — it is normally compiled inside a generated RN host
+that is never committed — so it got a standalone `settings.gradle` and `cbx.sh rn` builds it. Both
+native SDKs gained the test that speaks the **real** `/j` instead of the hand-written fake this repo
+also wrote: iOS's was fenced behind `#if os(iOS)` though nothing in its body needs iOS, so unfencing
+it plus `--network host` makes the box's Linux container drive consent → documents → extract →
+confirm → challenge → decision against compose; Android's `LiveJourneyTest` is its twin and needed
+no device for the same reasons. That one is not a test that cannot fail: it caught three real
+contract mismatches before it went green.
+
+`services/face`: passive PAD **was dead in production**. A single frame was handed to an adapter
+that required two, so MiniFASNet returned `None` on every call since the model was baked in, and
+`liveness` was really RetinaFace detection confidence — which a printed photo maxes out. The
+response still reported `pad: minifasnet`, read off `Path.is_file()`, and `face-service.sh` asserted
+that file's presence under the message "liveness would silently fall back to detector confidence".
+`/liveness-match` is gated now and the assertion is a discrimination: MiniFASNet must score, and
+must refuse a pasted-photo selfie with no rejected frame contributing a match.
+
+The deploy path could not turn a build red: `migrate` and `smoke` had no `set -e`, so a step exits
+with its last command's status and a failing `alembic upgrade head` or a failing `smoke.sh` deployed
+green. Both fixed, `api-only.sh` added post-deploy (the customer-facing surface was never checked
+after a deploy), trivy moved ahead of `terraform apply`, and `promote.sh`'s `--to-latest=$pct` —
+never a valid gcloud flag, so the traffic shift has never once executed — corrected.
+
+`cbx.sh quick` and `up` hung forever: `setsid(1)` only forks when it is already a process group
+leader, so the daemon stayed a child of the script and ssh never returned. `setsid --fork` fixes it;
+that hang was blocking `gate` at its second step. `gate` now boots its own prerequisites and names
+four things it does not run instead of two.
+
+Verified on the box, end to end: `bash cbx.sh gate demo` → **PASS** — venv, up, quick, contract, tf,
+test, sql, face, e2e (all five legs under `E2E_REQUIRE_ALL`), rn, ios, android, and all five specs
+(journey, journey-blur, journey-selfie, web-sdk, dashboard).
+
+Still open and written down rather than implied away: the **accept** side of liveness has no gate
+anywhere and cannot get one from these fixtures — every face here is GAN-generated and flat, and PAD
+is right to refuse all of them. Two `/v1` bugs are reported but deliberately unchanged because each
+alters what a tenant sees: `cancel_existing` crosses the sandbox/live boundary, and `/cancel` 500s
+for a session in `review`. `floci-gcp` is pinned to 0.7.0 — it was `latest` in three places against
+a repo that publishes a nightly.
+Refs: PR #264; .claude/docs/harness-pass-resume.md.

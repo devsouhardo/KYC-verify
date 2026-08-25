@@ -1,96 +1,105 @@
 ---
 kind: doc
 domain: epic-cycle
-title: Per-service harness pass — where it stopped
+title: Per-service harness pass — what shipped and what is still open
 date: 2026-08-25
 ---
 
-# Resume note
+# Per-service harness pass
 
-Branch `feat/per-service-harness`. **60 files staged, nothing committed.**
-Review the diff before committing — several changes are behaviour-affecting.
+Branch `feat/per-service-harness` → PR #264 into `dev`. Committed and pushed.
 
-## Where it stopped
+## The gate, end to end
 
-`bash cbx.sh gate demo` was mid-run and had passed, in order:
+`bash cbx.sh gate demo` → **PASS**, every surface the box can reach:
 
-    venv · up · quick · contract · tf · test · sql · face
+    venv · up · quick · contract · tf · test · sql · face · e2e · rn · ios · android
+    specs: journey · journey-blur · journey-selfie · web-sdk · dashboard
 
-Remaining, unverified this run: `e2e · rn · ios · android`, then the five spec
-projects `journey · journey-blur · journey-selfie · web-sdk · dashboard`.
+`e2e` runs all five legs under `E2E_REQUIRE_ALL=1`, so a skipped leg is a
+failure rather than a line nobody reads.
 
-**Next command:** `bash cbx.sh gate demo` (it boots `up` + `quick` itself).
-If the box has a stale stack: `bash cbx.sh down demo` first.
+The gate names four things it does **not** run, each with its reason, rather
+than passing over them: iOS past the Linux half and the Android instrumented
+suite (both hardware — macOS and `/dev/kvm`), `cbx.sh apk` (no extra coverage
+over the compile `android` just did), and `cbx.sh api-contract` (red for a
+pre-existing reason, below).
 
-## Verified on the box this pass
+## What this pass closed
 
-- `cbx.sh ios` — the iOS SDK now drives the **real `/j`** on Linux (20 tests,
-  2 skipped, was 3). Container runs `--network host` with `VERITAS_IOS_API_URL`.
-- `cbx.sh android` — new `LiveJourneyTest` drives the real `/j` from the JVM,
-  the Android twin of the iOS one. It caught three real contract mismatches
-  before it went green, so it is not a test that cannot fail.
-- `cbx.sh rn` — the RN bridge's 974 lines of Kotlin now compile
-  (`settings.gradle` + `gradle.properties` + jvmTarget 17). Compiled by nothing
-  before this.
-- `cbx.sh face` — `/liveness-match` is gated for the first time: MiniFASNet
-  scores, and it refuses a pasted-photo selfie.
-- `cbx.sh quick` / `up` — both were **hanging forever** (bare `setsid` left the
-  daemon a child of the script, so ssh never returned). Fixed with
-  `setsid --fork`; this is what blocked `gate` at step two.
+- **The RN bridge's Kotlin half** — 908 lines plus 66 of androidTest belonged to
+  no Gradle build. It is normally compiled inside a generated RN host app that
+  is never committed, so a syntax error shipped past everything. Standalone
+  `settings.gradle`; `cbx.sh rn` builds it.
+- **Both native SDKs now drive the real `/j`.** Every other SDK test is scored
+  by a fake this repo also wrote, so a field or status rename in `services/api`
+  broke the SDKs with all gates green. iOS's live test was fenced behind
+  `#if os(iOS)` though nothing in its body needs iOS; Android's `LiveJourneyTest`
+  is its twin. Neither needs a device.
+- **`/liveness-match` is gated at all** — and it found that passive PAD was dead
+  in production (see below).
+- **The deploy path can turn a build red.** `migrate` and `smoke` had no
+  `set -e`, so a failing migration or smoke test deployed green.
+- **`cbx.sh quick`/`up` no longer hang forever.** `setsid(1)` only forks when it
+  is already a process group leader, so the daemon stayed a child of the script
+  and ssh never returned. This was blocking `gate` at step two.
 
-## Not done / open
+## Still open
 
-1. **The gate has not completed end to end.** That is the one thing left.
-2. **`docs/` (the public HTML spec suite) was not touched.** At least three
-   pages are now stale: `docs/index.html:207` and `:872` (the analytics cron
-   job — it did not exist, now exists and is hourly), and `docs/api.html`'s
-   sandbox-fixture table, which omits `challenge` even though `pipeline.py`
-   implements it and two tests now depend on it. CLAUDE.md says `docs/` is the
-   source of truth and must move in the same PR.
-3. **`e2e/api-contract.sh` will surface new findings** — `/v1/credentials/*` is
-   now published in the OpenAPI document, so schemathesis can finally see it.
-4. **`scripts/promote.sh` is still entirely unexercised.** `--to-latest=$pct`
-   was never a valid gcloud flag, so the 10→50→100 promotion has never once
-   run. Fixed, but trust nothing there until the dev/prod split is wired.
-5. **`spa-server.py` binds `0.0.0.0`.** Same as the `http.server` it replaced,
-   and the box firewalls those ports (checked), so it is not exposed — but
-   CLAUDE.md says never bind public ports, so it should become `127.0.0.1`.
+1. **`e2e/api-contract.sh` is red, and now has more to say.** `/v1/credentials/*`
+   is published in the OpenAPI document for the first time, so schemathesis can
+   finally generate cases for it. The pre-existing failure — the published
+   schema under-declares its own 400/404 responses on operations documented as
+   `200, 422` — is a real finding about the contract integrators build against.
+   Read the failures; do not widen the checks to silence them.
+2. **`scripts/promote.sh` is entirely unexercised.** `--to-latest=$pct` was never
+   a valid gcloud flag (it is a boolean), so the 10→50→100 traffic shift aborted
+   on its first iteration and has never once run. Fixed, but trust nothing there
+   until the dev/prod split is actually wired.
+3. **The accept side of liveness has no gate anywhere** and cannot get one from
+   these fixtures — every face here is GAN-generated and flat, and PAD is right
+   to refuse all of them. Only a genuine live capture would close it.
 
 ## Product bugs found and deliberately NOT changed
 
-Each changes something a tenant or applicant sees, so they are decisions, not
-edits:
+Each alters what a tenant or applicant sees, so they are decisions, not edits:
 
 - `services/api/app/routers/v1.py:126` — `cancel_existing` crosses the
   sandbox/live boundary: `list_sessions(..., live=None)` means a **test**-key
   create with a matching reference cancels a **live** session. One-line fix
-  (`live=key["live"]`), but it changes tenant-visible behaviour.
-- `services/api/app/routers/v1.py:436` — `POST /v1/sessions/{id}/cancel`
-  returns an unhandled **500** for a session in `review` or `deciding`
-  (no CANCELED edge in `state.ALLOWED`). The fix is genuinely ambiguous: add
-  the edge (an operator's session can be cancelled under them) or return 409
-  (a tenant-visible status change).
-- `services/face` — passive PAD **was dead in production**: a single frame was
-  handed to an adapter that required two, so MiniFASNet returned `None` on
-  every call and `liveness` was really RetinaFace detection confidence, which a
-  printed photo maxes out. This one WAS fixed, and it changes real applicant
-  liveness verdicts — land it deliberately.
+  (`live=key["live"]`), but it is tenant-visible.
+- `services/api/app/routers/v1.py:436` — `POST /v1/sessions/{id}/cancel` returns
+  an unhandled **500** for a session in `review` or `deciding` (no CANCELED edge
+  in `state.ALLOWED`). The fix is genuinely ambiguous: add the edge (an
+  operator's session can be cancelled out from under them) or return 409 (a
+  tenant-visible status change).
+
+One that **was** fixed, and needs landing deliberately because it changes real
+applicant liveness verdicts: `services/face` handed `_pad.evaluate()` a single
+frame while the adapter required two, so MiniFASNet returned `None` on every
+call and `liveness` was really RetinaFace detection confidence — which a printed
+photo maxes out. The response reported `pad: minifasnet` off `Path.is_file()`
+the whole time.
 
 ## Things learned that cost real runs
 
 - `fixtures/realistic/selfies/*.jpg` are unusable for face work: the head fills
-  the frame and SCRFD misses a face that large. Measured against the container:
-  0 detections at 100% of frame, 0.88–0.90 once padded to 67%. Use
-  `e2e/fixtures/make-selfie-frames.py`.
-- The **accept** side of liveness has no gate anywhere and cannot get one from
-  these fixtures — every face here is GAN-generated and flat, and PAD is right
-  to refuse all of them. A genuine live capture is the only thing that would.
+  the frame and SCRFD misses a face that large relative to its input. Measured
+  against the container — 0 detections at 100% of frame, 0.88–0.90 once padded
+  to 67%. Use `e2e/fixtures/make-selfie-frames.py`, which letterboxes with real
+  headroom the way a front camera does.
 - `"challenge"` in a session reference is load-bearing: it is the sandbox
-  fixture selector (`pipeline.py`) that makes `/j/face` issue a turn prompt.
+  fixture selector (`services/api/app/pipeline.py`) that makes the first
+  `/j/face` answer with a turn prompt. Both SDK live-journey tests depend on it,
+  and it is now in `docs/api.html` where integrators can find it.
+- A backtick inside a double-quoted ssh payload runs on the **box**; `$PATH` in
+  one expands on the **laptop**. Both shipped as bugs in `cbx.sh` this pass and
+  neither is caught by `bash -n`.
 
 ## Still hardware, not harness
 
-iOS past the Linux half (Xcode/Simulator/device → @nasifsafwan), Android
-instrumented tests and the RN Maestro flow (both need an emulator or a phone;
-the box has no `/dev/kvm`). `sdks/scripts/rn-e2e.sh` is new — it gives the RN
-device e2e a runnable entry point for the first time.
+iOS past the Linux half (Xcode, Simulator, device → @nasifsafwan), the Android
+instrumented suite, and the RN Maestro flow — the last two need an emulator or a
+phone and the box has no `/dev/kvm`. `sdks/scripts/rn-e2e.sh` is new: it gives
+the RN device e2e a runnable entry point for the first time, and fails closed on
+every prerequisite instead of exiting 0.
