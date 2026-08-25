@@ -45,8 +45,14 @@ def emulated() -> bool:
     """floci-gcp via STORAGE_EMULATOR_HOST: real GCS client code and real V4
     signed URLs, local bytes. The only difference from the cloud is the host
     the URLs point at (settings().storage_public_host) and the key they are
-    signed with (_emulator_signer)."""
-    return bool(os.environ.get("STORAGE_EMULATOR_HOST"))
+    signed with (_emulator_signer).
+
+    Quick mode is NOT emulated: `objects()` hands back MemoryObjects there, so
+    there is no GCS client to emulate against. Without this clause, a quick-mode
+    process that merely inherited STORAGE_EMULATOR_HOST from its shell died at
+    import — `MemoryObjects` has no `_client` (app/main.py's bucket seeding).
+    """
+    return bool(os.environ.get("STORAGE_EMULATOR_HOST")) and not settings().local
 
 
 _emulator_creds = None

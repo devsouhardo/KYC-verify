@@ -184,6 +184,10 @@ jobs:
           cd services/api
           VERITAS_LOCAL=0 VERITAS_SEED=1 VERITAS_CORS=1 \
             nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/api.log 2>&1 &
+          # STORAGE_EMULATOR_HOST is deliberately left set here: quick mode with
+          # the emulator host exported used to kill the process at import
+          # (MemoryObjects has no _client), so this run is also the regression
+          # guard for it. The DSN goes, though — quick mode is in-memory.
           env -u VERITAS_SQL_DSN VERITAS_LOCAL=1 VERITAS_SEED=1 VERIFY_BASE_URL=http://localhost:8088 \
             nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 >/tmp/quick.log 2>&1 &
           for port in 8000 8001; do
