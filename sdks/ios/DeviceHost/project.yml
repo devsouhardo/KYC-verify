@@ -1,0 +1,35 @@
+name: VeritasSDKDeviceHost
+options:
+  bundleIdPrefix: com.veritas.devicehost
+  deploymentTarget:
+    iOS: "14.0"
+packages:
+  VeritasSDK:
+    path: ..
+targets:
+  VeritasSDKDeviceHost:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.veritas.devicehost
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 5TG2DC4GHT
+  VeritasSDKDeviceHostTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../Tests/VeritasSDKTests/VeritasSDKTests.swift
+    dependencies:
+      - target: VeritasSDKDeviceHost
+      - package: VeritasSDK
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.veritas.devicehost.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 5TG2DC4GHT
