@@ -30,5 +30,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("port", type=int)
     ap.add_argument("-d", "--directory", default=".")
+    # Loopback by default, unlike `python3 -m http.server`, which binds 0.0.0.0.
+    # The shared box serves tuiber.com production and CLAUDE.md forbids binding
+    # a public port there; nothing needs more than loopback anyway — the tunnel
+    # ssh -L's to localhost, and Playwright runs on the box itself.
+    ap.add_argument("--bind", default="127.0.0.1")
     args = ap.parse_args()
-    test(partial(SPAHandler, directory=args.directory), port=args.port)
+    test(partial(SPAHandler, directory=args.directory), port=args.port, bind=args.bind)
