@@ -27,7 +27,10 @@ const withCamera = (file: string) => ({
       `--use-file-for-fake-video-capture=${file}`,
     ],
   },
-  permissions: ["camera"] as const,
+  // Not `as const`: readonly ["camera"] is not assignable to the mutable
+  // string[] Playwright's `use` wants, and it made every camera project a
+  // type error the moment anything typechecked this file.
+  permissions: ["camera"],
 });
 
 export default defineConfig({
@@ -61,6 +64,16 @@ export default defineConfig({
       name: "journey-blur",
       testMatch: /journey-blur\.spec\.ts/,
       use: { ...devices["Pixel 7"], ...withCamera(BLUR_CAMERA), baseURL: GUI },
+    },
+    {
+      // Needs: the same compose stack. The selfie burst, the server's turn
+      // prompt, and the camera-less fallback. Same fake camera as `journey` on
+      // purpose: what is asserted is that frames leave the browser and reach
+      // the bucket, not whose face is in them — a vk_test_ session is scored
+      // from sandbox fixtures and the face container never sees these frames.
+      name: "journey-selfie",
+      testMatch: /journey-selfie\.spec\.ts/,
+      use: { ...devices["Pixel 7"], ...withCamera(CAMERA), baseURL: GUI },
     },
     {
       // Needs: the same compose stack. Screenshots the embed and its event log.

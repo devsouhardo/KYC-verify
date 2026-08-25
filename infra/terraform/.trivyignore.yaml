@@ -1,0 +1,17 @@
+# Reviewed exceptions. Every entry carries a statement and an expired_at, and
+# trivy re-reports the finding the day the date passes — the deadline is
+# enforced by the gate instead of being a comment nobody reads. That is also
+# why this is .yaml and passed with --ignorefile: the plain .trivyignore format
+# has no expiry field, so its "Revisit by" line was decoration.
+misconfigurations:
+  - id: AVD-GCP-0017
+    statement: >-
+      Cloud SQL instance has a public IPv4. Real finding, not noise: the
+      hardened shape is ipv4_enabled = false behind private services access.
+      Today the instance has a public IP with ZERO authorized networks, and
+      every client reaches it through the Cloud SQL connector
+      (cloud-sql-python-connector, IAM-gated), so there is no network path in
+      without credentials. Closing it properly means standing up a VPC +
+      private services access and re-pointing the connector, which is its own
+      change with its own blast radius.
+    expired_at: 2026-11-30

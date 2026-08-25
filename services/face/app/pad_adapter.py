@@ -7,7 +7,7 @@ import math
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 import cv2
 import numpy as np
@@ -18,47 +18,6 @@ from app.liveness_schemas import AnalyzedLivenessFrame, PadResult
 
 class PassivePadUnavailable(RuntimeError):
     """Raised when passive PAD is required but its provider cannot be initialized."""
-
-
-class PassivePadAdapter(Protocol):
-    model_name: str
-    provider_name: str
-
-    def ensure_ready(self) -> None:
-        ...
-
-    def evaluate(self, frames: list[AnalyzedLivenessFrame]) -> PadResult:
-        ...
-
-
-class MockPassivePadAdapter:
-    model_name = "mock-pad-v0"
-    provider_name = "mock"
-
-    def __init__(self, settings: Settings) -> None:
-        self.settings = settings
-
-    def ensure_ready(self) -> None:
-        return None
-
-    def evaluate(self, frames: list[AnalyzedLivenessFrame]) -> PadResult:
-        if not self.settings.enable_passive_pad:
-            return PadResult(
-                enabled=False,
-                provider=self.provider_name,
-                score=None,
-                decision="not_run",
-                model=self.model_name,
-                warnings=[],
-            )
-        return PadResult(
-            enabled=True,
-            provider=self.provider_name,
-            score=None,
-            decision="inconclusive",
-            model=self.model_name,
-            warnings=["passive_pad_mock_provider"],
-        )
 
 
 @dataclass(frozen=True)
@@ -104,7 +63,15 @@ class MiniFasNetOnnxAdapter:
             else:
                 warnings.append("passive_pad_non_finite_output")
 
-        if len(scores) < 2:
+        # One scored frame is a verdict. The `< 2` floor here was written for a
+        # caller that hands evaluate() a whole burst; the only caller is
+        # main.py:_pad_score, which scores frames one at a time in a thread pool
+        # and takes its own top-3 mean across them. So the floor made every call
+        # return score=None and MiniFASNet never once produced a liveness
+        # verdict — passive liveness was silently detector confidence, which a
+        # printed photo maxes out. Measured, not assumed: restore the `< 2`
+        # and tests/test_pad_adapter.py's two single-frame cases go red.
+        if not scores:
             return PadResult(
                 enabled=True,
                 provider=self.provider_name,
@@ -232,14 +199,3 @@ def softmax(values: np.ndarray) -> np.ndarray:
     if not math.isfinite(denominator) or denominator <= 0:
         raise ValueError("Passive PAD output cannot be normalized.")
     return exponentials / denominator
-
-
-def build_pad_adapter(settings: Settings) -> PassivePadAdapter:
-    provider = settings.passive_pad_provider.strip().lower()
-    if not settings.enable_passive_pad or provider == "mock":
-        if provider not in {"mock", "minifasnet"}:
-            raise PassivePadUnavailable(f"Unsupported passive PAD provider: {provider}")
-        return MockPassivePadAdapter(settings)
-    if provider == "minifasnet":
-        return MiniFasNetOnnxAdapter(settings)
-    raise PassivePadUnavailable(f"Unsupported passive PAD provider: {provider}")

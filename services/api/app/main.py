@@ -90,7 +90,13 @@ _openapi_v1: dict | None = None
 def public_openapi():
     """Public machine-readable spec for the customer API only — what partners
     codegen clients from. /j, /d and /internal are internal surfaces and stay
-    out of it (interactive docs remain disabled outside local, see above)."""
+    out of it (interactive docs remain disabled outside local, see above).
+
+    Every router that mounts a /v1 path has to be named here by hand, and one
+    was not: the six live /v1/credentials operations were missing from this
+    document, so integrators could not codegen them and e2e/api-contract.sh
+    generated zero cases against them. test_openapi.py now diffs this against
+    the app's own schema, so a third router cannot go missing the same way."""
     global _openapi_v1
     if _openapi_v1 is None:
         from fastapi.openapi.utils import get_openapi
@@ -99,7 +105,7 @@ def public_openapi():
             title="Veritas API",
             version="v1",
             description=f"Customer API. Human-readable reference: {DOCS_URL}",
-            routes=v1.router.routes,
+            routes=v1.router.routes + credentials.router.routes,
         )
     return _openapi_v1
 

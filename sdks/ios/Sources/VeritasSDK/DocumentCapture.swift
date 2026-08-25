@@ -137,39 +137,6 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
         }
     }
 
-    /// Upload an already encoded still. It is internal in spirit but public so
-    /// an app with a custom camera can still use the same gate and signed PUT.
-    public func upload(
-        kind: String,
-        jpeg: Data,
-        docType: String? = nil,
-        corners: [(Double, Double)]? = nil,
-        continuationStage: OfflineContinuationStage = .extract,
-        completion: @escaping (Result<Quality, Error>) -> Void
-    ) {
-        lastBufferWasPurged = false
-        let buffer = UploadBuffer(jpeg)
-        let quality = policy.map { CaptureQuality.measureJpeg(buffer.data, policy: $0) }
-            ?? Quality(blurVariance: 0, glareRatio: 0, warnings: [])
-        guard quality.ok else {
-            buffer.purge()
-            lastBufferWasPurged = buffer.isPurged
-            finish(.success(quality), completion: completion)
-            return
-        }
-
-        client.putOrQueue(kind: kind, docType: docType, corners: corners, jpeg: buffer.data, queue: offlineQueue,
-                          stage: continuationStage) { [weak self] result in
-            guard let self else { return }
-            buffer.purge()
-            self.lastBufferWasPurged = buffer.isPurged
-            switch result {
-            case .success: self.finish(.success(quality), completion: completion)
-            case .failure(let error): self.finish(.failure(error), completion: completion)
-            }
-        }
-    }
-
     public func release() {
         stop()
         sessionQueue.sync {
@@ -214,17 +181,14 @@ public final class DocumentCapture: NSObject, AVCaptureVideoDataOutputSampleBuff
                         continuationStage: pending.3, completion: pending.4)
         }
     }
-
-    private func finish(_ result: Result<Quality, Error>, completion: @escaping (Result<Quality, Error>) -> Void) {
-        DispatchQueue.main.async { completion(result) }
-    }
 }
 
 #else
 
 /// Linux can build and run the package's arithmetic/HTTP tests, but has no
-/// AVFoundation camera runtime. Keep the upload API available for that build;
-/// the iOS target above supplies the real camera implementation.
+/// AVFoundation camera runtime, so every camera entry point throws here. The
+/// upload path itself is not duplicated: it lives once in the extension below,
+/// which binds to whichever of these two declarations was compiled.
 public final class DocumentCapture {
     public let client: JourneyClient
     public let policy: QualityPolicy?
@@ -257,7 +221,21 @@ public final class DocumentCapture {
         _ = continuationStage
         completion(.failure(CaptureError.cameraUnavailable))
     }
+}
 
+#endif
+
+/// One upload path for both platforms. It lived twice — once in the
+/// AVFoundation class, once hand-copied into the Linux one — and the copies were
+/// byte-identical apart from how they delivered the completion, so a fix to
+/// either silently diverged from the other. The two class declarations cannot be
+/// merged (the iOS one subclasses NSObject to be an AVCapture delegate, and an
+/// extension cannot add a superclass), but the body needs nothing from
+/// AVFoundation, so it binds to whichever class was compiled.
+@available(iOS 14.0, macOS 10.15, *)
+extension DocumentCapture {
+    /// Upload an already encoded still. It is internal in spirit but public so
+    /// an app with a custom camera can still use the same gate and signed PUT.
     public func upload(
         kind: String,
         jpeg: Data,
@@ -273,23 +251,30 @@ public final class DocumentCapture {
         guard quality.ok else {
             buffer.purge()
             lastBufferWasPurged = buffer.isPurged
-            completion(.success(quality))
+            finish(.success(quality), completion: completion)
             return
         }
+
         client.putOrQueue(kind: kind, docType: docType, corners: corners, jpeg: buffer.data, queue: offlineQueue,
                           stage: continuationStage) { [weak self] result in
             guard let self else { return }
             buffer.purge()
             self.lastBufferWasPurged = buffer.isPurged
             switch result {
-            case .success: completion(.success(quality))
-            case .failure(let error): completion(.failure(error))
+            case .success: self.finish(.success(quality), completion: completion)
+            case .failure(let error): self.finish(.failure(error), completion: completion)
             }
         }
     }
-}
 
-#endif
+    /// Hosts touch the UI from here, so completions land on the main queue. Note
+    /// for anyone adding a Linux test: that branch used to call back inline, so a
+    /// test that blocks the main thread on a semaphore will now deadlock —
+    /// corelibs XCTest does not drain the main queue.
+    func finish(_ result: Result<Quality, Error>, completion: @escaping (Result<Quality, Error>) -> Void) {
+        DispatchQueue.main.async { completion(result) }
+    }
+}
 
 private final class UploadBuffer {
     var data: Data

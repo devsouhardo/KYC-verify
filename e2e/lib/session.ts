@@ -27,6 +27,24 @@ export async function newSession(request: APIRequestContext, reference: string) 
   return { id: session.id as string, token: String(session.url).split("/s/").pop()! };
 }
 
+/** Drive a session forward through the applicant's own API, no browser.
+    Three specs need a session in a particular STATE — terminal to frame, in
+    review to resolve, at the face step to photograph — and none of them is
+    testing the screens in front of it; `gui-walk.sh` advances the same session
+    with the same calls. Throws on the first refusal, because a silent non-2xx
+    leaves the session a state behind and the spec then fails on a screen it
+    never reached, which reads as a UI bug. */
+export async function advance(
+  request: APIRequestContext,
+  token: string,
+  steps: ("consent" | "extract" | "confirm" | "face")[],
+) {
+  for (const step of steps) {
+    const res = await request.post(`${API}/j/${step}`, { data: { token } });
+    if (!res.ok()) throw new Error(`/j/${step} -> ${res.status()} ${await res.text()}`);
+  }
+}
+
 /** Read the session back through the customer API. Every spec asserts the
     server agrees with the screen — a green UI over a session still sitting in
     `created` is the failure this catches. */

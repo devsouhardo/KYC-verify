@@ -46,7 +46,7 @@ in order of laziness: a plugged-in device on a laptop (what the suite is written
 it defaults to an in-process fake `/j/…`), then Firebase Test Lab if it ever has to
 gate CI, since it is real devices inside the GCP project we already pay for.
 
-## iOS — never on the box, and soon not on CI either
+## iOS — the Linux half on the box, the Apple half on a Mac
 
 Nothing Apple builds on Linux. `sdks/ios` still compiles on `ubuntu-latest` after
 capture landed (G8.4/G8.5) only because every Apple framework sits behind
@@ -57,6 +57,15 @@ GitHub's macOS runners bill at 10× Linux minutes — the gate belongs on
 [@nasifsafwan](https://github.com/nasifsafwan)'s Mac, the only Mac and only iPhone on
 the team. Revisit only if the iOS surface gets big enough that 10× minutes beat a
 human in the loop.
+
+What the box *can* do, and now does: `bash cbx.sh ios <name>` runs
+`swift test` inside a `swift:5.9-jammy` container against `sdks/ios` — the exact
+half CI compiles, 20 tests in ~4 s warm, 3 of them skipping themselves for the
+`#if canImport` reason above. Probed 2026-08-25: the box has no `swift` on PATH
+and never will, but it has Docker, and `sdks/ios/.build` is already a sync
+exclude so nothing leaks back. It is not a substitute for the Mac gate; it is
+the difference between "1200 lines of pure-Foundation Swift have no gate before
+a push" and "they have one".
 
 ## floci-gcp — adopted, together with the signed-URL fallback removal
 
@@ -123,6 +132,11 @@ the CI job shape (fresh DB → alembic → uvicorn → standalone floci) reprodu
 ## Timeline
 
 - **2026-08-24** — probed the box; added the Gradle wrapper + `cbx.sh android`.
+- **2026-08-25** — probed swift-in-Docker (works) and added `cbx.sh ios`;
+  added `sql` (throwaway Postgres on :5434), `face` (the container's own
+  gate), `contract`, `api-contract` and `gate`. `android` now also runs
+  `assembleDebugAndroidTest`, which is the only thing that compiles the
+  instrumented sources.
   Then adopted floci-gcp with the signed-URL fallback removal, added the
   `storage-signed` e2e leg and its pre-main CI gate, taught
   `check-event-contract.py` to read the three SDK sources, and added the

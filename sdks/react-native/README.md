@@ -121,6 +121,20 @@ would publish a podspec pointing at sources the tarball never carried.
 
 ## Contract check
 
+`check-event-contract.py` also pins the two strings the bridge is built on — the
+native module name (`VeritasNative`) and the event channel (`VeritasEvent`) —
+across `src/index.ts`, the Kotlin module, the Swift module and its Objective-C
+registration. Every test here injects a fake native module, so nothing in
+`npm test` ever resolves the real one: without that check a rename in any one of
+the four files shipped a bridge that is dead on device with the suite green.
+
+The Android half compiles on its own (`android/settings.gradle`), which is what
+finally puts its Kotlin in front of a compiler:
+
+```sh
+sdks/android/gradlew -p sdks/react-native/android assembleDebugAndroidTest
+```
+
 From the repository root:
 
 ```sh

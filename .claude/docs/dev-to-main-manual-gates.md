@@ -60,8 +60,9 @@ apply, and only retire it once no pre-split credential is still alive. Cutover o
 `infra/terraform/monitoring.tf:251` — `credential_divergence`. Its condition is
 `{ filter vc_event == 'issued'; filter vc_event == 'approved' } | sub | condition val() > 5`.
 
-`terraform validate` accepts a semantically wrong Monitoring query, and there is no terraform
-step in CI, so nothing has ever executed this one. **Paste it into Metrics Explorer once,
+`terraform validate` accepts a semantically wrong Monitoring query, and neither the `infra`
+CI job (fmt + validate + trivy, offline) nor cloudbuild's `terraform plan` executes an MQL
+query — planning an alert policy does not run it. So nothing has ever executed this one. **Paste it into Metrics Explorer once,
 after the first apply that has produced both `issued` and `approved` points**, and confirm it
 returns a series rather than an error or an empty join. The sibling policies use
 `condition_threshold` and are not at risk; this is the only MQL policy.

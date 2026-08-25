@@ -55,12 +55,28 @@ fi
 # fills them in. Never overwrites a value set out-of-band.
 PROJECT="$PROJECT" "$(dirname "$0")/ensure-secrets.sh"
 
-echo "==> terraform apply"
+# Same shape as cloudbuild.yaml's terraform step, and for the same reason:
+# `apply -auto-approve` against the live project was the first time anyone —
+# human or machine — saw what the change did. CLAUDE.md names this script the
+# manual fallback for the live veritas-serverless project, so it is the path
+# taken when CI is already broken. -out makes the apply run exactly the plan
+# that was printed instead of re-planning a moment later, and applying a saved
+# plan never prompts — dropping `-auto-approve` off a bare apply instead would
+# kill any headless rerun with `error asking for approval: EOF`.
+echo "==> terraform plan"
 (
   cd infra/terraform
+  # This one runs on a laptop, not in a throwaway container, and a plan file
+  # carries resource attributes that have no business sitting in the worktree
+  # (it is not gitignored either). Trap, not a trailing rm: a failed apply is
+  # exactly when it would be left behind.
+  trap 'rm -f tfplan' EXIT
   terraform init -backend-config="bucket=$PROJECT-tfstate" -input=false
-  terraform apply -auto-approve -input=false \
+  terraform plan -input=false -out=tfplan \
     -var-file="envs/$ENV.tfvars" -var "project=$PROJECT" -var "image_tag=$TAG"
+  echo "──────── the plan this deploy is about to apply ────────"
+  terraform show -no-color tfplan
+  terraform apply -input=false tfplan
 )
 
 API_URL=$(cd infra/terraform && terraform output -raw api_url)
@@ -70,9 +86,9 @@ curl -sf "$API_URL/health" && echo
 cat <<NEXT
 
 Done. Remaining manual steps (once):
-  1. Firebase (GUI + rules), from the repo root — firebase.json lives there so
+  1. Firebase (GUI), from the repo root — firebase.json lives there so
      frontend/ stays inside the config's directory (the CLI rejects ../ paths):
-       firebase deploy --project $PROJECT --only hosting,firestore
+       firebase deploy --project $PROJECT --only hosting
      (serves frontend/ + rewrites /api/** to Cloud Run; open /index.html?token=<tok>)
      One-time first: add the project at console.firebase.google.com.
   2. Identity processors (passport/DL) need type enablement in the console once,

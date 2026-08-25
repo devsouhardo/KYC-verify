@@ -754,7 +754,7 @@ def _write_label(doc: dict, decision: dict, user: dict) -> None:
 
 
 @router.get("/risk-labels.csv")
-def export_risk_labels(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+def export_risk_labels(authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
     """Reviewer labels as CSV, newest first — the export a future model trains
     on. Admin only: it is every manual decision this customer has ever made.
 
@@ -767,7 +767,7 @@ def export_risk_labels(authorization: str = Header(default=""), x_dev_customer: 
 
     from fastapi.responses import StreamingResponse
 
-    user = _dashboard_auth(authorization, x_dev_customer)
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
     if user["role"] != "admin":
         raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
     rows = sorted(store().list_by_customer("riskLabels", user["customer_id"]), key=lambda r: r["at"], reverse=True)
@@ -792,12 +792,12 @@ def export_risk_labels(authorization: str = Header(default=""), x_dev_customer: 
 
 
 @router.post("/offboard")
-def offboard(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")):
+def offboard(authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
     """Account offboarding (data-protection doc): bulk-erase every session's
     PII for this customer, tombstones retained. Admin only, irreversible."""
     from app.erasure import erase_session
 
-    user = _dashboard_auth(authorization, x_dev_customer)
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
     if user["role"] != "admin":
         raise HTTPException(403, {"error": {"code": "forbidden", "message": "Admin role required."}})
     erased = sum(

@@ -101,8 +101,11 @@ API_URL=http://10.0.2.2:8000 TEST_KEY=vk_test_localdevlocaldevlocal000 \
 
 `10.0.2.2` is the emulator's route to the host. `GCS_URL` is compose mode's GCP
 emulator (`scripts/dev-local.sh up full`); with it the test reads the uploaded
-object back out of the bucket. Emulators need JDK 21 or older — AGP does not
-run on newer JDKs.
+object back out of the bucket. Every gradle command in this module needs JDK 21
+or older, not just the emulator ones: Kotlin 1.9.24 cannot parse a 4-segment JDK
+version, so `./gradlew build` on JDK 26 fails with `* What went wrong: 26.0.2.1`.
+`gradle/gradle-daemon-jvm.properties` pins the daemon to 21 so that shows up as
+a missing-JDK message instead of a mystery number.
 
 ### Offline queue and 2G path
 
@@ -152,7 +155,7 @@ The `release` Maven publication and in-memory PGP signing hook live in
 gradle publishReleasePublicationToMavenLocal --dry-run
 ```
 
-The Central release job must provide `MAVEN_CENTRAL_USERNAME`,
+A Central release job (none is wired yet) must provide `MAVEN_CENTRAL_USERNAME`,
 `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, and
 `MAVEN_GPG_PASSPHRASE` as CI secrets. The Gradle file reads those environment
 variables only; it contains no fallback credentials. It uploads through

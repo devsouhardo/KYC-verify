@@ -15,11 +15,20 @@ sync:
     - frontend/dist
     - sdks/react-native/node_modules
     - sdks/react-native/lib
+    # One `npm run example:host` leaves a whole React Native app here —
+    # node_modules, Pods, Gradle state — and every cbx.sh call would then
+    # pay for syncing it.
+    - sdks/react-native/example/.generated
     - sdks/android/.gradle
     - sdks/android/build
+    # The RN bridge's Kotlin half now has a standalone gradle build (cbx.sh rn),
+    # so it produces the same churn sdks/android/ does.
+    - sdks/react-native/android/.gradle
+    - sdks/react-native/android/build
     - sdks/ios/.build
     - infra/terraform/.terraform
     - e2e/artifacts
+    - e2e/.schemathesis
     - e2e/fixtures/midv/data
     - e2e/fixtures/golden/local
     - evidence

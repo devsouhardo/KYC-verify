@@ -55,16 +55,21 @@ xcodebuild test -scheme VeritasSDK \
   -destination 'platform=iOS Simulator,name=iPhone 17e'
 ```
 
-The full liveness XCTest can run against a quick dev-local stack after
+The full liveness XCTest is the only one here that drives a real `/j`; the rest
+speak to the in-package `FakeJourneyServer`. It skips unless `VERITAS_IOS_API_URL`
+is set, and it must be run through `swift test` — `xcodebuild` does not forward
+this shell's environment into the Simulator test process, so the same variables
+on an `xcodebuild test` line are inert and the test skips there regardless. After
 `scripts/dev-local.sh up`:
 
 ```sh
 VERITAS_IOS_API_URL=http://127.0.0.1:8000 \
-VERITAS_IOS_API_KEY=vk_test_localdevlocaldevlocal000 \
-xcodebuild test -scheme VeritasSDK \
-  -destination 'platform=iOS Simulator,name=iPhone 17e' \
-  -only-testing:VeritasSDKTests/VeritasSDKTests/testLivenessFlowAgainstDevLocalReachesDecision
+  swift test --filter testLivenessFlowAgainstDevLocalReachesDecision
 ```
+
+Nothing in that test needs iOS, so it also runs on Linux — that is how crabbox
+gets the iOS SDK in front of the real journey (`cbx.sh ios`, against compose).
+`VERITAS_IOS_API_KEY` defaults to the seeded `vk_test_localdevlocaldevlocal000`.
 
 The maintainer-machine Xcode/Simulator route is also documented in the
 [repository contribution guide](../../CONTRIBUTING.md).
