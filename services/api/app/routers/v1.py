@@ -124,9 +124,14 @@ def create_session_for(customer_id: str, live: bool, body: "CreateSession") -> d
         raise HTTPException(429, {"error": {"code": "usage_cap_exceeded", "message": "Monthly verification cap reached; raise it in the dashboard."}})
 
     if body.cancel_existing and body.reference:
-        for s in store().list_sessions(key["customer_id"], None, 100):
+        # Same mode only: a test key retrying a reference must never cancel a
+        # live applicant's session (the sandbox/live boundary is the key's).
+        for s in store().list_sessions(key["customer_id"], None, 100, live=key["live"]):
             if s["reference"] == body.reference and s["status"] not in state.TERMINAL:
-                state.transition(store(), s["id"], state.CANCELED)
+                try:
+                    state.transition(store(), s["id"], state.CANCELED)
+                except state.BadTransition:
+                    pass  # deciding: the machine is mid-verdict; leave it to finish
 
     if body.mode not in ("full", "fast_pass"):
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "mode must be full or fast_pass."}})
@@ -438,7 +443,12 @@ def cancel(session_id: str, key=Depends(scoped("sessions"))):
     doc = _own_session(session_id, key)
     if doc["status"] in state.TERMINAL:
         raise HTTPException(409, {"error": {"code": "session_terminal", "message": "Already final."}})
-    state.transition(store(), session_id, state.CANCELED)
+    try:
+        state.transition(store(), session_id, state.CANCELED)
+    except state.BadTransition:
+        # `deciding` is the one non-terminal status with no cancel edge: the
+        # verdict is being written this instant. Used to be an unhandled 500.
+        raise HTTPException(409, {"error": {"code": "bad_state", "message": "Session is deciding; read its result instead."}})
     return {"id": session_id, "status": state.CANCELED}
 
 

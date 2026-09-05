@@ -669,3 +669,35 @@ def test_cancel_and_cancel_existing(key):
     assert second.status_code == 201
     assert store().get("sessions", first)["status"] == "canceled"
     assert store().get("sessions", second.json()["id"])["status"] == "created"
+
+
+def test_cancel_existing_never_crosses_the_sandbox_live_line(key):
+    """A test key retrying a reference used to cancel the customer's LIVE
+    session with the same reference (list_sessions(..., live=None))."""
+    store().put("sessions", "vs_live_same_ref", {
+        "id": "vs_live_same_ref", "customer_id": "cus_p", "live": True, "level": "lv_p",
+        "status": "doc_captured", "reference": "shared-ref", "extraction": {"fields": {}},
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    r = client.post("/v1/sessions", json={"level": "lv_p", "reference": "shared-ref", "cancel_existing": True},
+                    headers=auth(key))
+    assert r.status_code == 201
+    assert store().get("sessions", "vs_live_same_ref")["status"] == "doc_captured"
+
+
+def test_cancel_from_review_and_deciding_never_500(key):
+    """POST /cancel raised an unhandled 500 for review and deciding (no edge in
+    state.ALLOWED). Review is now cancelable — a tenant withdrawing a case —
+    and deciding answers 409 bad_state, the one instant a verdict is landing."""
+    sid = client.post("/v1/sessions", json={"level": "lv_p", "reference": "review-cancel"},
+                      headers=auth(key)).json()["id"]
+    store().update_session(sid, lambda d: {**d, "status": "review"})
+    r = client.post(f"/v1/sessions/{sid}/cancel", headers=auth(key))
+    assert r.status_code == 200 and store().get("sessions", sid)["status"] == "canceled"
+
+    sid2 = client.post("/v1/sessions", json={"level": "lv_p", "reference": "deciding-cancel"},
+                       headers=auth(key)).json()["id"]
+    store().update_session(sid2, lambda d: {**d, "status": "deciding"})
+    r = client.post(f"/v1/sessions/{sid2}/cancel", headers=auth(key))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "bad_state"
+    assert store().get("sessions", sid2)["status"] == "deciding"
