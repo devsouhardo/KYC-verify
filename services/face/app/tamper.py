@@ -186,28 +186,38 @@ def ela_hotspot_signal(ctx: TamperContext) -> float:
 # disjoint locations = a repeating design element, dropped; none = foreign
 # content (kind splicing).
 # ponytail: thresholds tuned against the real e2e/fixtures/tamper set. The
-# previous tuning (PASTE_STEP_MIN=13, PASTE_STEP_QUIET unused) localized
-# 19/40 real tampered fixtures but flagged 14/60 genuine photo-tier
-# fixtures — capture blur turns high-contrast printed edges into 2-3px
-# ramps whose CENTER pixel still clears the hard-step ratio test even
-# though its immediate neighbor carries real gradient of its own, unlike a
-# true 1px digital paste seam which sits in noise-level gradient on both
-# sides. Wiring PASTE_STEP_QUIET in (an absolute floor on that neighbor,
-# previously defined but never used) plus a higher PASTE_STEP_MIN and a
-# looser PASTE_COV_TOTAL clears every genuine false positive (0/60) at the
-# cost of recall: 9/40 real tampered fixtures localize at IoU>=0.3 (down
-# from 19/40) — the false positives and the surviving true detections
-# overlapped too much in step sharpness to separate without this recall
-# cost (see the module's calibration notes in the G2.3 fix PR). Zero
-# false positives on a KYC path outranks recall; raising recall back up
-# without reopening this gap is the next iteration here.
+# first tuning (PASTE_STEP_MIN=13, PASTE_STEP_QUIET unused) localized 19/40
+# real tampered fixtures but flagged 14/60 genuine photo-tier fixtures —
+# capture blur turns high-contrast printed edges into 2-3px ramps whose
+# CENTER pixel still clears the hard-step ratio test even though its
+# immediate neighbor carries real gradient of its own, unlike a true 1px
+# digital paste seam which sits in noise-level gradient on both sides. The
+# G2.3 fix wired PASTE_STEP_QUIET in as a PER-PIXEL floor on that neighbor,
+# which cleared every false positive (0/60) but cost recall: 9/40, and no
+# clean-tier splice at all. G2.7 found why the asymmetry ran that way: the
+# per-pixel floor rejects a seam pixel whenever a text stroke happens to sit
+# beside it, and a paste on a flat (unblurred) render sits among sharp
+# text, while a paste applied to a *photo* sits on blurred, quiet
+# surroundings — so only photographed pastes survived. The ratio and quiet
+# tests are now judged per RUN (the median along a hard-jump run) instead
+# of per pixel: a seam beside sparse text passes, because most of its
+# length is quiet; a capture-blurred printed edge still fails, because its
+# neighbour carries gradient along its whole length. 15/40 localize at
+# IoU>=0.3 (clean tier 3 -> 8, photo tier 6 -> 7), still 0/60 on the
+# genuine set — every genuine paste signal stays under 0.45, and the fused
+# score under 0.5. The looser gate does leave a weak candidate on most
+# genuine fixtures (40/60 score something, none above 0.44) where the
+# per-pixel gate left none, which is why the perfect path's single seam is
+# never allowed to flag on its own. Ceiling on this set: PASTE_STEP_QUIET=34
+# is still clean, 40 flags five genuine fixtures — 30 keeps the margin. Zero
+# false positives on a KYC path outranks recall.
 PASTE_STEP_MIN = 24.0        # min luma jump for a hard step
-PASTE_STEP_CTX = 2.0         # step must exceed ctx * neighboring gradient
-PASTE_STEP_QUIET = 18.0      # ...and the neighborhood itself must be quiet: a
+PASTE_STEP_CTX = 2.0         # step's run-median must exceed ctx * the run-median neighboring gradient
+PASTE_STEP_QUIET = 30.0      # ...and the run-median neighbouring gradient must be under this: a
                              # 1px digital paste seam sits in noise-level
                              # gradient, while a genuine high-contrast edge
                              # blurred by capture optics spreads into its
-                             # neighbors and still passes the ratio test alone
+                             # neighbors along its whole length
 PASTE_RUN_MIN = 10           # min seam run length (px)
 PASTE_MAX_FRAC = 0.6         # seam/rect longer than this fraction of the dim = card frame
 PASTE_LONE_GAP = 3           # companion step within this many px = drawn line, not a seam
@@ -219,7 +229,9 @@ PASTE_COV_EDGE = 0.35        # per-edge seam coverage to count as strong
 PASTE_COV_TOTAL = 0.35       # mean perimeter coverage to keep a candidate
 PASTE_CONTAIN_MARGIN = 4     # containment window offset past the rect corner
 PASTE_CONTAIN_MAX = 0.25     # max step density just past the corners
-PASTE_MISMATCH_MIN = 12.0    # min inside-vs-outside boundary disagreement
+PASTE_MISMATCH_MIN = 25.0    # min inside-vs-outside boundary disagreement; the one
+                             # genuine photo fixture the run-level gate let
+                             # through had three quiet seams and a mismatch of 23
 PASTE_MIN_W, PASTE_MIN_H, PASTE_MIN_AREA = 16, 9, 250
 PASTE_TM_CLONE = 0.90        # template-match score to call the twin a clone source
 PASTE_TM_REPEAT = 0.85       # match blobs above this count toward "repeating design"
@@ -228,19 +240,40 @@ PASTE_MAX_RUNS = 400         # cap seam runs on very large images (O(runs^2) pai
 
 
 def _step_maps(gray: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Boolean maps of hard horizontal / vertical steps: a large jump between
-    adjacent rows/cols that is NOT part of a wider gradient ramp, AND whose
-    immediate neighbor is itself quiet (PASTE_STEP_QUIET) — a 1px digital
-    paste seam sits in noise-level gradient on both sides, while a genuine
+    """Boolean maps of hard horizontal / vertical steps: runs of a large jump
+    between adjacent rows/cols that are NOT part of a wider gradient ramp and
+    whose immediate neighbour is quiet — judged per run, not per pixel. A 1px
+    digital paste seam sits in noise-level gradient along most of its length
+    even where a text stroke touches it here and there; a genuine
     high-contrast edge blurred by capture optics spreads its jump across
-    several px, so its neighbor still carries real gradient of its own and
-    can pass the CTX ratio test alone without this absolute floor."""
+    several px along its whole length, so the run-median of its neighbour's
+    gradient is high and the run fails. Per-pixel judging (the G2.3 gate)
+    threw the seam away at every stroke it passed."""
     dy = np.abs(np.diff(gray, axis=0))
     dx = np.abs(np.diff(gray, axis=1))
     ctx_y = np.maximum(np.roll(dy, 1, axis=0), np.roll(dy, -1, axis=0))
     ctx_x = np.maximum(np.roll(dx, 1, axis=1), np.roll(dx, -1, axis=1))
-    return ((dy > PASTE_STEP_MIN) & (dy > PASTE_STEP_CTX * (ctx_y + 1)) & (ctx_y < PASTE_STEP_QUIET),
-            (dx > PASTE_STEP_MIN) & (dx > PASTE_STEP_CTX * (ctx_x + 1)) & (ctx_x < PASTE_STEP_QUIET))
+    height, width = gray.shape
+    step_y = np.zeros_like(dy, dtype=bool)
+    step_x = np.zeros_like(dx, dtype=bool)
+    hard_y, hard_x = dy > PASTE_STEP_MIN, dx > PASTE_STEP_MIN
+    for y in range(dy.shape[0]):
+        for a, b in _runs_1d(hard_y[y], PASTE_RUN_MIN, int(PASTE_MAX_FRAC * width)):
+            if _quiet_run(dy[y, a:b], ctx_y[y, a:b]):
+                step_y[y, a:b] = hard_y[y, a:b]
+    for x in range(dx.shape[1]):
+        for a, b in _runs_1d(hard_x[:, x], max(6, PASTE_RUN_MIN // 2), int(PASTE_MAX_FRAC * height)):
+            if _quiet_run(dx[a:b, x], ctx_x[a:b, x]):
+                step_x[a:b, x] = hard_x[a:b, x]
+    return step_y, step_x
+
+
+def _quiet_run(jump: np.ndarray, neighbour: np.ndarray) -> bool:
+    """The run-level form of the two per-pixel tests: the seam's jump must
+    dominate the neighbouring gradient by PASTE_STEP_CTX, and that gradient
+    must be quiet, both taken as medians along the run."""
+    quiet = float(np.median(neighbour))
+    return quiet < PASTE_STEP_QUIET and float(np.median(jump)) > PASTE_STEP_CTX * (quiet + 1)
 
 
 def _runs_1d(mask: np.ndarray, min_len: int, max_len: int) -> list[tuple[int, int]]:
@@ -355,6 +388,18 @@ def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
             return
         covs = [c for c, _ in edges]
         strong = sum(1 for c, leak in edges if c >= PASTE_COV_EDGE and leak <= PASTE_CONTAIN_MAX)
+        # A paste is a rectangle, so its surviving seams are found on both
+        # axes; strong seams on the top and bottom only, with nothing down
+        # either side, are the printed rules above and below a form field
+        # (the one genuine candidate the run-level gate let through, on five
+        # fixtures from the same template). edges[] is ordered top, bottom,
+        # left, right, minus any that fall off the image.
+        axis = ["y", "y", "x", "x"]
+        if y - 1 < 0:
+            axis.pop(0)
+        if y + h - 1 >= step_y.shape[0]:
+            axis.pop(0 if y - 1 < 0 else 1)
+        strong_axes = {axis[i] for i, (c, leak) in enumerate(edges) if c >= PASTE_COV_EDGE and leak <= PASTE_CONTAIN_MAX}
         total = float(np.mean(covs))
         support = sum(1 for c in covs if c >= 0.15)
         mismatch = _boundary_mismatch(gray, x, y, w, h)
@@ -380,7 +425,7 @@ def _paste_candidates(gray: np.ndarray) -> list[tuple[float, list[int]]]:
         # the whole length of one side — backed by a higher content-mismatch
         # bar (covers pastes whose other three sides land on similar content)
         support_ok = support >= (len(edges) - 1 if len(edges) >= 3 else len(edges))
-        normal_path = (strong >= 2 and total >= PASTE_COV_TOTAL
+        normal_path = (strong >= 2 and len(strong_axes) == 2 and total >= PASTE_COV_TOTAL
                        and mismatch >= PASTE_MISMATCH_MIN and support_ok)
         # exactly ONE near-full edge (contained): two facing near-full edges
         # with nothing on the other sides is the signature of two separate
