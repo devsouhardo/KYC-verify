@@ -9,6 +9,10 @@ adb install -r "$GITHUB_WORKSPACE/sdks/react-native/example/.generated/VeritasBr
 # gate installs the APK directly, so wire the Debug app to Metro
 # explicitly after the emulator is online.
 adb reverse tcp:8081 tcp:8081
+# The runtime camera prompt is a system dialog that sits over Consent and
+# hides it from Maestro's hierarchy (the iOS leg had the same). Grant it the
+# way a device that already answered would have.
+adb shell pm grant com.veritasbridgehost android.permission.CAMERA
 adb shell screenrecord --bit-rate 8000000 /sdcard/veritas-device-rig.mp4 \
   >"$RUNNER_TEMP/veritas-device-rig/android/screenrecord.log" 2>&1 &
 RECORD_PID=$!
