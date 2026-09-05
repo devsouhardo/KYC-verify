@@ -94,10 +94,12 @@ test("the document picker offers what the level allows, named by the registry", 
   // A passport is one photo; the note says so. Two-sided cards say the other.
   await expect(page.getByText("Just the photo page.")).toHaveCount(1);
   await expect(page.getByText("We'll need the front and back.")).toHaveCount(2);
-  await page.screenshot({ path: "artifacts/g11-5-document-picker.png", fullPage: true });
+  await page.screenshot({ path: "artifacts/g11-5-document-picker.png", fullPage: true, animations: "disabled" });
 
-  // Choosing the passport lands on a capture screen that asks for one side only.
-  await radios.nth(2).check();
+  // Choosing the passport lands on a capture screen that asks for one side
+  // only. The radio input is visually hidden; the card is what a person taps.
+  await page.getByText(boot.document_options[2].name, { exact: true }).click();
+  await expect(radios.nth(2)).toBeChecked();
   await page.getByRole("button", { name: /^continue$/i }).click();
   await expect(page.getByText(/1 of 1|photo page|front/i).first()).toBeVisible();
   await expect(page.getByText(/1 of 2/)).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { advance, API, entryURL, logPageErrors, newSession, result, TEST_KEY } from "../lib/session";
+import { advance, API, DEV_CUSTOMER, entryURL, logPageErrors, newLevel, newSession, result, TEST_KEY } from "../lib/session";
 
 /**
  * The ops dashboard, which had no e2e coverage at all.
