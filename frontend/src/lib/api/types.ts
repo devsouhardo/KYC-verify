@@ -394,6 +394,13 @@ export interface TeamMember {
   status: "active" | "invited";
 }
 
+/** One row of GET /d/team/assignable — what the case-assignment picker
+    shows. Deliberately not a TeamMember: no role, no status. */
+export interface Assignee {
+  uid: string;
+  email: string;
+}
+
 export interface CreateLinkInput {
   level: string;
   reference?: string;

@@ -15,7 +15,8 @@ import {
   StatTile,
   type Segment,
 } from "../../components/dashboard";
-import { api, isApiError, type SessionRow } from "../../lib/api";
+import { api, isApiError, type Assignee, type SessionRow } from "../../lib/api";
+import { assigneeLabel } from "../../lib/assignment";
 import { formatAge, formatDateTime, statusLabel, statusToPill } from "../../lib/format";
 import s from "./SessionsList.module.css";
 
@@ -56,12 +57,13 @@ const BASE_COLUMNS: Column<SessionRow>[] = [
 ];
 
 /** Assignment + SLA age: only meaningful for the review queue, so these are
-    spliced in only when it's shown (initialFilter === "review"). */
-const REVIEW_COLUMNS: Column<SessionRow>[] = [
+    spliced in only when it's shown (initialFilter === "review"). The roster
+    resolves a uid to the same email the detail view's picker shows. */
+const reviewColumns = (roster: Assignee[]): Column<SessionRow>[] => [
   {
     key: "assigned",
     header: "Assigned",
-    render: (r) => <span className="t-caption">{r.assigned_to ?? "Unassigned"}</span>,
+    render: (r) => <span className="t-caption">{assigneeLabel(roster, r.assigned_to)}</span>,
   },
   {
     key: "sla",
@@ -104,8 +106,12 @@ export function SessionsList({ initialFilter = "all", title = "Sessions" }: { in
   const [rows, setRows] = useState<SessionRow[] | null>(null);
   const [usage, setUsage] = useState<Record<string, number> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [roster, setRoster] = useState<Assignee[]>([]);
+  useEffect(() => {
+    if (initialFilter === "review") api.assignableTeam().then(setRoster, () => setRoster([]));
+  }, [initialFilter]);
   // Assignment + SLA age only earn their place on the dedicated review queue.
-  const columns = initialFilter === "review" ? [...BASE_COLUMNS, ...REVIEW_COLUMNS, ...TAIL_COLUMNS] : [...BASE_COLUMNS, ...TAIL_COLUMNS];
+  const columns = initialFilter === "review" ? [...BASE_COLUMNS, ...reviewColumns(roster), ...TAIL_COLUMNS] : [...BASE_COLUMNS, ...TAIL_COLUMNS];
 
   const load = useCallback(async (silent = false) => {
     setError(null);
