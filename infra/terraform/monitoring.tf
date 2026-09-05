@@ -167,6 +167,7 @@ resource "time_sleep" "logs_metrics_propagate" {
   depends_on = [
     google_logging_metric.watchlist_age, google_logging_metric.vc_volume,
     google_logging_metric.usage_report_warnings, google_logging_metric.rate_limit_fail_open,
+    google_logging_metric.security_events,
   ]
   create_duration = "10m"
 }
@@ -529,6 +530,55 @@ resource "google_monitoring_alert_policy" "rate_limit_fail_open" {
       }
       comparison      = "COMPARISON_GT"
       threshold_value = 20
+      duration        = "600s"
+    }
+  }
+}
+
+# The security event log (G12.4b, threat model A-4): every line
+# app.auth.security_event prints — failed API-key and dashboard auth, key
+# creation and revocation, webhook config changes, threshold changes, evidence
+# URL issuance, erasures — counted by kind. The alert watches the two failure
+# kinds only: the rest are audit, read on demand, not paged on.
+resource "google_logging_metric" "security_events" {
+  name   = "veritas/security_events"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND jsonPayload.event=\"security\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+    labels {
+      key         = "kind"
+      value_type  = "STRING"
+      description = "api_key_auth_failed | dashboard_auth_failed | key_created | key_revoked | webhook_config_changed | thresholds_changed | evidence_url_issued | erasure"
+    }
+  }
+  label_extractors = { "kind" = "EXTRACT(jsonPayload.kind)" }
+}
+
+resource "google_monitoring_alert_policy" "auth_failures" {
+  depends_on            = [time_sleep.logs_metrics_propagate]
+  display_name          = "auth-failures: API-key or dashboard auth failing far above normal (10m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}auth-failures"
+    mime_type = "text/markdown"
+  }
+  conditions {
+    display_name = "auth failures"
+    condition_threshold {
+      filter = join(" AND ", [
+        "metric.type = \"logging.googleapis.com/user/veritas/security_events\"",
+        "resource.type = \"cloud_run_revision\"",
+        "metric.labels.kind = one_of(\"api_key_auth_failed\", \"dashboard_auth_failed\")",
+      ])
+      aggregations {
+        alignment_period     = "600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 100
       duration        = "600s"
     }
   }

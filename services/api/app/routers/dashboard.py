@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, File, Header, HTTPException, UploadFile
 
 from app import screening, state
+from app.auth import security_event
 from app.config import settings
 from app.db import store
 from app.erasure import screening_record
@@ -29,6 +30,7 @@ def _dashboard_auth(authorization: str = "", dev_customer: str = "", dev_role: s
             raise HTTPException(401, {"error": {"code": "unauthorized", "message": "X-Dev-Customer required locally."}})
         return {"customer_id": dev_customer, "role": dev_role or "admin"}
     if not authorization.startswith("Bearer "):
+        security_event("dashboard_auth_failed", reason="missing")
         raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
     import google.auth.transport.requests
     import google.oauth2.id_token
@@ -40,8 +42,10 @@ def _dashboard_auth(authorization: str = "", dev_customer: str = "", dev_role: s
             audience=settings().project,
         )
     except Exception:
+        security_event("dashboard_auth_failed", reason="invalid_token")
         raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
     if not claims or "customerId" not in claims:
+        security_event("dashboard_auth_failed", reason="no_customer_claim", uid=(claims or {}).get("sub"))
         raise HTTPException(403, {"error": {"code": "forbidden", "message": "No customer claim on this account."}})
     _reject_revoked(claims)
     return {"customer_id": claims["customerId"], "role": claims.get("role", "viewer")}
@@ -57,6 +61,7 @@ def _reject_revoked(claims: dict) -> None:
     treats the 401 as any other: one forced refresh, then sign-out — and the
     refresh fails too, because revocation also killed the refresh token."""
     if int(claims.get("auth_time", 0)) < _ip_valid_since(claims["sub"]):
+        security_event("dashboard_auth_failed", reason="revoked", uid=claims["sub"])
         raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
 
 
@@ -382,6 +387,7 @@ def create_key(body: dict, authorization: str = Header(default=""), x_dev_custom
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": f"Unknown scope; valid: {sorted(SCOPES)} or [\"*\"]."}})
     raw = mint_key(user["customer_id"], live=bool(body.get("live", False)), scopes=scopes)
     store().append_event("keys", {"type": "key_created", "customer_id": user["customer_id"], "prefix": raw[:16]})
+    security_event("key_created", customer_id=user["customer_id"], prefix=raw[:16], live=bool(body.get("live", False)), scopes=scopes)
     return {"key": raw, "prefix": raw[:16], "scopes": scopes}
 
 
@@ -396,6 +402,7 @@ def revoke_key(prefix: str, authorization: str = Header(default=""), x_dev_custo
     rec["revoked"] = True
     store().put("apiKeys", prefix, rec)
     store().append_event("keys", {"type": "key_revoked", "customer_id": user["customer_id"], "prefix": prefix})
+    security_event("key_revoked", customer_id=user["customer_id"], prefix=prefix)
     return {"prefix": prefix, "revoked": True}
 
 
@@ -460,6 +467,7 @@ def session_detail(session_id: str, authorization: str = Header(default=""), x_d
         for name, (bucket, path) in candidates.items():
             if objects().exists(bucket, path):
                 store().append_event(session_id, {"type": "evidence_url_issued", "file": name, "actor": user["customer_id"]})
+                security_event("evidence_url_issued", customer_id=user["customer_id"], session_id=session_id, file=name, actor="dashboard")
                 evidence[name] = objects().signed_get_url(bucket, path)
     return {
         **{k: doc.get(k, {} if k == "tamper" else None) for k in ("id", "status", "reference", "level", "extraction", "face", "decision", "tamper", "created_at", "erased")},
@@ -543,6 +551,7 @@ def d_update_thresholds(level_id: str, body: dict, authorization: str = Header(d
     doc["thresholds"] = {**doc.get("thresholds", {}), **tweaks}
     doc["thresholds_updated"] = {"at": time.time(), "by": user["customer_id"]}
     store().put("levels", level_id, doc)
+    security_event("thresholds_changed", customer_id=user["customer_id"], level_id=level_id, keys=sorted(tweaks))
     return {"id": level_id, "thresholds": doc["thresholds"]}
 
 

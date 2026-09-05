@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from pydantic import BaseModel, Field, field_validator
 
 from app import billing, state
-from app.auth import scoped
+from app.auth import scoped, security_event
 from app.openapi import ERROR_RESPONSES
 from app.config import settings
 from app.db import store
@@ -534,6 +534,8 @@ def patch_level(level_id: str, body: dict, key=Depends(scoped("levels"))):
     _enforce_jurisdictions(key["customer_id"], doc)
     store().put("levels", level_id, doc)
     store().put("audit", new_id("ev"), {"type": "level_changed", "level": level_id, "customer_id": key["customer_id"], "at": _now()})
+    if "thresholds" in body:  # the dashboard's flow-builder save routes through here too
+        security_event("thresholds_changed", customer_id=key["customer_id"], level_id=level_id, keys=sorted(body["thresholds"]))
     return doc
 
 
@@ -570,6 +572,7 @@ def set_webhook(body: WebhookBody, key=Depends(scoped("webhooks"))):
 
     secret = "whsec_" + secrets.token_urlsafe(24)  # reissued on every URL change
     store().put("webhookConfig", config_id(key["customer_id"], key["live"]), {"url": body.url, "events": body.events, "secret": secret})
+    security_event("webhook_config_changed", customer_id=key["customer_id"], live=key["live"], host=body.url.split("//", 1)[1].split("/", 1)[0])
     return {"url": body.url, "events": body.events, "secret": secret}
 
 
@@ -612,6 +615,7 @@ def get_file(file_id: str, key=Depends(scoped("files"))):
     if not rec or rec["customer_id"] != key["customer_id"]:
         raise HTTPException(404, {"error": {"code": "not_found", "message": "No such file."}})
     store().append_event(rec["session_id"], {"type": "evidence_url_issued", "file": file_id})
+    security_event("evidence_url_issued", customer_id=key["customer_id"], session_id=rec["session_id"], file=file_id, actor="api_key")
     return RedirectResponse(objects().signed_get_url(rec["bucket"], rec["path"]), status_code=302)
 
 

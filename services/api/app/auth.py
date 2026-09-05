@@ -3,6 +3,7 @@ stored as sha256(pepper + key) under the key's 8-char prefix (high-entropy keys
 need no bcrypt work factor). Session tokens authenticate the journey."""
 
 import hashlib
+import json
 import secrets
 
 from fastapi import Depends, Header, HTTPException
@@ -39,15 +40,26 @@ def mint_key(customer_id: str, live: bool, scopes: list[str] | None = None) -> s
     return raw
 
 
+def security_event(kind: str, **fields) -> None:
+    """One structured line per security-relevant event (threat model A-4): the
+    shape the `security_events` logs-based metric counts by `kind`, beside
+    vc_volume and rate_limit_fail_open. Ids, prefixes and reasons only — never
+    a token, a raw key or applicant data."""
+    print(json.dumps({"event": "security", "kind": kind, **fields}), flush=True)
+
+
 def require_key(authorization: str = Header(default="")) -> dict:
     """FastAPI dependency -> {customer_id, live, scopes}. 401 on any failure,
-    with an identical body whether the key is absent, unknown, or revoked."""
+    with an identical body whether the key is absent, unknown, or revoked —
+    the caller learns nothing, the security log records which it was."""
     unauthorized = HTTPException(401, {"error": {"code": "unauthorized", "message": "Invalid API key."}})
     if not authorization.startswith("Bearer "):
+        security_event("api_key_auth_failed", reason="missing")
         raise unauthorized
     raw = authorization.removeprefix("Bearer ")
     rec = store().get("apiKeys", raw[:16])
     if not rec or rec["revoked"] or rec["hash"] != hash_key(raw):
+        security_event("api_key_auth_failed", reason="unknown" if not rec else "revoked" if rec["revoked"] else "mismatch", prefix=raw[:16])
         raise unauthorized
     return {"customer_id": rec["customer_id"], "live": rec["live"], "scopes": rec.get("scopes", ["*"])}
 
