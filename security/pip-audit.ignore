@@ -1,0 +1,3 @@
+# pip-audit suppressions — one advisory id per line, with why and until when.
+# Empty is the expected state. Example:
+# GHSA-xxxx-xxxx-xxxx  # not reachable: we never call foo.bar(); revisit 2026-12-01
