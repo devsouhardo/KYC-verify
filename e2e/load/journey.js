@@ -35,6 +35,7 @@ const JOURNEYS_PER_S = Math.max(1, Math.round(RATE / REQUESTS_PER_JOURNEY));
 const DEV_CUSTOMER = __ENV.DEV_CUSTOMER || "cus_local";
 const SEED_KEY = __ENV.TEST_KEY || "vk_test_localdevlocaldevlocal000";
 const PER_KEY_RPS = 8; // under the limiter's 10/s sustained, with headroom
+const V1_CALLS_PER_JOURNEY = 2; // create + result; the /j steps are token-scoped, not key-scoped
 
 export const options = {
   scenarios: {
@@ -54,6 +55,14 @@ export const options = {
   thresholds: {
     dropped_iterations: ["count<1"],
     http_req_failed: ["rate<0.001"],
+    // Per step too, so a failure names its request in the summary instead of
+    // hiding in one aggregate — the first soak's 3.7% was 429s on create.
+    "http_req_failed{step:create}": ["rate<0.001"],
+    "http_req_failed{step:consent}": ["rate<0.001"],
+    "http_req_failed{step:extract}": ["rate<0.001"],
+    "http_req_failed{step:confirm}": ["rate<0.001"],
+    "http_req_failed{step:face}": ["rate<0.001"],
+    "http_req_failed{step:result}": ["rate<0.001"],
     "http_req_duration{step:extract}": ["p(95)<5000"],
     "http_req_duration{step:face}": ["p(95)<6000"],
     http_req_duration: ["p(95)<8000"],
@@ -74,7 +83,7 @@ export function setup() {
   if (!level) fail(`no level for the seed key at ${API}`);
 
   const keys = [SEED_KEY];
-  const wanted = Math.ceil(JOURNEYS_PER_S / PER_KEY_RPS);
+  const wanted = Math.ceil((JOURNEYS_PER_S * V1_CALLS_PER_JOURNEY) / PER_KEY_RPS);
   for (let i = keys.length; i < wanted; i++) {
     const r = http.post(`${API}/d/keys`, JSON.stringify({ live: false }), {
       headers: { ...json, "X-Dev-Customer": DEV_CUSTOMER },
@@ -115,7 +124,10 @@ export function handleSummary(data) {
   const lines = [
     `target ${API}  rate ${RATE} req/s (${JOURNEYS_PER_S} journeys/s)  duration ${DURATION}`,
     `journeys ${m.iterations ? m.iterations.values.count : 0}  http requests ${m.http_reqs ? m.http_reqs.values.count : 0}  dropped ${m.dropped_iterations ? m.dropped_iterations.values.count : 0}`,
-    `error rate ${m.http_req_failed ? (m.http_req_failed.values.rate * 100).toFixed(3) : "n/a"}%  (budget < 0.1%)`,
+    `error rate ${m.http_req_failed ? (m.http_req_failed.values.rate * 100).toFixed(3) : "n/a"}%  (budget < 0.1%)  by step: ` +
+      ["create", "consent", "extract", "confirm", "face", "result"]
+        .map((st) => `${st} ${m[`http_req_failed{step:${st}}`] ? (m[`http_req_failed{step:${st}}`].values.rate * 100).toFixed(2) : "?"}%`)
+        .join("  "),
     `p95 extract ${p95("http_req_duration{step:extract}")} ms (budget 5000)  face ${p95("http_req_duration{step:face}")} ms (budget 6000)  all ${p95("http_req_duration")} ms (alert 8000)`,
     `thresholds ${Object.entries(data.metrics).some(([, v]) => v.thresholds && Object.values(v.thresholds).some((t) => !t.ok)) ? "FAILED" : "passed"}`,
   ];
