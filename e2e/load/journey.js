@@ -4,7 +4,11 @@
 // result. Sandbox sessions short-circuit on the test key, so no uploads: this
 // measures the API, the state machine and the store under load, not Gemini.
 //
-//   RATE      journeys per second, sustained (default 100)
+//   RATE      HTTP requests per second, sustained (default 100). One journey
+//             is six requests, so 100 rps is ~17 applicants a second — 1,000
+//             verifications a minute, sustained, which is the soak the issue
+//             asked for; read it as requests because that is what the API,
+//             the limiter and the alert thresholds are all denominated in.
 //   DURATION  how long (default 10m)
 //   API_URL   the API under test — never production (the workflow refuses it)
 //
@@ -26,6 +30,8 @@ import exec from "k6/execution";
 const API = (__ENV.API_URL || "http://localhost:8001").replace(/\/+$/, "");
 const RATE = Number(__ENV.RATE || 100);
 const DURATION = __ENV.DURATION || "10m";
+const REQUESTS_PER_JOURNEY = 6;
+const JOURNEYS_PER_S = Math.max(1, Math.round(RATE / REQUESTS_PER_JOURNEY));
 const DEV_CUSTOMER = __ENV.DEV_CUSTOMER || "cus_local";
 const SEED_KEY = __ENV.TEST_KEY || "vk_test_localdevlocaldevlocal000";
 const PER_KEY_RPS = 8; // under the limiter's 10/s sustained, with headroom
@@ -34,14 +40,19 @@ export const options = {
   scenarios: {
     journeys: {
       executor: "constant-arrival-rate",
-      rate: RATE,
+      rate: JOURNEYS_PER_S,
       timeUnit: "1s",
       duration: DURATION,
-      preAllocatedVUs: Math.max(20, RATE * 2),
-      maxVUs: Math.max(100, RATE * 10),
+      // Hard cap, on purpose: an API that cannot keep up must show as dropped
+      // iterations (a failed threshold below), not as k6 piling a thousand
+      // VUs onto a shared box until something else dies. Ten seconds of
+      // journeys in flight is already a badly overloaded target.
+      preAllocatedVUs: JOURNEYS_PER_S * 2,
+      maxVUs: JOURNEYS_PER_S * 10,
     },
   },
   thresholds: {
+    dropped_iterations: ["count<1"],
     http_req_failed: ["rate<0.001"],
     "http_req_duration{step:extract}": ["p(95)<5000"],
     "http_req_duration{step:face}": ["p(95)<6000"],
@@ -63,7 +74,7 @@ export function setup() {
   if (!level) fail(`no level for the seed key at ${API}`);
 
   const keys = [SEED_KEY];
-  const wanted = Math.ceil(RATE / PER_KEY_RPS);
+  const wanted = Math.ceil(JOURNEYS_PER_S / PER_KEY_RPS);
   for (let i = keys.length; i < wanted; i++) {
     const r = http.post(`${API}/d/keys`, JSON.stringify({ live: false }), {
       headers: { ...json, "X-Dev-Customer": DEV_CUSTOMER },
@@ -102,8 +113,8 @@ export function handleSummary(data) {
   const m = data.metrics;
   const p95 = (name) => (m[name] && m[name].values ? Math.round(m[name].values["p(95)"]) : "n/a");
   const lines = [
-    `target ${API}  rate ${RATE}/s  duration ${DURATION}`,
-    `journeys ${m.iterations ? m.iterations.values.count : 0}  http requests ${m.http_reqs ? m.http_reqs.values.count : 0}`,
+    `target ${API}  rate ${RATE} req/s (${JOURNEYS_PER_S} journeys/s)  duration ${DURATION}`,
+    `journeys ${m.iterations ? m.iterations.values.count : 0}  http requests ${m.http_reqs ? m.http_reqs.values.count : 0}  dropped ${m.dropped_iterations ? m.dropped_iterations.values.count : 0}`,
     `error rate ${m.http_req_failed ? (m.http_req_failed.values.rate * 100).toFixed(3) : "n/a"}%  (budget < 0.1%)`,
     `p95 extract ${p95("http_req_duration{step:extract}")} ms (budget 5000)  face ${p95("http_req_duration{step:face}")} ms (budget 6000)  all ${p95("http_req_duration")} ms (alert 8000)`,
     `thresholds ${Object.entries(data.metrics).some(([, v]) => v.thresholds && Object.values(v.thresholds).some((t) => !t.ok)) ? "FAILED" : "passed"}`,

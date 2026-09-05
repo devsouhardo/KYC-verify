@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       rate:
-        description: journeys per second
+        description: HTTP requests per second (a journey is six)
         default: "100"
       duration:
         description: k6 duration (e.g. 10m)
