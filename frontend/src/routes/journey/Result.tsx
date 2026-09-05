@@ -4,56 +4,21 @@ import { ResultBanner } from "../../components/ResultBanner";
 import { SecuredFooter } from "../../components/SecuredFooter";
 import { TenantLogo } from "../../components/TenantLogo";
 import { api, isTerminal, type TerminalStatus } from "../../lib/api";
+import { useT } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
 import s from "./Result.module.css";
 
 const REDIRECT_DELAY_MS = 2500;
 
-interface Copy {
-  banner: "approved" | "rejected" | "review";
-  title: string;
-  body: string;
-  /** Shown under the banner when there's nothing more for the applicant to do. */
-  note?: string;
-}
-
-const COPY: Record<TerminalStatus, Copy> = {
-  approved: {
-    banner: "approved",
-    title: "You're verified",
-    body: "Thanks — we've confirmed your identity.",
-    note: "You can head back to the company that sent you here.",
-  },
-  review: {
-    banner: "review",
-    title: "We're taking a closer look",
-    body: "A person is reviewing your details. You'll hear back from the company that sent you here, usually within a few hours.",
-    note: "Nothing more is needed from you right now.",
-  },
-  declined: {
-    banner: "rejected",
-    title: "We couldn't verify your identity this time",
-    body: "We weren't able to confirm your identity from the photos you shared.",
-    note: "If you think this is a mistake, contact the company that sent you here.",
-  },
-  expired: {
-    banner: "rejected",
-    title: "This link has expired",
-    body: "Verification links are short-lived for your security.",
-    note: "Ask the company that sent it for a new link.",
-  },
-  canceled: {
-    banner: "rejected",
-    title: "This verification was cancelled",
-    body: "Nothing further was collected.",
-    note: "Ask the company that sent you here if you need to start again.",
-  },
-  abandoned_consent: {
-    banner: "rejected",
-    title: "Verification not started",
-    body: "You chose not to continue, so nothing was collected.",
-    note: "You can safely close this page.",
-  },
+/** Banner tone per outcome; the words are `result.<key>Title|Body|Note`. */
+type ResultKey = "approved" | "review" | "declined" | "expired" | "canceled" | "abandoned";
+const BANNER: Record<TerminalStatus, { banner: "approved" | "rejected" | "review"; key: ResultKey }> = {
+  approved: { banner: "approved", key: "approved" },
+  review: { banner: "review", key: "review" },
+  declined: { banner: "rejected", key: "declined" },
+  expired: { banner: "rejected", key: "expired" },
+  canceled: { banner: "rejected", key: "canceled" },
+  abandoned_consent: { banner: "rejected", key: "abandoned" },
 };
 
 /** The journey's only terminal screen. The status comes from the server (either
@@ -62,13 +27,20 @@ export function Result() {
   const [params] = useSearchParams();
   const raw = params.get("status") ?? "";
   const status: TerminalStatus = isTerminal(raw as TerminalStatus) ? (raw as TerminalStatus) : "review";
+  const t = useT();
+  const { banner, key } = BANNER[status];
   // G9.2: a review can sit for hours, so a resuming applicant with a decision
   // email on file is told they can leave, instead of just that there's
   // nothing left to do.
-  const copy =
-    status === "review" && journey.bootstrap?.notify_opt_in
-      ? { ...COPY[status], note: "You can close this page — we'll email you the moment a decision is ready." }
-      : COPY[status];
+  const copy = {
+    banner,
+    title: t(`result.${key}Title`),
+    body: t(`result.${key}Body`),
+    note:
+      status === "review" && journey.bootstrap?.notify_opt_in
+        ? t("result.reviewNoteEmail")
+        : t(`result.${key}Note`),
+  };
   const redirectUrl = journey.redirectUrl;
   const headingRef = useRef<HTMLDivElement>(null);
   // The credential offer (G6.6). Asked for rather than assumed: only approved
@@ -124,7 +96,7 @@ export function Result() {
           yes to (G6.6, direction B). */}
       {keepable ? (
         <Link className="btn btn--primary btn--block" to="/keep">
-          Keep a copy for next time
+          {t("result.keepCopy")}
         </Link>
       ) : null}
 
@@ -133,7 +105,7 @@ export function Result() {
           SDK iframe to the customer's site would nest their page in a frame. */}
       {redirectUrl && !journey.embedded ? (
         <a className="btn btn--secondary btn--block" href={redirectUrl}>
-          Return to the app that sent you
+          {t("result.returnToApp")}
         </a>
       ) : null}
 

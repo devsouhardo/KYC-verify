@@ -1,4 +1,5 @@
 import type { DocumentClass, DocumentOption, DocumentSide, DocumentType } from "./api/types";
+import { t } from "./i18n.ts";
 
 /** The registry entry for an id, from whatever list the server sent. */
 export function documentOption(options: DocumentOption[] | undefined, id: DocumentType): DocumentOption | undefined {
@@ -29,9 +30,9 @@ export function sidesFor(option: DocumentOption | undefined): DocumentSide[] {
 
 /** The picker's one-line note under a document, from its sides and class. */
 export function documentNote(option: DocumentOption | undefined): string {
-  if (!option) return "We'll guide you through the required photos.";
-  if (option.sides.length > 1) return "We'll need the front and back.";
-  return option.class === "passport" ? "Just the photo page." : "Just the front.";
+  if (!option) return t("document.noteGuide");
+  if (option.sides.length > 1) return t("document.noteBoth");
+  return option.class === "passport" ? t("document.notePassport") : t("document.noteFront");
 }
 
 /** Three classes, three icons — never a per-document icon map. */

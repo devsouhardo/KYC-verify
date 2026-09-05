@@ -1,5 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { Icon } from "../../components/Icon";
+import { useT } from "../../lib/i18n";
 import s from "./Terminal.module.css";
 
 /** Session unavailable (`session-unavailable`). Terminal, humane dead-end for an
@@ -8,19 +9,20 @@ import s from "./Terminal.module.css";
 export function SessionUnavailable() {
   const [params] = useSearchParams();
   const reason = params.get("reason");
+  const t = useT();
   // No session resolved here, so there's no business name to use — stay neutral.
-  const business = "the business that sent you this link";
+  const business = t("unavailable.business");
 
   const title =
-    reason === "expired" ? "This link has expired"
-    : reason === "used" ? "This verification is already done"
-    : reason === "missing" ? "Open your verification link"
-    : "This link isn't valid";
+    reason === "expired" ? t("unavailable.expiredTitle")
+    : reason === "used" ? t("unavailable.usedTitle")
+    : reason === "missing" ? t("unavailable.missingTitle")
+    : t("unavailable.invalidTitle");
   const body =
-    reason === "missing" ? "This page needs the personal verification link you were sent. Open that link to start."
-    : reason === "expired" ? `This verification link has expired. Ask ${business} for a new link.`
-    : reason === "used" ? `This link was already used to complete a verification. If you need to verify again, ask ${business} for a new link.`
-    : `This verification link is no longer valid. Ask ${business} for a new one.`;
+    reason === "missing" ? t("unavailable.missingBody")
+    : reason === "expired" ? t("unavailable.expiredBody", { business })
+    : reason === "used" ? t("unavailable.usedBody", { business })
+    : t("unavailable.invalidBody", { business });
 
   return (
     <main className="page page--center">
@@ -34,7 +36,7 @@ export function SessionUnavailable() {
         </h1>
         <p className="t-body-lg">{body}</p>
       </div>
-      <p className={`t-small ${s.muted}`}>You can safely close this page.</p>
+      <p className={`t-small ${s.muted}`}>{t("common.closePage")}</p>
     </main>
   );
 }

@@ -6,6 +6,7 @@ import { EmptyState } from "../../components/EmptyState";
 import { Icon } from "../../components/Icon";
 import { api, isApiError, type CreatedLink, type Level } from "../../lib/api";
 import { formatDateTime } from "../../lib/format";
+import { LOCALE_NAMES, type Locale } from "../../lib/i18n";
 import s from "./CreateLink.module.css";
 
 const EXPIRY = [
@@ -14,10 +15,8 @@ const EXPIRY = [
   { label: "7 days", seconds: 604_800 },
 ];
 
-const LOCALES = [
-  { value: "en", label: "English" },
-  { value: "bn", label: "বাংলা (Bangla)" },
-];
+// Every journey pack, named in its own language (G11.4).
+const LOCALES = (Object.keys(LOCALE_NAMES) as Locale[]).map((value) => ({ value, label: LOCALE_NAMES[value] }));
 
 /** Create a hosted verification link and hand it to whoever needs to send it.
     Links created here are LIVE sessions — the same thing the API mints for a

@@ -4,18 +4,13 @@ import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
 import { Icon, type IconName } from "../../components/Icon";
-import { JourneyShell } from "../../components/JourneyShell";
+import { JourneyShell, useJourneySteps } from "../../components/JourneyShell";
 import { api, isApiError, toJpeg, type ChallengePrompt, type FaceResult } from "../../lib/api";
 import { isBlackFrame, useCamera, videoLuminance } from "../../lib/camera";
+import { t, useT, type Key } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
 import { ProcessingScreen } from "./Processing";
 import s from "./Selfie.module.css";
-
-const STEPS = [
-  { id: "document", label: "Document" },
-  { id: "selfie", label: "Selfie" },
-  { id: "result", label: "Result" },
-];
 
 // Burst shape: ~6 frames over ~1.5 s gives the face service enough motion to
 // read passive liveness without making the applicant hold a pose. Every frame
@@ -30,38 +25,39 @@ const CHALLENGE_LEAD_MS = 900;
 /** Frames the upload fallback sends when there's no camera to burst from. */
 const FALLBACK_FRAMES = 3;
 
-const TIPS: { icon: IconName; text: string }[] = [
-  { icon: "sun", text: "Good light" },
-  { icon: "face", text: "Face the camera" },
-  { icon: "eye", text: "No sunglasses or hats" },
+const TIPS: { icon: IconName; text: Key }[] = [
+  { icon: "sun", text: "selfie.tipLight" },
+  { icon: "face", text: "selfie.tipFace" },
+  { icon: "eye", text: "selfie.tipGlasses" },
 ];
 
-const PROMPTS: Record<ChallengePrompt, string> = {
-  turn_left: "Turn your head to the LEFT",
-  turn_right: "Turn your head to the RIGHT",
+const PROMPTS: Record<ChallengePrompt, Key> = {
+  turn_left: "selfie.turnLeft",
+  turn_right: "selfie.turnRight",
 };
 
 /** The wait after the burst is real compute (~5-10s): narrate what the system
     is genuinely doing so the time reads as diligence, not lag. */
-const CHECKING_MSGS = [
-  "Matching your face with the photo on your ID…",
-  "Making sure it's a live person, not a photo or a screen…",
-  "Double-checking the details…",
-  "Almost there…",
-];
+const CHECKING_MSGS: Key[] = ["selfie.checking1", "selfie.checking2", "selfie.checking3", "selfie.checking4"];
+
+/** The server names directions in its own vocabulary; the applicant reads
+    theirs. Anything unexpected passes through rather than being hidden. */
+function dirWord(d: string): string {
+  return d === "left" ? t("selfie.dirLeft") : d === "right" ? t("selfie.dirRight") : d;
+}
 
 /** Corrective guidance when the previous challenge burst didn't pass. */
 function guidanceFor(res: Extract<FaceResult, { status: "challenge" }>): string | null {
-  const dir = res.prompt === "turn_left" ? "left" : "right";
+  const dir = dirWord(res.prompt === "turn_left" ? "left" : "right");
   switch (res.reason) {
     case "wrong_direction":
-      return `You turned ${res.observed} but we asked for ${res.expected}. This time turn ${dir}.`;
+      return t("selfie.gWrongDirection", { observed: dirWord(res.observed ?? ""), expected: dirWord(res.expected ?? ""), dir });
     case "no_turn":
-      return `We didn't see your head turn. Turn clearly to the ${dir}, then look back at the camera.`;
+      return t("selfie.gNoTurn", { dir });
     case "no_face":
-      return "We couldn't see your face. Keep it inside the circle in good light.";
+      return t("selfie.gNoFace");
     case "multiple_faces":
-      return "Make sure only you are in the frame.";
+      return t("selfie.gMultiple");
     default:
       // "fast_pass_risk" lands here on purpose. There was no previous burst to
       // give guidance about, and telling an applicant we think their attempt
@@ -80,6 +76,8 @@ type Phase = "intro" | "burst" | "challenge" | "checking";
 export function Selfie() {
   const navigate = useNavigate();
   const { videoRef, status: cam, grab, devices, activeId, selectDevice } = useCamera("user");
+  const t = useT();
+  const STEPS = useJourneySteps();
   const [phase, setPhase] = useState<Phase>("intro");
   // Turn recorded: pairs the "done" buzz/tone with a big visual check for
   // when the eyes come back to the screen. Text alone doesn't land here.
@@ -171,11 +169,11 @@ export function Selfie() {
           navigate("/", { replace: true });
           return;
         }
-        setError("We couldn't finish the check. Check your connection and try again.");
+        setError(t("selfie.finishError"));
         setPhase("intro");
       }
     },
-    [navigate],
+    [navigate, t],
   );
 
   // The burst itself: grab frames on a fixed cadence and upload each as it is
@@ -222,7 +220,7 @@ export function Selfie() {
         if (!cancelled) await finish();
       } catch {
         if (cancelled) return;
-        setError("We couldn't capture your selfie. Try again.");
+        setError(t("selfie.captureError"));
         setPhase("intro");
       } finally {
         running.current = false;
@@ -233,7 +231,7 @@ export function Selfie() {
       cancelled = true;
       running.current = false;
     };
-  }, [phase, cam, grab, finish]);
+  }, [phase, cam, grab, finish, t]);
 
   /** No usable camera: one uploaded photo, repeated so the face service has a
       consistent frame set. It cannot answer a turn challenge, so the server
@@ -253,7 +251,7 @@ export function Selfie() {
       framesSent.current = base + FALLBACK_FRAMES;
       await finish();
     } catch {
-      setError("That photo couldn't be uploaded. Try again.");
+      setError(t("selfie.uploadError"));
       setPhase("intro");
     }
   }
@@ -263,8 +261,8 @@ export function Selfie() {
   if (phase === "checking" && noCamera) {
     return (
       <ProcessingScreen
-        title="Checking it's really you…"
-        labels={["Matching your face to your ID", "Checking for a live person", "Almost there"]}
+        title={t("selfie.checkingTitle")}
+        labels={[t("selfie.checkingLabel1"), t("selfie.checkingLabel2"), t("selfie.checkingLabel3")]}
         step={1}
       />
     );
@@ -282,7 +280,7 @@ export function Selfie() {
           noCamera ? (
             <Button block>
               <label className={s.uploadLabel}>
-                Upload a new photo
+                {t("selfie.uploadNew")}
                 <input type="file" accept="image/*" hidden onChange={(e) => void onFilePicked(e)} />
               </label>
             </Button>
@@ -292,20 +290,17 @@ export function Selfie() {
         <div className={s.layout}>
           <div className="stack-sm">
             <h1 className="t-display-lg">
-              {checking ? "Checking…" : challenge ? PROMPTS[challenge] : "Hold still…"}
+              {checking ? t("selfie.checking") : challenge ? t(PROMPTS[challenge]) : t("selfie.holdStill")}
             </h1>
             <p className="t-body" role={guide ? "alert" : undefined} aria-live={checking ? "polite" : undefined}>
               {checking
-                ? CHECKING_MSGS[checkStep]
-                : (guide ??
-                  (challenge
-                    ? "A brief turn is enough — your eyes don't need to stay on the screen. You'll feel a buzz (or hear a tone) when it's captured, then look back."
-                    : "Keep your face inside the circle for a couple of seconds."))}
+                ? t(CHECKING_MSGS[checkStep])
+                : (guide ?? (challenge ? t("selfie.challengeBody") : t("selfie.holdBody")))}
             </p>
           </div>
           {checking && journey.portrait ? (
             <div className={s.compareStrip}>
-              <img className={s.compareId} src={journey.portrait} alt="The photo on your ID" />
+              <img className={s.compareId} src={journey.portrait} alt={t("confirm.portraitAlt")} />
               <span className={s.compareDots} aria-hidden="true">
                 <span />
                 <span />
@@ -314,7 +309,7 @@ export function Selfie() {
               <span className={s.compareCam} aria-hidden="true">
                 <Icon name="face" size={26} />
               </span>
-              <span className="t-small">Comparing with your ID photo</span>
+              <span className="t-small">{t("selfie.comparing")}</span>
             </div>
           ) : null}
           {!noCamera ? (
@@ -326,14 +321,14 @@ export function Selfie() {
                 locked
                 guidance={
                   checking
-                    ? "Checking…"
+                    ? t("selfie.checking")
                     : cam !== "ready"
-                      ? "Starting camera…"
+                      ? t("capture.gStarting")
                       : challenge
                         ? challenge === "turn_left"
-                          ? "Turn left"
-                          : "Turn right"
-                        : "Recording…"
+                          ? t("selfie.gTurnLeft")
+                          : t("selfie.gTurnRight")
+                        : t("selfie.gRecording")
                 }
               >
                 {/* Turn recorded: full-frame check, visible the instant the
@@ -367,7 +362,7 @@ export function Selfie() {
   const footer = noCamera ? (
     <Button block>
       <label className={s.uploadLabel}>
-        Upload a photo instead
+        {t("common.uploadInstead")}
         <input type="file" accept="image/*" hidden onChange={(e) => void onFilePicked(e)} />
       </label>
     </Button>
@@ -381,11 +376,11 @@ export function Selfie() {
           setPhase("burst");
         }}
       >
-        {cam === "ready" ? (error ? "Try again" : "Start") : "Starting camera…"}
+        {cam === "ready" ? (error ? t("common.tryAgain") : t("common.start")) : t("capture.gStarting")}
       </Button>
       <Button block variant="tertiary">
         <label className={s.uploadLabel}>
-          Camera not working?
+          {t("selfie.cameraNotWorking")}
           <input type="file" accept="image/*" hidden onChange={(e) => void onFilePicked(e)} />
         </label>
       </Button>
@@ -396,27 +391,21 @@ export function Selfie() {
     <JourneyShell steps={STEPS} current={1} footer={footer}>
       {noCamera ? (
         <div className="stack-md">
-          <h1 className="t-display-lg">Now a quick selfie</h1>
+          <h1 className="t-display-lg">{t("selfie.title")}</h1>
           <Card tone="sage">
             <div className={s.fallback} role="status">
               <span className="icon-chip icon-chip--pale">
                 <Icon name="cameraOff" size={22} />
               </span>
-              <p className="t-body">
-                We can&apos;t reach the camera on this device. Upload a clear photo of your face
-                instead — a person may review your case.
-              </p>
+              <p className="t-body">{t("selfie.noCameraBody")}</p>
             </div>
           </Card>
         </div>
       ) : (
         <div className={s.layout}>
           <div className="stack-sm">
-            <h1 className="t-display-lg">Now a quick selfie</h1>
-            <p className="t-body">
-              This confirms your ID is really yours. It takes about two seconds — just look straight
-              at the camera.
-            </p>
+            <h1 className="t-display-lg">{t("selfie.title")}</h1>
+            <p className="t-body">{t("selfie.lede")}</p>
           </div>
 
           <ul className={`${s.tips} stagger`}>
@@ -425,7 +414,7 @@ export function Selfie() {
                 <span className="icon-chip icon-chip--sm icon-chip--pale">
                   <Icon name={tip.icon} size={18} />
                 </span>
-                <span className="t-small">{tip.text}</span>
+                <span className="t-small">{t(tip.text)}</span>
               </li>
             ))}
           </ul>
@@ -435,7 +424,7 @@ export function Selfie() {
               shape="oval"
               videoRef={videoRef}
               mirror
-              guidance={error ?? (lowLight ? "Quite dark — find more light" : "Keep your face inside the circle")}
+              guidance={error ?? (lowLight ? t("selfie.gDark") : t("selfie.gKeepFace"))}
               action={<CameraSelect devices={devices} activeId={activeId} onSelect={selectDevice} />}
             />
           </div>

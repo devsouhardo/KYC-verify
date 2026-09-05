@@ -1,3 +1,4 @@
+import { useT } from "../lib/i18n";
 import { Icon } from "./Icon";
 
 export interface JourneyStep {
@@ -13,8 +14,9 @@ export function ProgressSpine({
   steps: JourneyStep[];
   current: number;
 }) {
+  const t = useT();
   return (
-    <ol className="spine" aria-label="Verification progress">
+    <ol className="spine" aria-label={t("steps.progress")}>
       {steps.map((step, i) => {
         const state = i < current ? "done" : i === current ? "current" : "upcoming";
         return (

@@ -21,7 +21,7 @@ export async function newLevel(request: APIRequestContext, name: string, documen
   return (await res.json()).id as string;
 }
 
-export async function newSession(request: APIRequestContext, reference: string, opts: { level?: string } = {}) {
+export async function newSession(request: APIRequestContext, reference: string, opts: { level?: string; locale?: string } = {}) {
   const auth = AUTH;
   const levels = opts.level ? null : await (await request.get(`${API}/v1/levels`, { headers: auth })).json();
   const level =
@@ -34,7 +34,7 @@ export async function newSession(request: APIRequestContext, reference: string, 
       })
     ).json()).id;
 
-  const res = await request.post(`${API}/v1/sessions`, { headers: auth, data: { level, reference } });
+  const res = await request.post(`${API}/v1/sessions`, { headers: auth, data: { level, reference, ...(opts.locale ? { locale: opts.locale } : {}) } });
   const session = await res.json();
   return { id: session.id as string, token: String(session.url).split("/s/").pop()! };
 }

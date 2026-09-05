@@ -1,6 +1,10 @@
 /** A calm sweeping rule (not a spinner) + a live status label. Reduced-motion
     shows a static bar; the label always carries the state. */
-export function ProcessingIndicator({ label = "Checking…" }: { label?: string }) {
+import { useT } from "../lib/i18n";
+
+export function ProcessingIndicator({ label }: { label?: string }) {
+  const t = useT();
+  label ??= t("selfie.checking");
   return (
     <div className="processing">
       <div className="processing__track" aria-hidden="true">

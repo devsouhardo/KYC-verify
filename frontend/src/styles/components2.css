@@ -164,7 +164,7 @@
 .camframe__action {
   position: absolute;
   top: 12px;
-  right: 12px;
+  inset-inline-end: 12px; /* the far corner in either reading direction */
   z-index: 1;
 }
 .camframe__select {

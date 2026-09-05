@@ -2,19 +2,20 @@ import { useState } from "react";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { Icon } from "../../components/Icon";
+import { useT } from "../../lib/i18n";
 import s from "./Terminal.module.css";
-
-const STEPS = [
-  { n: "1", title: "Open this app's menu", body: "Look for ⋯ or ⋮, usually top-right." },
-  { n: "2", title: "Choose “Open in browser”", body: "Chrome or Safari — your normal browser." },
-  { n: "3", title: "Continue there", body: "The camera step works once you're out of the app." },
-];
 
 /** Unsupported browser / in-app webview (`session-unavailable` → unsupported).
     In-app webviews (Instagram, Facebook, etc.) block the camera, so we route the
     user to their real browser. Copy-link is the concrete recovery. */
 export function UnsupportedBrowser() {
   const [copied, setCopied] = useState(false);
+  const t = useT();
+  const STEPS = [
+    { n: "1", title: t("unsupported.step1Title"), body: t("unsupported.step1Body") },
+    { n: "2", title: t("unsupported.step2Title"), body: t("unsupported.step2Body") },
+    { n: "3", title: t("unsupported.step3Title"), body: t("unsupported.step3Body") },
+  ];
   // Android webviews honor intent:// URIs, which hop straight to the default
   // browser — the one-tap escape. iOS has no equivalent; copy-link it is.
   const isAndroid = /Android/i.test(navigator.userAgent);
@@ -41,12 +42,9 @@ export function UnsupportedBrowser() {
       </span>
       <div className={`stack-sm ${s.copy}`}>
         <h1 className="t-display-lg" role="status">
-          Open in your browser
+          {t("unsupported.title")}
         </h1>
-        <p className="t-body-lg">
-          For your security, the camera step needs your normal browser. Open this page in Chrome or
-          Safari to continue.
-        </p>
+        <p className="t-body-lg">{t("unsupported.lede")}</p>
       </div>
 
       <Card tone="sage" className={s.steps}>
@@ -69,18 +67,18 @@ export function UnsupportedBrowser() {
         <Button block onClick={openInBrowser}>
           <span className={s.btnInner}>
             <Icon name="compass" size={20} />
-            Open in browser
+            {t("unsupported.openInBrowser")}
           </span>
         </Button>
       ) : null}
       <Button block variant={isAndroid ? "secondary" : undefined} onClick={copyLink}>
         <span className={s.btnInner}>
           <Icon name={copied ? "check" : "copy"} size={20} />
-          {copied ? "Link copied" : "Copy link"}
+          {copied ? t("unsupported.linkCopied") : t("unsupported.copyLink")}
         </span>
       </Button>
       <p className={`t-small ${s.muted}`} role="status" aria-live="polite">
-        {copied ? "Link copied — paste it into Chrome or Safari." : " "}
+        {copied ? t("unsupported.copiedHint") : " "}
       </p>
     </main>
   );

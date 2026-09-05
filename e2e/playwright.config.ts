@@ -76,6 +76,14 @@ export default defineConfig({
       use: { ...devices["Pixel 7"], ...withCamera(CAMERA), baseURL: GUI },
     },
     {
+      // Needs: the same compose stack. Every journey locale pack from the
+      // opened link to the capture screen, screenshotted; ar asserted mirrored.
+      // The camera is what lets the capture screen render at all.
+      name: "i18n",
+      testMatch: /i18n\.spec\.ts/,
+      use: { ...devices["Pixel 7"], ...withCamera(CAMERA), baseURL: GUI },
+    },
+    {
       // Needs: the same compose stack. Screenshots the embed and its event log.
       name: "web-sdk",
       testMatch: /web-sdk\.spec\.ts/,

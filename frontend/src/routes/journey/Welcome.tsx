@@ -5,23 +5,23 @@ import { Card } from "../../components/Card";
 import { Icon, type IconName } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { useIsDesktop } from "../../lib/device";
+import { useT } from "../../lib/i18n";
 import s from "./Welcome.module.css";
-
-const STEPS = [
-  { n: "1", title: "Photograph your ID", body: "Front (and back, if asked)." },
-  { n: "2", title: "Take a quick selfie", body: "So we know it's really you." },
-  { n: "3", title: "You're done", body: "We send the result back." },
-];
-
-const NEED: { icon: IconName; label: string }[] = [
-  { icon: "id", label: "Your ID document" },
-  { icon: "sun", label: "A well-lit spot" },
-  { icon: "clock", label: "About 2 minutes" },
-];
 
 export function Welcome() {
   const navigate = useNavigate();
   const isDesktop = useIsDesktop();
+  const t = useT();
+  const STEPS = [
+    { n: "1", title: t("welcome.step1Title"), body: t("welcome.step1Body") },
+    { n: "2", title: t("welcome.step2Title"), body: t("welcome.step2Body") },
+    { n: "3", title: t("welcome.step3Title"), body: t("welcome.step3Body") },
+  ];
+  const NEED: { icon: IconName; label: string }[] = [
+    { icon: "id", label: t("welcome.needId") },
+    { icon: "sun", label: t("welcome.needLight") },
+    { icon: "clock", label: t("welcome.needTime") },
+  ];
   // Desktop has no good rear camera — hand the flow off to a phone via QR.
   useEffect(() => {
     if (isDesktop) navigate("/continue", { replace: true });
@@ -32,16 +32,14 @@ export function Welcome() {
     <JourneyShell
       footer={
         <Button block onClick={() => navigate("/consent")}>
-          Start
+          {t("common.start")}
         </Button>
       }
     >
       <div className="welcome">
-        <p className="welcome__eyebrow t-caption">You've been asked to verify your identity</p>
-        <h1 className={`t-display-hero ${s.hero}`}>Verify your identity</h1>
-        <p className="t-body-lg welcome__lede">
-          Confirm it's really you. It takes about 2 minutes and your details stay private.
-        </p>
+        <p className="welcome__eyebrow t-caption">{t("welcome.eyebrow")}</p>
+        <h1 className={`t-display-hero ${s.hero}`}>{t("welcome.title")}</h1>
+        <p className="t-body-lg welcome__lede">{t("welcome.lede")}</p>
 
         <Card tone="sage" className="welcome__steps">
           <ol className="steplist stagger">
@@ -60,7 +58,7 @@ export function Welcome() {
         </Card>
 
         <div className={s.need}>
-          <p className={`t-small ${s.needLabel}`}>You'll need</p>
+          <p className={`t-small ${s.needLabel}`}>{t("welcome.needLabel")}</p>
           <ul className={s.needList}>
             {NEED.map((n) => (
               <li key={n.icon} className={s.needRow}>

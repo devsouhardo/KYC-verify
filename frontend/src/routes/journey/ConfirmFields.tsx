@@ -3,18 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { Card } from "../../components/Card";
 import { Icon } from "../../components/Icon";
-import { JourneyShell } from "../../components/JourneyShell";
+import { JourneyShell, useJourneySteps } from "../../components/JourneyShell";
 import { api } from "../../lib/api";
-import { formatPercent } from "../../lib/format";
+import { fieldLabel, formatPercent } from "../../lib/format";
+import { useT } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
-import { fieldLabel } from "../../lib/format";
 import s from "./ConfirmFields.module.css";
-
-const STEPS = [
-  { id: "document", label: "Document" },
-  { id: "selfie", label: "Selfie" },
-  { id: "result", label: "Result" },
-];
 
 const LOW_CONFIDENCE = 0.9;
 
@@ -29,6 +23,8 @@ export function ConfirmFields() {
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const t = useT();
+  const STEPS = useJourneySteps();
 
   // Nothing to confirm means the flow was entered sideways (refresh, deep link):
   // let the bootstrap decide where this session actually belongs.
@@ -59,14 +55,14 @@ export function ConfirmFields() {
       current={0}
       footer={
         <Button block loading={busy} onClick={() => void confirm()}>
-          Confirm
+          {t("confirm.confirm")}
         </Button>
       }
     >
       <div className="stack-lg">
         <div className="stack-sm">
-          <h1 className="t-h1">Check your details</h1>
-          <p className="t-body-lg">Make sure these match your ID exactly. Fix anything we got wrong.</p>
+          <h1 className="t-h1">{t("confirm.title")}</h1>
+          <p className="t-body-lg">{t("confirm.lede")}</p>
         </div>
 
         <Card className="stack-sm">
@@ -74,15 +70,13 @@ export function ConfirmFields() {
             <span className="icon-chip icon-chip--sm">
               <Icon name="id" size={20} />
             </span>
-            <p className={`t-body-strong ${s.cardHeadTitle}`}>What we read from your ID</p>
+            <p className={`t-body-strong ${s.cardHeadTitle}`}>{t("confirm.readTitle")}</p>
           </div>
 
           {journey.portrait ? (
             <div className={s.portraitRow}>
-              <img className={s.portrait} src={journey.portrait} alt="The photo on your ID" />
-              <p className={`t-small ${s.portraitNote}`}>
-                The photo on your ID. If this isn&apos;t you, your verification will not pass.
-              </p>
+              <img className={s.portrait} src={journey.portrait} alt={t("confirm.portraitAlt")} />
+              <p className={`t-small ${s.portraitNote}`}>{t("confirm.portraitNote")}</p>
             </div>
           ) : null}
 
@@ -101,10 +95,10 @@ export function ConfirmFields() {
                       }`}
                     >
                       {edited ? (
-                        "Edited"
+                        t("confirm.edited")
                       ) : (
                         <>
-                          <span className="u-visually-hidden">Confidence </span>
+                          <span className="u-visually-hidden">{t("confirm.confidence")}</span>
                           {formatPercent(f.confidence)}
                         </>
                       )}
@@ -124,13 +118,13 @@ export function ConfirmFields() {
 
         <p className={`t-small ${s.hint}`}>
           <Icon name="info" size={16} aria-hidden="true" />
-          <span>Corrections are recorded and may be checked by a person.</span>
+          <span>{t("confirm.hint")}</span>
         </p>
 
         {error ? (
           <p className={`t-small ${s.hint}`} role="alert">
             <Icon name="alert" size={16} aria-hidden="true" />
-            <span>We couldn&apos;t save your details. Check your connection and try again.</span>
+            <span>{t("confirm.error")}</span>
           </p>
         ) : null}
       </div>

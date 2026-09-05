@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { createBrowserRouter, Navigate, Outlet, RouterProvider, useLocation, useRouteError } from "react-router-dom";
 import { useIsDesktop } from "./lib/device";
+import { useT } from "./lib/i18n";
 import { journey } from "./lib/journey";
 
 // Product landing (root)
@@ -49,9 +50,10 @@ const Settings = lazy(() => import("./routes/dashboard/Settings").then((m) => ({
 
 /** Auth gate + suspense boundary for the lazy dashboard chunk. */
 function Dash({ children }: { children: ReactNode }) {
+  const t = useT();
   return (
     <Gate>
-      <Suspense fallback={<main className="page page--center"><p className="t-body">Loading…</p></main>}>
+      <Suspense fallback={<main className="page page--center"><p className="t-body">{t("common.loading")}</p></main>}>
         {children}
       </Suspense>
     </Gate>
@@ -60,8 +62,9 @@ function Dash({ children }: { children: ReactNode }) {
 
 /** Suspense boundary for the lazy wallet chunk. */
 function Held() {
+  const t = useT();
   return (
-    <Suspense fallback={<main className="page page--center"><p className="t-body">Loading…</p></main>}>
+    <Suspense fallback={<main className="page page--center"><p className="t-body">{t("common.loading")}</p></main>}>
       <Wallet />
     </Suspense>
   );
@@ -96,13 +99,14 @@ function EmitStep() {
 /** Branded fallback for any unhandled render/loader error (global boundary). */
 function RouteError() {
   const error = useRouteError();
+  const t = useT();
   if (import.meta.env.DEV) console.error(error);
   return (
     <main className="page page--center">
-      <h1 className="t-display-lg">Something went wrong</h1>
-      <p className="t-body">Please reload the page. If it keeps happening, try again shortly.</p>
+      <h1 className="t-display-lg">{t("app.errorTitle")}</h1>
+      <p className="t-body">{t("app.errorBody")}</p>
       <a className="btn btn--secondary" href="/">
-        Back to start
+        {t("app.backToStart")}
       </a>
     </main>
   );

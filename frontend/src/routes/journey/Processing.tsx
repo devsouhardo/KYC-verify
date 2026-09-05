@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "../../components/Icon";
-import { JourneyShell } from "../../components/JourneyShell";
+import { JourneyShell, useJourneySteps } from "../../components/JourneyShell";
 import { ProcessingIndicator } from "../../components/ProcessingIndicator";
+import { useT } from "../../lib/i18n";
 import s from "./Processing.module.css";
 
 interface ProcessingScreenProps {
@@ -23,6 +24,8 @@ interface ProcessingScreenProps {
 export function ProcessingScreen({ title, labels, step, visual, closable = false }: ProcessingScreenProps) {
   const [labelIdx, setLabelIdx] = useState(0);
   const [slow, setSlow] = useState(false);
+  const t = useT();
+  const steps = useJourneySteps();
 
   useEffect(() => {
     const rotate = setInterval(() => setLabelIdx((i) => i + 1), 2600);
@@ -34,14 +37,7 @@ export function ProcessingScreen({ title, labels, step, visual, closable = false
   }, []);
 
   return (
-    <JourneyShell
-      steps={[
-        { id: "document", label: "Document" },
-        { id: "selfie", label: "Selfie" },
-        { id: "result", label: "Result" },
-      ]}
-      current={step}
-    >
+    <JourneyShell steps={steps} current={step}>
       <div className={s.wrap}>
         <span className={`motif-hero motif-hero--forest ${s.motif}`} aria-hidden="true">
           <Icon name="shieldCheck" size={40} />
@@ -56,16 +52,12 @@ export function ProcessingScreen({ title, labels, step, visual, closable = false
         </div>
 
         <p className={`t-body ${s.message}`} aria-live="polite">
-          {closable
-            ? "We'll email you the moment it's ready — feel free to close this page."
-            : slow
-              ? "This is taking a little longer than usual. Please keep this page open."
-              : "This usually takes just a few seconds. Please keep this page open."}
+          {closable ? t("processing.closable") : slow ? t("processing.slow") : t("processing.usual")}
         </p>
 
         <p className={`t-caption ${s.caption}`}>
           <Icon name="lock" size={14} />
-          {closable ? "You can safely close this page." : "Please don't close this page."}
+          {closable ? t("common.closePage") : t("processing.dontClose")}
         </p>
       </div>
     </JourneyShell>
