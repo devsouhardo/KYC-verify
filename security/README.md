@@ -14,6 +14,9 @@ the slow, stateful pieces on Monday mornings (and on demand).
 | ZAP baseline | passive scan of a booted quick-mode API (`VERITAS_LOCAL=1`, seeded) | weekly | High-risk alerts — and files/updates a `security` issue with the report |
 | trivy config | Terraform policy | `infra/check.sh`, the `infra` CI job | HIGH, CRITICAL — see `.trivyignore.yaml` |
 
+`check-controls.py` (same job) keeps `docs/soc2-readiness.html` honest: every
+control row has a status and an owner, or CI fails naming the row.
+
 ## Triage
 
 A real finding gets an issue in the group it belongs to (`services/api` →
