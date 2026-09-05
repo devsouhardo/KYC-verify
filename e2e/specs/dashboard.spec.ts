@@ -153,6 +153,8 @@ test.describe("ops dashboard", () => {
     await expect
       .poll(async () => (await (await request.get(`${API}/d/sessions/${session.id}`, { headers: reviewerHeaders })).json()).assigned_to)
       .toBeNull();
+  });
+
   test("the level editor offers every registry document, not a compiled-in four", async ({ page, request }) => {
     logPageErrors(page);
     const name = `e2e-level-${Date.now()}`;
