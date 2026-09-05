@@ -227,7 +227,7 @@ gate)
     echo; echo "══════ cbx.sh $t $NAME"
     bash "$0" "$t" "$NAME" || { echo "✗ gate FAILED at: $t"; exit 1; }
   done
-  for project in journey journey-blur journey-selfie web-sdk dashboard; do
+  for project in journey journey-blur journey-selfie web-sdk i18n dashboard; do
     echo; echo "══════ cbx.sh spec $NAME $project"
     bash "$0" spec "$NAME" "$project" || { echo "✗ gate FAILED at: spec $project"; exit 1; }
   done

@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import type { CaptureQualityPolicy } from "./api/types";
 
 /**
@@ -117,8 +118,8 @@ export async function measureImageQuality(blob: Blob, policy?: CaptureQualityPol
 
 export function imageQualityMessage(warnings: ImageQualityWarning[]): string {
   if (warnings.includes("blur") && warnings.includes("glare")) {
-    return "This photo is blurry and has too much glare. Hold still and move away from bright reflections, then retake it.";
+    return t("quality.blurGlare");
   }
-  if (warnings.includes("blur")) return "This photo looks blurry. Hold still and retake it in good light.";
-  return "There is too much glare on this photo. Move away from bright reflections and retake it.";
+  if (warnings.includes("blur")) return t("quality.blur");
+  return t("quality.glare");
 }

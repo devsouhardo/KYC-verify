@@ -6,6 +6,7 @@ import { Field } from "../../components/Field";
 import { Icon, type IconName } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { api } from "../../lib/api";
+import { useT } from "../../lib/i18n";
 import { collectSignals } from "../../lib/signals";
 import s from "./Consent.module.css";
 
@@ -18,14 +19,15 @@ export function Consent() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const business = "the business that sent you here";
+  const t = useT();
+  const business = t("consent.business");
   const emailValid = EMAIL_RE.test(email);
 
   const facts: { icon: IconName; label: string; detail: string }[] = [
-    { icon: "id", label: "What we collect", detail: "A photo of your ID and a short selfie." },
-    { icon: "aim", label: "Why", detail: `Only to confirm it's really you for ${business}.` },
-    { icon: "lock", label: "How it's kept", detail: "Encrypted, kept only as long as needed for this verification." },
-    { icon: "eye", label: "Who sees it", detail: `${business} and the team that verifies you — no one else.` },
+    { icon: "id", label: t("consent.collectLabel"), detail: t("consent.collectDetail") },
+    { icon: "aim", label: t("consent.whyLabel"), detail: t("consent.whyDetail", { business }) },
+    { icon: "lock", label: t("consent.keptLabel"), detail: t("consent.keptDetail") },
+    { icon: "eye", label: t("consent.seesLabel"), detail: t("consent.seesDetail", { business }) },
   ];
 
   // Consent is the auditable artifact that opens the session — it must land
@@ -68,21 +70,18 @@ export function Consent() {
             aria-describedby={!agreed ? "consent-hint" : undefined}
             onClick={agree}
           >
-            Agree &amp; continue
+            {t("consent.agree")}
           </Button>
           <Button block variant="tertiary" disabled={busy} onClick={decline}>
-            I don&apos;t want to continue
+            {t("consent.decline")}
           </Button>
         </div>
       }
     >
       <div className="stack-lg">
         <div>
-          <h1 className="t-display-lg">Your privacy</h1>
-          <p className={`t-body-lg ${s.lede}`}>
-            To verify you, we&apos;ll use a photo of your ID and a short selfie. Here&apos;s exactly
-            what that means.
-          </p>
+          <h1 className="t-display-lg">{t("consent.title")}</h1>
+          <p className={`t-body-lg ${s.lede}`}>{t("consent.lede")}</p>
         </div>
 
         <Card tone="sage">
@@ -103,15 +102,10 @@ export function Consent() {
 
         <details className={s.disclosure}>
           <summary className={s.summary}>
-            <span>See how we handle your data</span>
+            <span>{t("consent.disclosureSummary")}</span>
             <Icon name="chevronDown" size={18} className={s.chev} />
           </summary>
-          <p className={`t-small ${s.disclosureBody}`}>
-            Your images are processed to check that your ID is genuine and that the selfie matches
-            it. They are encrypted in transit and at rest, used only for this verification, and
-            kept only as long as needed for it and any legal record-keeping. We never sell your
-            data or use it for anything else.
-          </p>
+          <p className={`t-small ${s.disclosureBody}`}>{t("consent.disclosureBody")}</p>
         </details>
 
         <label className={s.consentBox}>
@@ -126,9 +120,7 @@ export function Consent() {
               <Icon name="check" size={16} strokeWidth={2.5} />
             </span>
           </span>
-          <span className="t-body">
-            I agree to my ID and selfie being used to verify my identity.
-          </span>
+          <span className="t-body">{t("consent.agreeCheckbox")}</span>
         </label>
 
         <label className={s.consentBox}>
@@ -143,34 +135,32 @@ export function Consent() {
               <Icon name="check" size={16} strokeWidth={2.5} />
             </span>
           </span>
-          <span className="t-body">
-            Email me when a decision is ready — then I can close this and come back later.
-          </span>
+          <span className="t-body">{t("consent.notifyCheckbox")}</span>
         </label>
 
         {notify ? (
           <Field
-            label="Email address"
+            label={t("consent.emailLabel")}
             type="email"
             autoComplete="email"
             placeholder="you@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            hint="Only used to tell you the result."
+            hint={t("consent.emailHint")}
           />
         ) : null}
 
         {!agreed ? (
           <p id="consent-hint" className={`t-small ${s.hint}`}>
             <Icon name="info" size={16} aria-hidden="true" />
-            Tick the box above to continue.
+            {t("consent.tickHint")}
           </p>
         ) : null}
 
         {error ? (
           <p className={`t-small ${s.hint}`} role="alert">
             <Icon name="alert" size={16} aria-hidden="true" />
-            We couldn&apos;t record your consent. Check your connection and try again.
+            {t("consent.error")}
           </p>
         ) : null}
       </div>

@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import type { CameraDevice } from "../lib/camera";
+import { useT } from "../lib/i18n";
 
 interface CameraFrameProps {
   /** Aligned + locked: brackets + guide box snap to the verified green. */
@@ -100,12 +101,13 @@ export function CameraSelect({
   activeId: string | null;
   onSelect: (id: string) => void;
 }) {
+  const t = useT();
   if (devices.length < 2) return null;
 
   const groups: Record<Facing, { id: string; name: string }[]> = { back: [], front: [], other: [] };
   devices.forEach((d, i) => {
     const { facing, kind } = classifyLens(d.label);
-    const base = kind || (facing !== "other" ? "camera" : d.label || `Camera ${i + 1}`);
+    const base = kind || (facing !== "other" ? "camera" : d.label || t("camera.numbered", { n: i + 1 }));
     groups[facing].push({ id: d.id, name: base });
   });
   // Number duplicates within a group ("camera", "camera 2", …) so every lens is pickable.
@@ -116,12 +118,12 @@ export function CameraSelect({
       return seen[d.name] > 1 ? { ...d, name: `${d.name} ${seen[d.name]}` } : d;
     });
   });
-  const GROUP_LABEL: Record<Facing, string> = { back: "Back cameras", front: "Front cameras", other: "Cameras" };
+  const GROUP_LABEL: Record<Facing, string> = { back: t("camera.back"), front: t("camera.front"), other: t("camera.other") };
 
   return (
     <select
       className="camframe__select"
-      aria-label="Choose camera"
+      aria-label={t("camera.choose")}
       value={activeId ?? ""}
       onChange={(e) => onSelect(e.target.value)}
     >

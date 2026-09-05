@@ -8,18 +8,13 @@ import { ProcessingIndicator } from "../../components/ProcessingIndicator";
 import { SecuredFooter } from "../../components/SecuredFooter";
 import { TenantLogo } from "../../components/TenantLogo";
 import { api, isTerminal, type SessionStatus } from "../../lib/api";
-import { journey } from "../../lib/journey";
 import { useIsDesktop } from "../../lib/device";
+import { useT } from "../../lib/i18n";
+import { journey } from "../../lib/journey";
 import s from "./DesktopHandoff.module.css";
 
 const POLL_MS = 2500;
 const MAX_ERRORS = 3;
-
-const STEPS = [
-  "Point your phone camera at the code",
-  "Follow the steps on your phone",
-  "This page updates automatically",
-];
 
 /** The phone opens the SAME session this page is watching. A non-default API
     base (a `?api=` override from a dev or staging entry) travels with the link
@@ -36,6 +31,8 @@ export function DesktopHandoff() {
   const [status, setStatus] = useState<SessionStatus | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const t = useT();
+  const STEPS = [t("handoff.step1"), t("handoff.step2"), t("handoff.step3")];
 
   // Poll the real backend session — the phone drives, this page only watches.
   // Neither device decides the outcome locally.
@@ -81,9 +78,9 @@ export function DesktopHandoff() {
       <div className="page page--center">
         <EmptyState
           icon="linkOff"
-          title="Can't reach verification"
-          body="Check your connection and try again."
-          action={<Button onClick={() => { setError(false); setAttempt((a) => a + 1); }}>Try again</Button>}
+          title={t("common.cantReach")}
+          body={t("common.checkConnection")}
+          action={<Button onClick={() => { setError(false); setAttempt((a) => a + 1); }}>{t("common.tryAgain")}</Button>}
         />
       </div>
     );
@@ -102,11 +99,8 @@ export function DesktopHandoff() {
       </span>
 
       <div className={s.intro}>
-        <h1 className="t-display-lg">Continue on your phone</h1>
-        <p className={`t-body ${s.lead}`}>
-          Photographing your ID and the selfie check work best with a phone camera. Scan this code
-          to continue — this page updates on its own when you&apos;re done.
-        </p>
+        <h1 className="t-display-lg">{t("handoff.title")}</h1>
+        <p className={`t-body ${s.lead}`}>{t("handoff.lede")}</p>
       </div>
 
       <div className={s.qr}>
@@ -129,20 +123,20 @@ export function DesktopHandoff() {
         {settled ? (
           <span className={s.done}>
             <Icon name="arrowRight" size={16} />
-            <span className={s.doneLabel}>Finished — loading your result…</span>
+            <span className={s.doneLabel}>{t("handoff.finished")}</span>
           </span>
         ) : working ? (
-          <ProcessingIndicator label="Verifying on your phone…" />
+          <ProcessingIndicator label={t("handoff.verifying")} />
         ) : (
           <span className={s.waiting}>
             <span className={s.dot} aria-hidden="true" />
-            <span className="t-small">Waiting for you to start on your phone…</span>
+            <span className="t-small">{t("handoff.waiting")}</span>
           </span>
         )}
       </div>
 
       <div className={s.fallback}>
-        <span className="t-caption">Or open this link on your phone</span>
+        <span className="t-caption">{t("handoff.orOpen")}</span>
         <code className={`t-mono ${s.url}`}>{url}</code>
       </div>
 

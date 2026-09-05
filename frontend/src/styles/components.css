@@ -274,6 +274,12 @@ body {
 .journey__back-spacer {
   width: 44px;
 }
+/* The back chevron points against the reading direction: flip it under RTL,
+   where "back" is to the right. Everything else in the bar is flex and
+   mirrors on its own. */
+[dir="rtl"] .journey__back svg {
+  transform: scaleX(-1);
+}
 .journey__spine {
   padding: var(--space-sm) var(--space-xl) var(--space-lg);
 }

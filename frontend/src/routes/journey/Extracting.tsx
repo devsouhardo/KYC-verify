@@ -3,11 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { api } from "../../lib/api";
+import { useT } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
 import { retakeCopy } from "../../lib/retake-copy";
 import { ProcessingScreen } from "./Processing";
-
-const LABELS = ["Reading your ID", "Checking the details", "Almost there"];
 
 /** Runs the extraction ladder for the uploaded document sides. This is the one
     step where the server can send the applicant back a step, so failure copy
@@ -17,6 +16,7 @@ export function Extracting() {
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const running = useRef(false);
+  const t = useT();
 
   useEffect(() => {
     if (running.current) return;
@@ -50,9 +50,9 @@ export function Extracting() {
       <div className="page page--center">
         <EmptyState
           icon="linkOff"
-          title="Can't reach verification"
-          body="Connection lost while we read your ID. Your photos are saved — check your connection and try again."
-          action={<Button onClick={() => setAttempt((a) => a + 1)}>Try again</Button>}
+          title={t("common.cantReach")}
+          body={t("extracting.failBody")}
+          action={<Button onClick={() => setAttempt((a) => a + 1)}>{t("common.tryAgain")}</Button>}
         />
       </div>
     );
@@ -60,8 +60,8 @@ export function Extracting() {
 
   return (
     <ProcessingScreen
-      title="Reading your ID…"
-      labels={LABELS}
+      title={t("extracting.title")}
+      labels={[t("extracting.label1"), t("extracting.label2"), t("extracting.label3")]}
       step={0}
       closable={journey.bootstrap?.notify_opt_in ?? false}
       visual={

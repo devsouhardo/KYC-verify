@@ -5,6 +5,7 @@ import { Card } from "../../components/Card";
 import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { ProcessingIndicator } from "../../components/ProcessingIndicator";
+import { useT } from "../../lib/i18n";
 import s from "./CameraPermission.module.css";
 
 type Phase = "primer" | "requesting" | "blocked";
@@ -13,6 +14,7 @@ export function CameraPermission() {
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>("primer");
   const [errName, setErrName] = useState<string | null>(null);
+  const t = useT();
 
   // Real browser request. Grant → continue; deny / no camera / insecure
   // context (getUserMedia missing) → the blocked recovery state, which always
@@ -38,7 +40,7 @@ export function CameraPermission() {
 
   const uploadInstead = (
     <Button block variant="tertiary" onClick={() => navigate("/document")}>
-      Upload a photo instead
+      {t("common.uploadInstead")}
     </Button>
   );
 
@@ -47,7 +49,7 @@ export function CameraPermission() {
     footer = (
       <div className="stack-sm">
         <Button block loading disabled>
-          Waiting for permission…
+          {t("permission.waiting")}
         </Button>
         {uploadInstead}
       </div>
@@ -56,7 +58,7 @@ export function CameraPermission() {
     footer = (
       <div className="stack-sm">
         <Button block onClick={requestCamera}>
-          {phase === "blocked" ? "Try again" : "Allow camera"}
+          {phase === "blocked" ? t("common.tryAgain") : t("permission.allow")}
         </Button>
         {uploadInstead}
       </div>
@@ -67,16 +69,14 @@ export function CameraPermission() {
     <JourneyShell onBack={() => navigate("/consent")} footer={footer}>
       {phase === "requesting" ? (
         <div className={s.waiting}>
-          <ProcessingIndicator label="Waiting for permission…" />
-          <p className="t-body">Choose “Allow” in your browser to continue.</p>
+          <ProcessingIndicator label={t("permission.waiting")} />
+          <p className="t-body">{t("permission.chooseAllow")}</p>
         </div>
       ) : phase === "blocked" ? (
         <div className="stack-lg">
           <div>
-            <h1 className={`t-display-lg ${s.title}`}>Camera access was blocked</h1>
-            <p className={`t-body-lg ${s.lede}`}>
-              No problem — switch it back on below, or just upload a photo instead.
-            </p>
+            <h1 className={`t-display-lg ${s.title}`}>{t("permission.blockedTitle")}</h1>
+            <p className={`t-body-lg ${s.lede}`}>{t("permission.blockedLede")}</p>
           </div>
 
           <Card tone="sage">
@@ -84,40 +84,30 @@ export function CameraPermission() {
               <span className="icon-chip icon-chip--warning icon-chip--sm">
                 <Icon name="cameraOff" size={20} />
               </span>
-              <p className="t-body">Your browser is blocking the camera for this page.</p>
+              <p className="t-body">{t("permission.blockedReason")}</p>
             </div>
             <ol className={`steplist ${s.steps} stagger`}>
               <li className="steplist__item">
                 <span className="steplist__num" aria-hidden="true">
                   1
                 </span>
-                <span className={`steplist__body t-body ${s.stepText}`}>
-                  Tap the lock or camera icon in your browser&apos;s address bar.
-                </span>
+                <span className={`steplist__body t-body ${s.stepText}`}>{t("permission.step1")}</span>
               </li>
               <li className="steplist__item">
                 <span className="steplist__num" aria-hidden="true">
                   2
                 </span>
-                <span className={`steplist__body t-body ${s.stepText}`}>
-                  Allow camera access for this page.
-                </span>
+                <span className={`steplist__body t-body ${s.stepText}`}>{t("permission.step2")}</span>
               </li>
               <li className="steplist__item">
                 <span className="steplist__num" aria-hidden="true">
                   3
                 </span>
-                <span className={`steplist__body t-body ${s.stepText}`}>
-                  Come back and tap “Try again”.
-                </span>
+                <span className={`steplist__body t-body ${s.stepText}`}>{t("permission.step3")}</span>
               </li>
             </ol>
-            <p className="t-small">
-              Opened this link inside another app (WhatsApp, Facebook, Instagram)? Its built-in
-              browser often blocks the camera even when permission is allowed — use the app&apos;s
-              menu to open this page in Chrome or Safari instead.
-            </p>
-            {errName ? <p className="t-caption">Technical detail: {errName}</p> : null}
+            <p className="t-small">{t("permission.inApp")}</p>
+            {errName ? <p className="t-caption">{t("permission.technical", { name: errName })}</p> : null}
           </Card>
         </div>
       ) : (
@@ -126,11 +116,8 @@ export function CameraPermission() {
             <Icon name="camera" size={38} />
           </span>
           <div className={s.intro}>
-            <h1 className={`t-display-lg ${s.title}`}>Turn on your camera</h1>
-            <p className={`t-body-lg ${s.lede}`}>
-              We use your camera to photograph your ID and take a quick selfie. Nothing is recorded
-              until you&apos;re ready.
-            </p>
+            <h1 className={`t-display-lg ${s.title}`}>{t("permission.title")}</h1>
+            <p className={`t-body-lg ${s.lede}`}>{t("permission.lede")}</p>
           </div>
 
           <ul className={`${s.uses} stagger`}>
@@ -138,13 +125,13 @@ export function CameraPermission() {
               <span className="icon-chip">
                 <Icon name="id" size={22} />
               </span>
-              <span className="t-body">Photograph your ID</span>
+              <span className="t-body">{t("permission.usePhotograph")}</span>
             </li>
             <li className={s.use}>
               <span className="icon-chip">
                 <Icon name="selfie" size={22} />
               </span>
-              <span className="t-body">Take a quick selfie</span>
+              <span className="t-body">{t("permission.useSelfie")}</span>
             </li>
           </ul>
         </div>

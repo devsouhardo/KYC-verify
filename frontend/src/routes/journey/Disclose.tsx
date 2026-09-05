@@ -6,6 +6,7 @@ import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
 import { api } from "../../lib/api";
 import { fieldLabel } from "../../lib/format";
+import { useT } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
 import s from "./Disclose.module.css";
 
@@ -30,6 +31,7 @@ export function Disclose() {
   const [chosen, setChosen] = useState<string[]>(offered);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const t = useT();
 
   function toggle(claim: string) {
     setChosen((prev) => (prev.includes(claim) ? prev.filter((c) => c !== claim) : [...prev, claim]));
@@ -54,11 +56,11 @@ export function Disclose() {
       footer={
         <div className="stack-sm">
           <Button block loading={busy} onClick={share}>
-            {chosen.length > 0 ? "Share and continue" : "Continue without sharing"}
+            {chosen.length > 0 ? t("disclose.shareContinue") : t("disclose.continueWithout")}
           </Button>
           {withheld > 0 ? (
             <p className={`t-small ${s.withheld}`}>
-              {withheld === 1 ? "1 detail stays private." : `${withheld} details stay private.`}
+              {withheld === 1 ? t("disclose.withheldOne") : t("disclose.withheldMany", { n: withheld })}
             </p>
           ) : null}
         </div>
@@ -66,11 +68,8 @@ export function Disclose() {
     >
       <div className="stack-lg">
         <div>
-          <h1 className="t-display-lg">Choose what to share</h1>
-          <p className={`t-body-lg ${s.lede}`}>
-            You already have a verified ID check. Pick what the business that sent you here gets to
-            see, then take one selfie so we know it&apos;s you.
-          </p>
+          <h1 className="t-display-lg">{t("disclose.title")}</h1>
+          <p className={`t-body-lg ${s.lede}`}>{t("disclose.lede")}</p>
         </div>
 
         <Card tone="sage">
@@ -83,7 +82,7 @@ export function Disclose() {
                     <span className={s.claimText}>
                       <span className="t-body-strong">{fieldLabel(claim)}</span>
                       <span className={`t-small ${s.claimNote}`}>
-                        {on ? "Shared with this business" : "Kept private"}
+                        {on ? t("disclose.shared") : t("disclose.kept")}
                       </span>
                     </span>
                     <span className={s.control}>
@@ -105,27 +104,20 @@ export function Disclose() {
         </Card>
 
         <Card>
-          <p className={`t-caption ${s.heading}`}>The selfie you are about to take</p>
-          <p className="t-body">
-            We will compare it with the face from the ID check you already passed, to be sure it
-            is you. That comparison happens on our servers. The business that sent you here is
-            told whether it matched, and nothing about where your earlier check was done.
-          </p>
-          <p className={`t-small ${s.match}`}>
-            Continuing means you agree to that. It is the whole of this short check, so there is
-            no way to skip it and carry on. You can leave instead.
-          </p>
+          <p className={`t-caption ${s.heading}`}>{t("disclose.selfieHeading")}</p>
+          <p className="t-body">{t("disclose.selfieBody")}</p>
+          <p className={`t-small ${s.match}`}>{t("disclose.selfieNote")}</p>
         </Card>
 
         <p className={`t-small ${s.note}`}>
           <Icon name="lock" size={16} aria-hidden="true" />
-          Anything you leave off is never sent. Your ID photos are not shared either way.
+          {t("disclose.leaveOff")}
         </p>
 
         {error ? (
           <p className={`t-small ${s.note}`} role="alert">
             <Icon name="alert" size={16} aria-hidden="true" />
-            We couldn&apos;t save your choice. Check your connection and try again.
+            {t("disclose.error")}
           </p>
         ) : null}
       </div>

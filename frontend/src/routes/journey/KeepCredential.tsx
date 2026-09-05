@@ -7,6 +7,7 @@ import { JourneyShell } from "../../components/JourneyShell";
 import { api } from "../../lib/api";
 import type { CredentialView } from "../../lib/api";
 import { fieldLabel } from "../../lib/format";
+import { useT } from "../../lib/i18n";
 import { passkeysAvailable, register } from "../../lib/webauthn";
 import s from "./KeepCredential.module.css";
 
@@ -23,6 +24,7 @@ export function KeepCredential() {
   const [busy, setBusy] = useState<"" | "passkey" | "link">("");
   const [saved, setSaved] = useState<Saved | null>(null);
   const [error, setError] = useState("");
+  const t = useT();
 
   useEffect(() => {
     let cancelled = false;
@@ -58,14 +60,14 @@ export function KeepCredential() {
       if (!registration) {
         // The browser produced no exportable key. Saying so and pointing at
         // the link beats a passkey the server could never check against.
-        setError("This device's passkey can't be used here. Try the email link instead.");
+        setError(t("keep.passkeyUnusable"));
         setBusy("");
         return;
       }
       await api.keepPasskey({ ...registration });
       setSaved({ how: "passkey" });
     } catch {
-      setError("We couldn't save it with this device. Try the email link instead.");
+      setError(t("keep.passkeyFail"));
     }
     setBusy("");
   }
@@ -77,7 +79,7 @@ export function KeepCredential() {
       const { sent, url } = await api.keepLink();
       setSaved({ how: "link", sent, url });
     } catch {
-      setError("We couldn't send the link. Check your connection and try again.");
+      setError(t("keep.linkFail"));
     }
     setBusy("");
   }
@@ -85,7 +87,7 @@ export function KeepCredential() {
   if (!credential) {
     return (
       <main className="page page--center">
-        <p className="t-body">Loading…</p>
+        <p className="t-body">{t("common.loading")}</p>
       </main>
     );
   }
@@ -95,19 +97,15 @@ export function KeepCredential() {
       <JourneyShell
         footer={
           <Button block variant="secondary" onClick={() => navigate("/result?status=approved")}>
-            Done
+            {t("common.done")}
           </Button>
         }
       >
         <div className="stack-lg">
           <div>
-            <h1 className="t-display-lg">Saved</h1>
+            <h1 className="t-display-lg">{t("keep.savedTitle")}</h1>
             <p className={`t-body-lg ${s.lede}`}>
-              {saved.how === "passkey"
-                ? "It's on this phone. Next time a company asks who you are, open this page and confirm it's you."
-                : saved.sent
-                  ? "We've emailed you a link. Open it any time to see your ID check."
-                  : "Here's your link. Keep it somewhere safe, it's the only way back to this check."}
+              {saved.how === "passkey" ? t("keep.savedPasskey") : saved.sent ? t("keep.savedEmail") : t("keep.savedLink")}
             </p>
           </div>
           {saved.how === "link" && !saved.sent ? (
@@ -117,9 +115,7 @@ export function KeepCredential() {
           ) : null}
           <p className={`t-small ${s.note}`}>
             <Icon name="lock" size={16} aria-hidden="true" />
-            {saved.how === "passkey"
-              ? "Nobody can open it without this phone."
-              : "Anyone with this link can see the details in your check."}
+            {saved.how === "passkey" ? t("keep.nobody") : t("keep.anyone")}
           </p>
         </div>
       </JourneyShell>
@@ -134,7 +130,7 @@ export function KeepCredential() {
         <div className="stack-sm">
           {passkeys ? (
             <Button block loading={busy === "passkey"} disabled={busy !== ""} onClick={savePasskey}>
-              Save on this phone
+              {t("keep.savePhone")}
             </Button>
           ) : null}
           <Button
@@ -144,25 +140,22 @@ export function KeepCredential() {
             disabled={busy !== ""}
             onClick={saveLink}
           >
-            Email me a link instead
+            {t("keep.emailLink")}
           </Button>
           <Button block variant="tertiary" disabled={busy !== ""} onClick={() => navigate("/result?status=approved")}>
-            No thanks
+            {t("keep.noThanks")}
           </Button>
         </div>
       }
     >
       <div className="stack-lg">
         <div>
-          <h1 className="t-display-lg">Keep this ID check</h1>
-          <p className={`t-body-lg ${s.lede}`}>
-            Next time a company asks who you are, show this instead of photographing your ID again.
-            It takes a selfie, not a document.
-          </p>
+          <h1 className="t-display-lg">{t("keep.title")}</h1>
+          <p className={`t-body-lg ${s.lede}`}>{t("keep.lede")}</p>
         </div>
 
         <Card tone="sage">
-          <p className={`t-caption ${s.heading}`}>What it holds</p>
+          <p className={`t-caption ${s.heading}`}>{t("keep.holds")}</p>
           <ul className={s.claims}>
             {claims.map((claim) => (
               <li key={claim} className={s.claim}>
@@ -171,14 +164,12 @@ export function KeepCredential() {
               </li>
             ))}
           </ul>
-          <p className={`t-small ${s.only}`}>
-            Nothing else. No photos of your ID, and nothing you didn&apos;t already give.
-          </p>
+          <p className={`t-small ${s.only}`}>{t("keep.nothingElse")}</p>
         </Card>
 
         <p className={`t-small ${s.note}`}>
           <Icon name="lock" size={16} aria-hidden="true" />
-          Only you can hand it over. Companies can&apos;t look it up.
+          {t("keep.onlyYou")}
         </p>
 
         {error ? (

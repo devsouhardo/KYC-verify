@@ -2,21 +2,18 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/Icon";
-import { JourneyShell } from "../../components/JourneyShell";
+import { JourneyShell, useJourneySteps } from "../../components/JourneyShell";
 import type { DocumentType } from "../../lib/api";
 import { documentIcon, documentLabel, documentNote, documentOption } from "../../lib/documents";
+import { useT } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
 import s from "./DocumentSelect.module.css";
-
-const STEPS = [
-  { id: "document", label: "Document" },
-  { id: "selfie", label: "Selfie" },
-  { id: "result", label: "Result" },
-];
 
 export function DocumentSelect() {
   const navigate = useNavigate();
   const [selected, setSelected] = useState<DocumentType | "">("");
+  const t = useT();
+  const STEPS = useJourneySteps();
 
   // The API owns the enabled registry and level selection: the list is what
   // the bootstrap says, labelled by what the bootstrap says, so a wave
@@ -51,16 +48,16 @@ export function DocumentSelect() {
             navigate("/capture");
           }}
         >
-          Continue
+          {t("common.continue")}
         </Button>
       }
     >
       <div className="stack-lg">
         <div className="stack-sm">
           <h1 className="t-display-lg" id="doc-heading">
-            Which ID will you use?
+            {t("document.title")}
           </h1>
-          <p className="t-body-lg">Pick the document you have with you.</p>
+          <p className="t-body-lg">{t("document.lede")}</p>
         </div>
 
         <div className={`${s.group} stagger`} role="radiogroup" aria-labelledby="doc-heading">
@@ -96,13 +93,11 @@ export function DocumentSelect() {
 
         {!selected ? (
           <p id="doc-hint" className={`t-small ${s.hint}`}>
-            Choose a document type to continue.
+            {t("document.hint")}
           </p>
         ) : null}
 
-        <p className={`t-small ${s.fine}`}>
-          Don&apos;t see your document? Contact the company that sent you this link.
-        </p>
+        <p className={`t-small ${s.fine}`}>{t("document.fine")}</p>
       </div>
     </JourneyShell>
   );

@@ -34,7 +34,7 @@
 /* Left-aligned numbered sequence (global .steplist) stretched across the card. */
 .steps {
   align-self: stretch;
-  text-align: left;
+  text-align: start; /* mirrors under dir="rtl" (ar) */
 }
 
 /* Live status region — the pill's shape carries the state, text + glyph the meaning. */

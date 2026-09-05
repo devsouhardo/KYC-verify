@@ -3,20 +3,15 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../../components/Button";
 import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
 import { Icon } from "../../components/Icon";
-import { JourneyShell } from "../../components/JourneyShell";
+import { JourneyShell, useJourneySteps } from "../../components/JourneyShell";
 import { api, toJpeg, type DocumentSide } from "../../lib/api";
 import { sidesFor } from "../../lib/documents";
 import { useCamera } from "../../lib/camera";
 import { analyzeSource, quadToPixels } from "../../lib/docdetect";
+import { useT } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
 import { imageQualityMessage, measureImageQuality, type ImageQuality } from "../../lib/image-quality";
 import s from "./CaptureDocument.module.css";
-
-const STEPS = [
-  { id: "document", label: "Document" },
-  { id: "selfie", label: "Selfie" },
-  { id: "result", label: "Result" },
-];
 
 interface Pending {
   blob: Blob;
@@ -143,6 +138,7 @@ function CornerEditor({
   onCancel: () => void;
 }) {
   const [quad, setQuad] = useState(corners);
+  const t = useT();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const drag = useRef<number | null>(null);
   const r = Math.max(width, height) * 0.03;
@@ -192,13 +188,13 @@ function CornerEditor({
           />
         ))}
       </svg>
-      <p className="t-small">Drag the corners onto the card&apos;s edges.</p>
+      <p className="t-small">{t("capture.dragCorners")}</p>
       <div className="stack-sm">
         <Button block onClick={() => onDone(quad)}>
-          Done
+          {t("common.done")}
         </Button>
         <Button block variant="tertiary" onClick={onCancel}>
-          Cancel
+          {t("common.cancel")}
         </Button>
       </div>
     </div>
@@ -217,6 +213,8 @@ export function CaptureDocument() {
   const navigate = useNavigate();
   const retakeMessage = (useLocation().state as { message?: string } | null)?.message ?? null;
   const { videoRef, status, grab, devices, activeId, selectDevice } = useCamera("environment");
+  const t = useT();
+  const STEPS = useJourneySteps();
 
   const sides = sidesFor(journey.documentOption);
   const side: DocumentSide = sides[Math.min(journey.captured.length, sides.length - 1)];
@@ -301,7 +299,7 @@ export function CaptureDocument() {
       const shot = await grab(2560);
       await present(shot.blob);
     } catch {
-      setError("Couldn't read the camera. Upload a photo instead.");
+      setError(t("capture.cameraFail"));
     } finally {
       setBusy(false);
     }
@@ -326,7 +324,7 @@ export function CaptureDocument() {
         });
         ok = true;
       } catch {
-        setError("Upload couldn't reach verification. Check your connection and try again.");
+        setError(t("capture.uploadFail"));
       }
     }
     setBusy(false);
@@ -366,7 +364,7 @@ export function CaptureDocument() {
     try {
       await present(await toJpeg(file));
     } catch {
-      setError("That file couldn't be read. Try another photo.");
+      setError(t("capture.fileFail"));
     } finally {
       setBusy(false);
     }
@@ -381,14 +379,14 @@ export function CaptureDocument() {
     if (!p.quality?.warnings.length) startUpload(p); // re-mint: corners travel with the upload
   }
 
-  const sideLabel = back ? "back of your ID" : sides.length > 1 ? "front of your ID" : "photo page";
+  const sideLabel = back ? t("capture.sideBack") : sides.length > 1 ? t("capture.sideFront") : t("capture.sidePage");
 
   // ---- Manual corner adjustment ----
   if (pending && editing) {
     return (
       <JourneyShell steps={STEPS} current={0} onBack={() => setEditing(false)}>
         <div className="stack-lg">
-          <h1 className={`t-h1 ${s.title}`}>Adjust the corners</h1>
+          <h1 className={`t-h1 ${s.title}`}>{t("capture.adjustTitle")}</h1>
           <CornerEditor
             url={pending.fullUrl}
             width={pending.width}
@@ -412,29 +410,25 @@ export function CaptureDocument() {
         footer={
           <div className="stack-sm">
             <Button block loading={busy} disabled={Boolean(pending.quality?.warnings.length)} onClick={() => void confirm()}>
-              Use this photo
+              {t("capture.useThisPhoto")}
             </Button>
             <Button block variant="secondary" disabled={busy} onClick={() => setEditing(true)}>
-              Adjust corners
+              {t("capture.adjustCorners")}
             </Button>
             <Button block variant="tertiary" disabled={busy} onClick={clearPending}>
-              Retake
+              {t("capture.retake")}
             </Button>
           </div>
         }
       >
         <div className="stack-lg">
           <div className="stack-sm">
-            <h1 className={`t-h1 ${s.title}`}>Check your photo</h1>
-            <p className="t-body-lg">
-              Is the {sideLabel} sharp, flat and fully inside the frame?
-            </p>
+            <h1 className={`t-h1 ${s.title}`}>{t("capture.checkTitle")}</h1>
+            <p className="t-body-lg">{t("capture.checkBody", { side: sideLabel })}</p>
           </div>
-          <img className={s.preview} src={pending.previewUrl} alt="The ID photo you just captured" />
+          <img className={s.preview} src={pending.previewUrl} alt={t("capture.previewAlt")} />
           <p className={`t-caption ${s.cropNote}`}>
-            {pending.corners
-              ? "Auto-cropped to the detected card — Adjust corners if it looks off."
-              : "Couldn't find the card edges automatically — use Adjust corners to mark them."}
+            {pending.corners ? t("capture.autoCropped") : t("capture.noEdges")}
           </p>
           {uploadPct !== null ? (
             <div
@@ -443,7 +437,7 @@ export function CaptureDocument() {
               aria-valuenow={Math.round(uploadPct * 100)}
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-label="Upload progress"
+              aria-label={t("capture.uploadProgress")}
             >
               <span className={s.uploadFill} style={{ transform: `scaleX(${uploadPct})` }} />
             </div>
@@ -451,7 +445,7 @@ export function CaptureDocument() {
           {sameSideWarn ? (
             <p className={`${s.note} ${s.noteRetake} t-body`} role="alert">
               <Icon name="retake" size={20} className={s.noteIcon} />
-              <span>This looks like the front again — flip the card over and retake.</span>
+              <span>{t("capture.sameSide")}</span>
             </p>
           ) : null}
           {error ? (
@@ -473,12 +467,12 @@ export function CaptureDocument() {
         <div className="stack-sm">
           {!noCamera ? (
             <Button block loading={busy} disabled={!cameraReady} onClick={() => void snap()}>
-              Take photo
+              {t("capture.takePhoto")}
             </Button>
           ) : null}
           <Button block variant={noCamera ? "primary" : "secondary"} disabled={busy}>
             <label className={s.uploadLabel}>
-              Upload a photo instead
+              {t("common.uploadInstead")}
               {/* No `capture` attribute: that forces the OS camera app. This path is
                   the ALTERNATIVE to the camera — let the user pick from gallery/files. */}
               <input type="file" accept="image/*" hidden onChange={(e) => void onFilePicked(e)} />
@@ -493,18 +487,16 @@ export function CaptureDocument() {
             <CardSideArt back={back} />
           </span>
           <div>
-            <h1 className={`t-h1 ${s.title}`}>{back ? "Now the back" : `Photograph the ${sideLabel}`}</h1>
+            <h1 className={`t-h1 ${s.title}`}>{back ? t("capture.nowBack") : t("capture.photographSide", { side: sideLabel })}</h1>
             {sides.length > 1 ? (
               <p className={`t-caption ${s.stepChip}`}>
-                Photo {shotNo} of {sides.length} · {back ? "BACK side" : "FRONT side"}
+                {t("capture.shotChip", { n: shotNo, total: sides.length, side: back ? t("capture.backSide") : t("capture.frontSide") })}
               </p>
             ) : null}
           </div>
         </div>
         <p className="t-body-lg">
-          {back
-            ? "Flip your card over. Fit the back inside the box and take the photo."
-            : "Fit your ID inside the box and take the photo."}
+          {back ? t("capture.flipBody") : t("capture.fitBody")}
         </p>
 
         <CameraFrame
@@ -512,7 +504,7 @@ export function CaptureDocument() {
           videoRef={videoRef}
           guideBox={cameraReady}
           guidance={
-            busy ? "Capturing…" : status === "starting" ? "Starting camera…" : noCamera ? "Camera unavailable — upload a photo" : back ? "Back side — fit it in the box" : "Front side — fit it in the box"
+            busy ? t("capture.gCapturing") : status === "starting" ? t("capture.gStarting") : noCamera ? t("capture.gUnavailable") : back ? t("capture.gBack") : t("capture.gFront")
           }
           action={!noCamera ? <CameraSelect devices={devices} activeId={activeId} onSelect={selectDevice} /> : null}
         >

@@ -7,7 +7,7 @@ import { TenantLogo } from "../../components/TenantLogo";
 import { api } from "../../lib/api";
 import type { SessionStatus } from "../../lib/api";
 import { isInAppWebview } from "../../lib/device";
-import { setLocale } from "../../lib/i18n";
+import { localeForSession, setLocale, useT } from "../../lib/i18n";
 import { journey } from "../../lib/journey";
 import s from "./Resolve.module.css";
 
@@ -38,6 +38,7 @@ export function routeForStatus(status: SessionStatus, mode: "full" | "fast_pass"
     is a calm branded wait. */
 export function ResolveSession() {
   const navigate = useNavigate();
+  const t = useT();
 
   useEffect(() => {
     // No token at all: nothing to verify. Say so rather than failing a call.
@@ -57,9 +58,9 @@ export function ResolveSession() {
     let cancelled = false;
     api
       .session()
-      .then((boot) => {
+      .then(async (boot) => {
         if (cancelled) return;
-        setLocale(boot.locale || "en");
+        await setLocale(localeForSession(boot.locale)); // words before the first screen, not after
         journey.emit("ready", { status: boot.status });
         navigate(routeForStatus(boot.status, boot.mode ?? "full"), { replace: true });
       })
@@ -83,9 +84,9 @@ export function ResolveSession() {
           <Icon name="shieldCheck" size={40} />
         </span>
         <div className={s.copy}>
-          <h1 className={`t-display-lg ${s.heading}`}>Preparing your secure verification</h1>
+          <h1 className={`t-display-lg ${s.heading}`}>{t("resolve.title")}</h1>
           {/* ProcessingIndicator carries the aria-live announcement + reduced-motion fallback. */}
-          <ProcessingIndicator label="This won't take long." />
+          <ProcessingIndicator label={t("resolve.wait")} />
         </div>
       </div>
 

@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import test from "node:test";
 
-// Baseline on dev when the guard was added: 384 kB. The 26 kB margin leaves
-// room for small journey changes while catching accidental eager dependencies.
-const APPLICANT_BUNDLE_LIMIT_BYTES = 410_000;
+// Baseline on dev when the guard was added: 384 kB. G11.4 put the English
+// catalogue (frontend/src/lib/i18n/en.json, ~270 strings that used to be JSX
+// literals) plus the switcher and the per-pack loaders in the entry: 413 kB.
+// The other six packs are lazy chunks and never count here. The 27 kB margin
+// leaves room for small journey changes while catching accidental eager
+// dependencies.
+const APPLICANT_BUNDLE_LIMIT_BYTES = 440_000;
 
 /** Every script the applicant's first paint actually costs: the entry chunk
     plus every sibling index.html preloads.
