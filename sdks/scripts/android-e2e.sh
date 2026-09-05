@@ -67,19 +67,22 @@ DEVICES=$("$ANDROID_HOME/platform-tools/adb" devices | awk 'NR>1 && $2=="device"
 ./gradlew connectedDebugAndroidTest --console=plain ${ARGS[@]+"${ARGS[@]}"}
 
 # The overlay tests render the applicant-facing guides to PNG — the UI proof,
-# the same role e2e/artifacts/gui-*.png plays for the web journey.
+# the same role e2e/artifacts/gui-*.png plays for the web journey. They write
+# to UTP's additionalTestOutputDir (see EdgeGuideOverlayTest), not app-private
+# storage: AGP 8.7 uninstalls the self-instrumenting test APK immediately after
+# the run (`uninstall_after_test: true`, not a settable flag), which wipes
+# app-private storage — cacheDir included — before an `adb pull` from here
+# would ever run. additionalTestOutputDir is UTP's own path for exactly this,
+# and AGP copies it back to the host itself, before that uninstall, landing at
+# connected_android_test_additional_output/debugAndroidTest/connected/<device>/.
 OUT="$(cd ../.. && pwd)/e2e/artifacts/android"
-# Wipe first, then assert. e2e/artifacts/android is never cleaned, so checking a
-# non-empty directory would pass on a previous run's PNGs; and the tests write to
-# `externalCacheDir ?: cacheDir`, so on a device with no external cache they land
-# in internal storage that adb cannot read unrooted. Both halves are needed: the
-# pull can fail hard (set -e catches that, with adb's own error on stderr) or
-# "succeed" having copied nothing.
+SRC="build/outputs/connected_android_test_additional_output/debugAndroidTest/connected"
+# Wipe first, then assert: e2e/artifacts/android is never cleaned, so checking a
+# non-empty directory would pass on a previous run's PNGs.
 rm -rf "$OUT"; mkdir -p "$OUT"
-"$ANDROID_HOME/platform-tools/adb" pull /sdcard/Android/data/com.veritas.sdk.test/cache/ "$OUT" >/dev/null
+find "$SRC" -name '*.png' -exec cp {} "$OUT" \; 2>/dev/null
 find "$OUT" -name '*.png' -print -quit | grep -q . || {
-  echo "FAIL: no guide PNGs pulled — the overlay tests wrote to internal cache"
-  echo "      (externalCacheDir null on this device), so the UI proof does not exist."
+  echo "FAIL: no guide PNGs in $SRC — the overlay tests didn't write their UI proof."
   exit 1
 }
 echo "✓ capture guides pulled to e2e/artifacts/android/ — LOOK at them before shipping UI changes"

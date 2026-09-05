@@ -51,7 +51,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 4 of 12</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 4 of 14</p>
   <h1>UX flow: the applicant journey</h1>
   <p class="sub">The verification journey an end user completes on their phone after a customer's app hands them into Veritas. Replaces the July UX-FLOW spec, which was written against the pre-serverless backend. This version is mapped 1:1 to the shipped pipeline in the <a href="https://pp.tuiber.com/veritas">architecture spec</a>: three-tier extraction, portrait-from-document face match, passive liveness with an active-challenge fallback. Design language: mobile-first, one task per screen, always forward, no raw scores or system vocabulary shown to the applicant, every state reachable and every failure exits somewhere.</p>
   <nav class="suite">
@@ -67,6 +67,8 @@
     <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
     <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
     <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
+    <a href="https://pp.tuiber.com/veritas-threat-model">threat model</a>
+    <a href="https://pp.tuiber.com/veritas-soc2-readiness">soc2 readiness</a>
   </nav>
 
   <section>
@@ -152,9 +154,9 @@
     <div class="screen">
       <h3><span class="id">S2</span> Document select</h3>
       <dl>
-        <dt>Purpose</dt><dd>Pick country and document type, filtered to what the session's level allows (NID, passport, driving licence). Skipped entirely when the level allows exactly one type.</dd>
-        <dt>States</dt><dd>Default list with the SIM-country/locale best guess pre-selected · single-type auto-skip.</dd>
-        <dt>Copy</dt><dd><span class="copy">Which ID will you use?</span> Each option shows which sides will be photographed: <span class="copy">National ID — front and back</span>.</dd>
+        <dt>Purpose</dt><dd>Pick the document type, from exactly what the session's level allows. The list, its labels, icons and side notes all come from the bootstrap's <code>document_options</code> (the registry's <code>name</code>, <code>class</code>, <code>sides</code>), so the screen carries no catalogue of its own and a country added in a later wave appears on its first session with no frontend change. Skipped entirely when the level allows exactly one type.</dd>
+        <dt>States</dt><dd>Default list · single-type auto-skip.</dd>
+        <dt>Copy</dt><dd><span class="copy">Which ID will you use?</span> Each option is the document's registry name with a note derived from its sides: <span class="copy">We'll need the front and back.</span> for two-sided documents, <span class="copy">Just the photo page.</span> for a passport, <span class="copy">Just the front.</span> for any other single-sided card. The icon follows the document class (national ID, passport, driving licence), never the individual document.</dd>
         <dt>Exits</dt><dd>Type chosen → S3. No usable document → <span class="copy">I don't have any of these</span> → declined-by-applicant terminal, webhook fires.</dd>
       </dl>
     </div>

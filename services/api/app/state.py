@@ -31,7 +31,9 @@ ALLOWED: dict[str, set[str]] = {
     FACE_PENDING: {DECIDING, REVIEW, EXPIRED, CANCELED},
     # FACE_PENDING re-entry = the one active-liveness-challenge loop.
     DECIDING: {APPROVED, REVIEW, DECLINED, FACE_PENDING},
-    REVIEW: {APPROVED, DECLINED},
+    # A tenant may withdraw a case from the review queue (POST /v1/.../cancel);
+    # the operator loses the row, nothing else moves. Expiry still never does.
+    REVIEW: {APPROVED, DECLINED, CANCELED},
 }
 
 

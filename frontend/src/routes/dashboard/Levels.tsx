@@ -6,15 +6,9 @@ import { EmptyState } from "../../components/EmptyState";
 import { Icon } from "../../components/Icon";
 import { Modal } from "../../components/Modal";
 import { SkeletonTable } from "../../components/dashboard";
-import { DOCUMENT_TYPES, api, isApiError, type Level, type LevelPatch, type LevelRevision } from "../../lib/api";
+import { api, isApiError, type DocumentOption, type Level, type LevelPatch, type LevelRevision } from "../../lib/api";
+import { documentLabel, levelDocumentOptions } from "../../lib/documents";
 import s from "./Levels.module.css";
-
-const DOC_LABEL: Record<string, string> = {
-  bd_nid_smart: "NID (smart)",
-  bd_nid_old: "NID (laminated)",
-  passport: "Passport",
-  bd_dl: "Driving licence",
-};
 
 // Honest scope (DEVIATIONS.md): a level is exactly these four things — which
 // steps run, which documents are accepted, how strict each threshold is, and
@@ -80,7 +74,7 @@ const fmtWhen = (iso: string) => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 };
 
-const columns: Column<Level>[] = [
+const levelColumns = (catalogue: DocumentOption[]): Column<Level>[] => [
   {
     key: "name",
     header: "Level",
@@ -99,7 +93,7 @@ const columns: Column<Level>[] = [
         {l.documents.length
           ? l.documents.map((d) => (
               <span key={d} className={s.tag}>
-                {DOC_LABEL[d] ?? d}
+                {documentLabel(catalogue, d)}
               </span>
             ))
           : "—"}
@@ -154,6 +148,9 @@ const columns: Column<Level>[] = [
     the same panel. */
 export function Levels() {
   const [rows, setRows] = useState<Level[] | null>(null);
+  // The enabled registry (#251): what "documents accepted" offers. A failed
+  // load leaves the editor with just the level's own ids, still saveable.
+  const [catalogue, setCatalogue] = useState<DocumentOption[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [editing, setEditing] = useState<Level | null>(null);
@@ -174,6 +171,10 @@ export function Levels() {
       setError(isApiError(e) ? e.message : "Couldn't load levels.");
       setRows([]);
     }
+  }, []);
+
+  useEffect(() => {
+    api.documentCatalogue().then(setCatalogue, () => setCatalogue([]));
   }, []);
 
   useEffect(() => {
@@ -268,7 +269,7 @@ export function Levels() {
         <SkeletonTable rows={3} />
       ) : (
         <DataTable
-          columns={columns}
+          columns={levelColumns(catalogue)}
           rows={rows}
           rowKey={(l) => l.id}
           onRowClick={openEditor}
@@ -324,14 +325,14 @@ export function Levels() {
 
             <fieldset className={s.group}>
               <legend className="field__label">Documents accepted</legend>
-              {DOCUMENT_TYPES.map((doc) => (
-                <label key={doc} className={s.checkRow}>
+              {levelDocumentOptions(catalogue, draft.documents).map(({ id, label }) => (
+                <label key={id} className={s.checkRow}>
                   <input
                     type="checkbox"
-                    checked={draft.documents.includes(doc)}
-                    onChange={() => setDraft({ ...draft, documents: toggled(draft.documents, doc) })}
+                    checked={draft.documents.includes(id)}
+                    onChange={() => setDraft({ ...draft, documents: toggled(draft.documents, id) })}
                   />
-                  <span className="t-body">{DOC_LABEL[doc] ?? doc}</span>
+                  <span className="t-body">{label}</span>
                 </label>
               ))}
             </fieldset>

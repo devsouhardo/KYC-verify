@@ -3,7 +3,8 @@
 // the query string — keeps working, and a mid-flow refresh resumes the same
 // backend session. Captured blobs stay in memory; they never need to survive.
 
-import type { DocumentSide, DocumentType, ExtractedFields, SessionBootstrap } from "./api/types";
+import type { DocumentOption, DocumentSide, DocumentType, ExtractedFields, SessionBootstrap } from "./api/types";
+import { documentOption } from "./documents";
 
 const TOKEN_KEY = "veritas.token";
 const API_KEY = "veritas.api";
@@ -74,10 +75,14 @@ export const journey = {
   captured: [] as DocumentSide[],
 
   get documentType(): DocumentType {
-    return (sessionStorage.getItem(DOC_KEY) as DocumentType | null) ?? "bd_nid_smart";
+    return (sessionStorage.getItem(DOC_KEY) as DocumentType | null) ?? this.bootstrap?.documents[0] ?? "";
   },
   set documentType(v: DocumentType) {
     sessionStorage.setItem(DOC_KEY, v);
+  },
+  /** The chosen document as the bootstrap described it (name, sides…). */
+  get documentOption(): DocumentOption | undefined {
+    return documentOption(this.bootstrap?.document_options, this.documentType);
   },
 
   /** Where to send the applicant when they're done (per-session, may be empty). */

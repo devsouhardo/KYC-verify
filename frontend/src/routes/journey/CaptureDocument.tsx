@@ -4,7 +4,8 @@ import { Button } from "../../components/Button";
 import { CameraFrame, CameraSelect } from "../../components/CameraFrame";
 import { Icon } from "../../components/Icon";
 import { JourneyShell } from "../../components/JourneyShell";
-import { api, sidesFor, toJpeg, type DocumentSide } from "../../lib/api";
+import { api, toJpeg, type DocumentSide } from "../../lib/api";
+import { sidesFor } from "../../lib/documents";
 import { useCamera } from "../../lib/camera";
 import { analyzeSource, quadToPixels } from "../../lib/docdetect";
 import { journey } from "../../lib/journey";
@@ -217,7 +218,7 @@ export function CaptureDocument() {
   const retakeMessage = (useLocation().state as { message?: string } | null)?.message ?? null;
   const { videoRef, status, grab, devices, activeId, selectDevice } = useCamera("environment");
 
-  const sides = sidesFor(journey.documentType);
+  const sides = sidesFor(journey.documentOption);
   const side: DocumentSide = sides[Math.min(journey.captured.length, sides.length - 1)];
   const back = side === "doc-back";
   const shotNo = Math.min(journey.captured.length, sides.length - 1) + 1;

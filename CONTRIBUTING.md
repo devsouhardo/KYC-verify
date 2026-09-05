@@ -53,6 +53,23 @@ xcodebuild test -scheme VeritasSDK -destination 'platform=iOS Simulator,name=<de
 When `sdks/ios/README.md` is created in the SDK work, it should point back to
 this section for the maintainer-machine verification route.
 
+`./sdks/scripts/ios-e2e.sh --device` additionally needs, once:
+
+- **`xcodegen`** (`brew install xcodegen`) — the SPM package's test target runs
+  "tool-hosted," which Xcode refuses on a physical device outright. `--device`
+  builds `sdks/ios/DeviceHost/` instead: an xcodegen-generated app host whose
+  test target points at the same `Tests/VeritasSDKTests/VeritasSDKTests.swift`
+  and depends on the `VeritasSDK` package locally, so both routes run identical
+  test code. `project.yml` is the checked-in source; the `.xcodeproj` is
+  regenerated on every run and gitignored.
+- **A Development Team signed into Xcode** (Xcode → Settings → Accounts → add
+  an Apple ID) — a free Personal Team is enough for local device testing. The
+  team ID lives in `DeviceHost/project.yml`'s `DEVELOPMENT_TEAM`.
+- **Developer Mode enabled on the iPhone** (Settings → Privacy & Security →
+  Developer Mode → on → restart → confirm), and, the first run only, the
+  Developer App certificate trusted on-device (Settings → General → VPN &
+  Device Management → the certificate → Trust).
+
 ### Android SDK verification
 
 CI (`android` job in `.github/workflows/sdks.yml`) builds the library and runs
@@ -76,10 +93,15 @@ That machine needs, once:
   provision them.
 - A system image and AVD: `sdkmanager "system-images;android-<api>;google_apis;arm64-v8a"`,
   then `avdmanager create avd -n veritas_test -k "system-images;android-<api>;google_apis;arm64-v8a" -d pixel_7`.
-- **JDK 21 or older for the daemon** (`brew install openjdk@21`, then pass
-  `-Dorg.gradle.java.home=$(brew --prefix openjdk@21)`) — AGP does not run
-  `connectedDebugAndroidTest` on newer JDKs, even though `./gradlew build`
-  (JVM-only) works fine on whatever `java` is on `PATH`.
+- **JDK 21 or older for the daemon** (`brew install openjdk@21`) — AGP does not
+  run `connectedDebugAndroidTest` on newer JDKs, even though `./gradlew build`
+  (JVM-only) works fine on whatever `java` is on `PATH`. `gradle-daemon-jvm.properties`
+  pins `toolchainVersion=21` and Gradle's daemon JVM auto-discovery finds it via
+  `/usr/libexec/java_home` — but Homebrew's `openjdk@21` is keg-only, so it's
+  invisible there until linked once: `sudo ln -sfn
+  /opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk
+  /Library/Java/JavaVirtualMachines/openjdk-21.jdk`. No `-Dorg.gradle.java.home`
+  needed once that symlink exists.
 
 Gradle itself is *not* on that list any more: `sdks/android/gradlew` is
 committed, so the wrapper fetches the pinned 8.9 (AGP 8.7's floor) and CI, this
@@ -92,6 +114,13 @@ Boot the AVD headless before running the instrumented suite:
 emulator -avd veritas_test -no-window -no-audio -no-boot-anim &
 adb wait-for-device
 ```
+
+Against `up full` (`GCS_URL=http://10.0.2.2:4588`), the API's signed URLs must
+also resolve from the emulator: `docker-compose.yml`'s `STORAGE_PUBLIC_HOST`
+defaults to `http://localhost:4588` for the browser/Playwright e2e (which runs
+on the host), so override it for Android — `STORAGE_PUBLIC_HOST=http://10.0.2.2:4588
+scripts/dev-local.sh up full` — or the bucket read-back leg fails with a
+`ConnectException` to `localhost:4588` from inside the emulator.
 
 ## The loop (no drift, no early exit)
 

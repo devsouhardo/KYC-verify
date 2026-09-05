@@ -122,7 +122,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 2 of 12</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 2 of 14</p>
   <h1>Serverless shift: GCP architecture and build plan</h1>
   <p class="sub">Full design for moving Veritas off the VPS stack (Dokploy, Traefik, Supabase, R2, cloudflared) onto scale-to-zero Google Cloud, with Google OCR for text extraction and the existing face pipeline for ID-portrait vs live-camera match with liveness. Covers services, architecture, dataflow, data model, API surface, infra config, CI/CD, the phased build plan, cost, security, and monitoring.</p>
   <nav class="toc" style="margin-bottom:0">
@@ -137,6 +137,8 @@
     <a href="https://pp.tuiber.com/veritas-compliance" style="color:var(--accent)">compliance ↗</a>
     <a href="https://pp.tuiber.com/veritas-credentials" style="color:var(--accent)">credentials ↗</a>
     <a href="https://pp.tuiber.com/veritas-vc-threat-model" style="color:var(--accent)">vc threat model ↗</a>
+    <a href="https://pp.tuiber.com/veritas-threat-model" style="color:var(--accent)">threat model ↗</a>
+    <a href="https://pp.tuiber.com/veritas-soc2-readiness" style="color:var(--accent)">soc2 readiness ↗</a>
   </nav>
   <nav class="toc">
     <a href="#services">services</a>
@@ -855,7 +857,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>GET /v1/sessions/{id}/result</td><td>API key</td><td>Poll result: status, extracted fields, scores, evidence URLs (signed)</td></tr>
       <tr><td>GET·POST /v1/levels</td><td>API key</td><td>List and configure verification levels</td></tr>
       <tr><td>POST /v1/webhooks/test</td><td>API key</td><td>Fire a signed test event at the configured URL</td></tr>
-      <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, resume state, client capture thresholds</td></tr>
+      <tr><td>GET /j/session</td><td>session token</td><td>Journey bootstrap: level config, required steps, resume state, client capture thresholds. <code>documents</code> is the level's id list (the SDK contract); <code>document_options</code> describes each one from the registry (<code>name</code>, <code>class</code>, <code>sides</code>) so the picker carries no catalogue of its own — a country added in a later wave needs no frontend change</td></tr>
       <tr><td>POST /j/consent</td><td>session token</td><td>Record consent (timestamp + text version) before any capture; carries the optional <code>signals</code> device-hint payload</td></tr>
       <tr><td>POST /j/upload-url</td><td>session token</td><td>Mint signed PUT URL for doc or selfie object</td></tr>
       <tr><td>POST /j/extract</td><td>session token</td><td>Run rectify + OCR ladder on the uploaded doc, returns fields</td></tr>
@@ -866,6 +868,7 @@ veritas-evidence/           # per-customer retention
       <tr><td>POST /d/sessions/{id}/decision</td><td>ID token (reviewer)</td><td>Manual approve or decline from review queue; writes one append-only risk label</td></tr>
       <tr><td>POST /d/sessions/{id}/assign, /notes</td><td>ID token (reviewer)</td><td>Case assignment and an append-only note thread for the review queue — ops metadata that leaves session status alone (only <code>state.transition</code> moves that) and fires no webhook, so it stays invisible to the applicant. Session responses also carry a computed <code>review</code> object (age since the session entered review, breach past the customer's configured SLA window — <code>review_sla_hours</code> in <code>PATCH /d/settings</code>, 24h default) for the queue's SLA badge</td></tr>
       <tr><td>GET /d/team/assignable</td><td>ID token (reviewer)</td><td>The roster the case-assignment picker is built from (G10.8): <code>uid</code> + <code>email</code> per member, nothing else. Readable by admin or reviewer, unlike <code>GET /d/team</code>, which also carries roles and invite status and stays admin-only. Assignment is still not validated against it</td></tr>
+      <tr><td>GET /d/documents</td><td>ID token</td><td>The enabled document registry, described (<code>id</code>, <code>name</code>, <code>country</code>, <code>class</code>, <code>sides</code>) — the level editor's "documents accepted" list is built from it rather than compiled in, so every registry entry can be assigned to a level</td></tr>
       <tr><td>PATCH /d/levels/{id}</td><td>ID token (admin)</td><td>Flow builder save (G10.6): steps, documents, thresholds, auto-approve. Forwards straight into <code>PATCH /v1/levels/{id}</code>'s own validation server-side, so a builder save and a hand-written API call with the same payload are byte-identical, and an invalid config returns the API's own <code>400</code> message. Snapshots the pre-change config as a revision first</td></tr>
       <tr><td>POST /d/billing/portal</td><td>ID token</td><td>Creates a Stripe customer portal session and returns its one-time URL, which the dashboard's Billing page opens (G7.4). The tenant's Stripe customer is created on this call if it does not exist yet, so a tenant that never opens billing never gets one. Invoices, receipts, payment methods and plan changes are Stripe's screens, deliberately not rebuilt here; <code>GET /d/settings</code> supplies the half Stripe cannot answer, which is <code>plan</code>, <code>effective_monthly_cap</code> and <code>features</code>. Stripe unreachable answers <code>502 billing_unavailable</code></td></tr>
       <tr><td>GET /d/levels/{id}/revisions</td><td>ID token</td><td>Revision history for a level, newest first — one row per <code>PATCH /d/levels/{id}</code> or restore, holding the config as it stood immediately before</td></tr>

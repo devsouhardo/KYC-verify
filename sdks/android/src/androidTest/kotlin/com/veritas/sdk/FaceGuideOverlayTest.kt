@@ -16,16 +16,25 @@ import org.junit.runner.RunWith
 /**
  * Renders the selfie guide in the states an applicant actually sees. The
  * assertions are the contract (the oval sits inside the view, and the turn cue
- * makes left, right and hold-still look different); the PNGs are the UI proof:
- *
- *   adb pull /sdcard/Android/data/com.veritas.sdk.test/cache/ .
+ * makes left, right and hold-still look different); the PNGs are the UI proof,
+ * written to UTP's `additionalTestOutputDir` (see EdgeGuideOverlayTest for why
+ * not app-private storage) — AGP copies it back to the host before the
+ * post-run uninstall:
+ * `sdks/android/build/outputs/androidTest-results/connected/debug/<device>/additional_test_output/`.
  */
 @RunWith(AndroidJUnit4::class)
 class FaceGuideOverlayTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val artifacts: File
-        get() = (InstrumentationRegistry.getInstrumentation().context.externalCacheDir
-            ?: InstrumentationRegistry.getInstrumentation().context.cacheDir)
+        get() {
+            val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            return if (dir != null) {
+                File(dir).apply { mkdirs() }
+            } else {
+                InstrumentationRegistry.getInstrumentation().context.externalCacheDir
+                    ?: InstrumentationRegistry.getInstrumentation().context.cacheDir
+            }
+        }
 
     @Test
     fun eachLivenessStateLooksDifferent() {

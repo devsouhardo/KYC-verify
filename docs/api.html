@@ -46,7 +46,7 @@
 </head>
 <body>
 <main>
-  <p class="eyebrow">Veritas / KYaaS · doc 5 of 12</p>
+  <p class="eyebrow">Veritas / KYaaS · doc 5 of 14</p>
   <h1>API reference</h1>
   <p class="sub">The customer-facing REST API: everything a business integrates against. Base URL <code>https://api.veritas.example/v1</code> (illustrative until the prod domain is finalized). The applicant journey's own endpoints (<code>/j/*</code>) and dashboard endpoints (<code>/d/*</code>) are internal and intentionally undocumented here; see the <a href="https://pp.tuiber.com/veritas">architecture spec</a> for those.</p>
   <nav class="suite">
@@ -62,6 +62,8 @@
     <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
     <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
     <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
+    <a href="https://pp.tuiber.com/veritas-threat-model">threat model</a>
+    <a href="https://pp.tuiber.com/veritas-soc2-readiness">soc2 readiness</a>
   </nav>
 
   <section>
@@ -244,7 +246,7 @@ OK: report.pdf is authentic and unmodified (22607 bytes signed, key vk1_42d67698
 200 → { "data": [ {…session…} ], "next_cursor": null }</code></pre>
 
     <h3><span class="verb post">POST</span>/v1/sessions/{id}/cancel</h3>
-    <p class="sub">Invalidates an un-terminal session and its link. <code>409</code> if already terminal.</p>
+    <p class="sub">Invalidates an un-terminal session and its link, including one sitting in your review queue (the operator's row disappears). <code>409 session_terminal</code> if already final; <code>409 bad_state</code> in the one instant a session is <code>deciding</code> — read its result instead. Cancel never crosses the sandbox/live line, and neither does <code>cancel_existing</code>: a test key only ever cancels test sessions.</p>
 
     <h3><span class="verb patch">DELETE</span>/v1/sessions/{id}/data</h3>
     <p class="sub">Erases the applicant's PII for this session — evidence images, raw uploads, extracted fields, embeddings — keeping a tombstone (id, outcome, deletion timestamp) so the audit trail proves both the verification and the erasure. Returns <code>202</code>; a <code>verification.data_deleted</code> webhook confirms completion. The subject-rights mechanics live in the <a href="https://pp.tuiber.com/veritas-privacy">data protection doc</a>.</p>

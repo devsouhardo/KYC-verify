@@ -49,6 +49,10 @@ Anything docker-heavy — the compose/full stack build, full `scripts/check.sh`,
 `e2e/run.sh` — runs on the shared Hetzner box via `bash cbx.sh …`, never on the
 laptop. Quick in-memory dev and single-file test loops stay local.
 
+`cbx.sh` is this repo's wrapper; it shells out to the `crabbox` CLI itself,
+which isn't part of the repo and has to be on `PATH` separately:
+`brew install openclaw/tap/crabbox` (crabbox.sh). Verify with `crabbox doctor`.
+
 ```sh
 bash cbx.sh up demo        # sync + full stack on the box (API :8000, GUI :8088)
 bash cbx.sh gate demo      # EVERY surface the box can gate, in one run (boots `up` + `quick`)
@@ -86,8 +90,11 @@ bash cbx.sh get demo <remote-path> <local-path>   # pull screenshots/artifacts
   full wipe printed by `down`).
 - The box serves tuiber.com prod: crabbox user has no sudo, never bind public
   ports, reach services via `tunnel` only.
-- Box identity + key live in each user's `~/.config/crabbox/config.yaml`
-  (static host 46.62.232.186, user crabbox), never in the repo.
+- Box identity + key live in each user's crabbox config (`crabbox config path`
+  — `~/Library/Application Support/crabbox/config.yaml` on macOS for the CLI
+  version this repo installs via `brew install openclaw/tap/crabbox`; static
+  host 46.62.232.186, user crabbox, `workRoot` camelCased), never in the repo.
+  `crabbox doctor` confirms it's actually being read.
 
 ## Mobile SDKs — who builds what, and where
 

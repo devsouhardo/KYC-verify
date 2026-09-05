@@ -44,19 +44,31 @@ swift test
 # 2. The iOS build. Nothing else checks this: CI compiles the package for Linux,
 #    so a symbol that exists only on macOS would sail through and break on the
 #    first device build.
+#
+# The SPM package's own test target runs "tool-hosted" — fine on macOS and the
+# Simulator, but Xcode refuses tool-hosted XCTest on a physical device outright
+# ("Tool-hosted testing is unavailable on device destinations"). DeviceHost/ is
+# a thin xcodegen-generated app host (project.yml) whose test target points at
+# this same Tests/VeritasSDKTests/VeritasSDKTests.swift file and depends on the
+# VeritasSDK package locally — one source of truth, two ways to run it. It
+# needs a Development Team (Xcode → Settings → Accounts; a free Personal Team
+# is enough) and, the first time, trusting the Developer App certificate on the
+# device itself (Settings → General → VPN & Device Management).
 if [ "${1:-}" = "--device" ]; then
   UDID=$(xcrun xctrace list devices 2>/dev/null | awk '/^[^(]+\([0-9.]+\) \([0-9A-F-]+\)$/ {print $NF}' | tr -d '()' | head -1)
   [ -n "$UDID" ] || { echo "no iPhone attached — plug one in and trust this Mac"; exit 1; }
   DEST="platform=iOS,id=$UDID"
   echo "▸ device: $UDID"
+  (cd DeviceHost && xcodegen generate >/dev/null && xcodebuild test \
+    -project VeritasSDKDeviceHost.xcodeproj -scheme VeritasSDKDeviceHost \
+    -destination "$DEST" -allowProvisioningUpdates) | tail -20
 else
   SIM=$(xcrun simctl list devices available | grep -o 'iPhone [0-9][^(]*' | head -1 | sed 's/ *$//')
   [ -n "$SIM" ] || { echo "no available iPhone simulator — add one in Xcode"; exit 1; }
   DEST="platform=iOS Simulator,name=$SIM"
   echo "▸ simulator: $SIM (no camera here — capture needs --device)"
+  xcodebuild test -scheme VeritasSDK -destination "$DEST" | tail -20
 fi
-
-xcodebuild test -scheme VeritasSDK -destination "$DEST" | tail -20
 
 if [ -n "${VERITAS_IOS_API_URL:-}" ]; then
   echo "ios-e2e PASS — ran: swift build, swift test (live /j against $VERITAS_IOS_API_URL), xcodebuild test"
