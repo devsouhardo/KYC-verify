@@ -28,6 +28,9 @@ terraform init -backend=false -input=false -no-color >/dev/null
 echo "==> terraform validate"
 terraform validate -no-color
 
+echo "==> alert runbooks"
+python3 ../check-runbooks.py
+
 # Policy scan. tfsec's checks live in Trivy now (tfsec stopped getting them in
 # 2025), so this is the maintained successor with the same check IDs.
 if command -v trivy >/dev/null; then
