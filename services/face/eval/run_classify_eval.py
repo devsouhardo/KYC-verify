@@ -61,6 +61,18 @@ def real_classify(image_path):
     return classify(Path(image_path).read_bytes())
 
 
+def extended_classify(extra_registry_dir):
+    """The offline classifier over the shipped registry PLUS the entries in
+    `extra_registry_dir` (G11.6: a wave's experiment twins), without touching
+    what production classifies against."""
+    reg = _registry()
+    from app.classify import OfflineClassifier
+
+    entries = {**reg.REGISTRY, **reg.load(extra_registry_dir)}
+    offline = OfflineClassifier(entries)
+    return lambda image_path: offline.classify(Path(image_path).read_bytes())
+
+
 def _repo_path(path_value, repo_root=REPO_ROOT):
     """Resolve a CLI path relative to the repository root when needed."""
 
@@ -131,6 +143,7 @@ def run_evaluation(entries, fixtures_dir, classify):
             "correct": correct,
             "true_side": entry.get("side"),
             "predicted_side": predicted_side,
+            "tier": entry.get("quality_tier"),
         })
     return results, correct_count
 
@@ -185,6 +198,17 @@ def _print_report(results, correct_count, min_accuracy=None):
         bucket = per_doc[result["true"]]
         bucket[0] += int(result["correct"])
         bucket[1] += 1
+    tiers = defaultdict(lambda: [0, 0])
+    for result in results:
+        if result.get("tier"):
+            tiers[result["tier"]][0] += int(result["correct"])
+            tiers[result["tier"]][1] += 1
+    if tiers:
+        print()
+        print("Per-quality-tier accuracy:")
+        for tier in sorted(tiers):
+            hit, seen = tiers[tier]
+            print("  %-8s %6.2f%% (%d/%d)" % (tier, hit / seen * 100, hit, seen))
     print()
     print("Per-document accuracy:")
     for label in sorted(per_doc):
@@ -237,9 +261,15 @@ def main(argv=None):
         choices=("dummy", "real"),
         help="dummy = built-in stub; real = services/api app.classify (G1.2)",
     )
+    parser.add_argument(
+        "--registry-extra",
+        help="directory of extra registry entries to classify against, on top of the shipped ones (G11.6 experiments)",
+    )
     args = parser.parse_args(argv)
 
-    if args.classifier == "real":
+    if args.classifier == "real" and args.registry_extra:
+        classify = extended_classify(_repo_path(args.registry_extra))
+    elif args.classifier == "real":
         classify = real_classify
     elif args.dummy or args.classifier == "dummy":
         classify = dummy_classify

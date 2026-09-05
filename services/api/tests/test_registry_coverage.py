@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from app import registry
 from app.auth import mint_key
-from app.classify import HUES, _accent, _chroma, _hue, _hue_gap, _png_rgb
+from app.classify import HUES, HUES2, OfflineClassifier, _accent, _chroma, _hue, _hue_gap, _hue_peaks, _png_rgb, declared_distance
 from app.db import store
 from app.main import app
 from tests.test_classify import FIXTURES, _fixture
@@ -188,18 +188,51 @@ def test_every_entry_declares_an_accent_the_classifier_can_use():
         assert doc_id in HUES, f"{doc_id} has no classify_hints.accent"
 
 
-def test_declared_hues_stay_far_enough_apart_to_add_more_countries():
-    """The offline classifier picks the nearest hue, so what matters is the
-    spacing between entries, not their colours. Fixture drift measures under
-    1.1 degrees across every quality tier; 12 is an order of magnitude of
-    margin, and it is what wave 1's twenty-three documents pack into a circle
-    at. Wave 2 will need either a second feature or a tighter bar — this test
-    is where that decision gets forced rather than discovered."""
+def test_declared_entries_stay_far_enough_apart_in_the_classifier_space():
+    """The offline classifier picks the nearest entry in (primary hue, second
+    hue) space — `declared_distance` — so what matters is the spacing between
+    entries there, not their colours. Fixture drift measures under 1.1° per
+    hue across every quality tier; 12° stays the bar. The ceiling moved
+    (G11.6): two entries may now share a primary hue when one of them declares
+    a second accent — that pair sits SECOND_ACCENT_PENALTY = 15° apart, and a
+    pair whose second accents differ sits as far apart as those do. What still
+    cannot happen is two single-accent entries within 12° of each other, which
+    is the wave-1 ceiling this test guarded before and guards still. Wave 1
+    measured: 13.4° minimum, unchanged."""
     ids = sorted(HUES)
-    gaps = [(_hue_gap(HUES[a], HUES[b]), a, b)
-            for i, a in enumerate(ids) for b in ids[i + 1:]]
+    gaps = [(declared_distance(a, b), a, b) for i, a in enumerate(ids) for b in ids[i + 1:]]
     gap, a, b = min(gaps)
-    assert gap >= 12.0, f"{a} and {b} are only {gap:.1f} degrees apart"
+    assert gap >= 12.0, f"{a} and {b} are only {gap:.1f} degrees apart in classifier space"
+    assert set(HUES2) == set(HUES)  # derived from the registry like HUES
+
+
+def test_a_second_accent_separates_a_twin_from_its_wave_one_document(tmp_path):
+    """G11.6, the whole feature in one fixture: a document with wave 1's exact
+    primary hue plus a second accent classifies as itself across all four
+    quality tiers, and the wave-1 original still classifies as itself — with a
+    classifier that knows both. Neither the generator's colour pairing nor
+    the registry entry is hand-written: e2e/fixtures/generate_docs.py derives
+    them, exactly as it will for a real wave-2 document."""
+    import importlib.util
+    import sys
+    from pathlib import Path
+
+    gen_path = FIXTURES.parents[1] / "fixtures" / "generate_docs.py"
+    spec = importlib.util.spec_from_file_location("generate_docs", gen_path)
+    gen = importlib.util.module_from_spec(spec)
+    sys.modules["generate_docs"] = gen
+    spec.loader.exec_module(gen)
+    gen.TWIN_OF = ("ph_philid",)
+    n = gen.wave2_experiment(tmp_path, Path(registry.__file__).parent)
+    assert n == 16
+    extended = OfflineClassifier({**registry.REGISTRY, **registry.load(tmp_path / "registry")})
+    for path in sorted((tmp_path / "x2_ph_philid").glob("*.png")):
+        result = extended.classify(path.read_bytes())
+        assert result["doc_type"] == "x2_ph_philid", (path.name, result)
+    for path in sorted((FIXTURES / "ph_philid").glob("*.png")):
+        assert extended.classify(path.read_bytes())["doc_type"] == "ph_philid", path.name
+    # The twin never reaches the shipped registry or the production prompt.
+    assert "x2_ph_philid" not in registry.REGISTRY
 
 
 @pytest.mark.parametrize("doc_id", WAVE_1)
@@ -209,8 +242,9 @@ def test_fixture_accent_matches_the_registry_reference(doc_id):
     when they drift instead of the eval quietly losing a document."""
     name = next(p.name for p in sorted((FIXTURES / doc_id).iterdir()) if "_clean_" in p.name)
     width, height, px = _png_rgb(_fixture(name))
-    measured = _hue(_accent(width, height, px))
+    measured = _hue_peaks(width, height, px)[0]
     assert _hue_gap(measured, HUES[doc_id]) < 2.0
+    assert _hue_gap(_hue(_accent(width, height, px)), measured) < 2.0  # one accent: the peak is the mean
 
 
 @pytest.mark.parametrize("doc_id", WAVE_1)

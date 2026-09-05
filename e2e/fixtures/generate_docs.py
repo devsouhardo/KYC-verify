@@ -24,6 +24,7 @@ Quality tiers degrade the finished card: blur = gaussian, glare = white hot
 band, crop = the card shifted so an edge is cut off. Run from anywhere:
 
   python e2e/fixtures/generate_docs.py   # rewrites all images in the manifest
+  python e2e/fixtures/generate_docs.py --wave2 e2e/fixtures/docs-wave2   # G11.6 twins (eval only)
 """
 
 import json
@@ -50,8 +51,22 @@ _E1 = (2**-0.5, -(2**-0.5), 0.0)
 _E2 = (6**-0.5, 6**-0.5, -2 * 6**-0.5)
 
 
-def colours(hue: float) -> dict:
-    """(band, bg) for a card whose accent sits at `hue` degrees.
+def _hue_of(rgb: tuple) -> float:
+    """The angle app.classify measures for this colour (same basis, same maths)."""
+    total = sum(rgb)
+    residual = [c / total - 1 / 3 for c in rgb]
+    x = sum(a * b for a, b in zip(residual, _E1))
+    y = sum(a * b for a, b in zip(residual, _E2))
+    return math.degrees(math.atan2(y, x)) % 360.0
+
+
+def colours(hue: float, hue2: float | None = None) -> dict:
+    """(band, bg[, band2]) for a card whose accent sits at `hue` degrees.
+
+    `hue2` (G11.6) is a second ink colour, painted on the card's sub-band so
+    the classifier's second hue peak has something to find: two documents may
+    then share a primary hue and still be told apart. Derived here for the same
+    reason the first colour is — a hand-picked pair drifts silently.
 
     Derived rather than hand-picked, because both of the ways a hand-picked
     pair goes wrong are silent: a band too close to a neighbour's angle only
@@ -59,11 +74,17 @@ def colours(hue: float) -> dict:
     blown-out glare only shows up as a capture-quality failure in another
     service. The background is a pale wash of the same hue, held well under
     GLARE_LUMA so the clean tier stays clean."""
-    t = math.radians(hue)
-    chroma = [1 / 3 + 0.16 * (math.cos(t) * _E1[i] + math.sin(t) * _E2[i]) for i in range(3)]
-    band = tuple(max(8, min(200, round(c * 300))) for c in chroma)
+    def band_for(angle: float) -> tuple:
+        t = math.radians(angle)
+        chroma = [1 / 3 + 0.16 * (math.cos(t) * _E1[i] + math.sin(t) * _E2[i]) for i in range(3)]
+        return tuple(max(8, min(200, round(c * 300))) for c in chroma)
+
+    band = band_for(hue)
     bg = tuple(round(c + (238 - c) * 0.94) for c in band)
-    return {"band": band, "bg": bg}
+    out = {"band": band, "bg": bg}
+    if hue2 is not None:
+        out["band2"] = band_for(hue2)
+    return out
 
 
 STYLE = {
@@ -129,7 +150,9 @@ def _card(doc_type: str, side: str, serial: str) -> Image.Image:
     d.rectangle([12, 14, W - 12, 40], fill=s["band"])
     d.text((22, 20), s["title"], font=_font(13), fill=(255, 255, 255))
     d.text((W - 60, 20), side.upper(), font=_font(11), fill=(255, 255, 255))
-    d.rectangle([12, 44, W - 12, 62], fill=s["band"])
+    # The sub-band is where a second accent lives (G11.6): near the top, so
+    # the crop tier — which cuts the bottom and right — keeps most of it.
+    d.rectangle([12, 44, W - 12, 62], fill=s.get("band2", s["band"]))
     d.text((22, 48), "SYNTHETIC EVAL SAMPLE ▪ NOT A REAL DOCUMENT", font=_font(10), fill=(255, 255, 255))
     small, label = _font(10), _font(11)
 
@@ -205,7 +228,68 @@ def _apply_tier(img: Image.Image, tier: str, index: int) -> Image.Image:
     return img
 
 
+# ---- G11.6 experiment set: fifteen two-accent twins of wave-1 documents -----
+#
+# Each twin keeps its wave-1 document's primary hue exactly and adds a second
+# accent 120° away. That is the hardest case a second feature has to solve —
+# a new document whose one colour collides with an existing one — and it is
+# generated, not hand-picked, so the pairing cannot drift. The twins live
+# outside services/api/app/registry (they are not products), so they never
+# reach the production prompt; the eval loads them with --registry-extra.
+TWIN_OF = ("ph_philid", "id_ktp", "vn_cccd", "in_aadhaar", "pk_cnic", "ng_nin", "ke_nid", "eg_nid",
+           "mx_ine", "br_rg", "co_cedula", "tr_kimlik", "sa_nid", "ae_eid", "my_mykad")
+TIERS = ("clean", "blur", "glare", "crop")
+
+
+def wave2_experiment(out: Path, registry_dir: Path) -> int:
+    """Write the twins' registry entries, manifest and images under `out`."""
+    (out / "registry").mkdir(parents=True, exist_ok=True)
+    manifest = []
+    for base in TWIN_OF:
+        entry = json.loads((registry_dir / f"{base}.json").read_text())
+        hue = _hue_of(tuple(STYLE[base]["band"]))
+        style = {**colours(hue, (hue + 120) % 360), "title": STYLE[base]["title"], "tag": "TWIN"}
+        twin = f"x2_{base}"
+        STYLE[twin] = style
+        (out / "registry" / f"{twin}.json").write_text(json.dumps({
+            **entry, "id": twin, "name": f"Two-accent twin of {entry['name']} (eval experiment)",
+            "enabled": False,
+            "classify_hints": {**(entry.get("classify_hints") or {}), "accent": list(style["band"]), "accent2": list(style["band2"])},
+        }, indent=1) + "\n")
+        for side in entry["sides"]:
+            for tier in TIERS:
+                for index in range(2):
+                    manifest.append({
+                        "file": f"{twin}/{twin}_{side}_{tier}_{index:02d}.png", "doc_type": twin,
+                        "country": entry["country"], "side": side, "quality_tier": tier,
+                        "notes": "synthetic twin for the G11.6 second-accent eval — no real applicant data",
+                        "provenance": "synthetic",
+                    })
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
+    _render(manifest, out)
+    return len(manifest)
+
+
+def _render(manifest: list, root: Path) -> None:
+    for entry in manifest:
+        stem = Path(entry["file"]).stem
+        serial = f"BD-SYNTH-{sum(ord(c) * (i + 1) for i, c in enumerate(stem)) % 10000:04d}"
+        index = int(stem.rsplit("_", 1)[-1])
+        img = _card(entry["doc_type"], entry["side"], serial)
+        img = _apply_tier(img, entry["quality_tier"], index)
+        out = root / entry["file"]
+        out.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out)
+
+
 def main() -> int:
+    import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "--wave2":
+        out = Path(sys.argv[2])
+        registry_dir = ROOT.parents[2] / "services" / "api" / "app" / "registry"
+        n = wave2_experiment(out, registry_dir)
+        print(f"generated {n} twin images + {len(TWIN_OF)} registry entries under {out}")
+        return 0
     manifest = json.loads((ROOT / "manifest.json").read_text())
     styled = {entry["doc_type"] for entry in manifest} - set(STYLE)
     if styled:
@@ -219,15 +303,7 @@ def main() -> int:
         raise SystemExit(
             f"background too bright (>= {GLARE_LUMA} luma, reads as glare): {blown}"
         )
-    for entry in manifest:
-        stem = Path(entry["file"]).stem
-        serial = f"BD-SYNTH-{sum(ord(c) * (i + 1) for i, c in enumerate(stem)) % 10000:04d}"
-        index = int(stem.rsplit("_", 1)[-1])
-        img = _card(entry["doc_type"], entry["side"], serial)
-        img = _apply_tier(img, entry["quality_tier"], index)
-        out = ROOT / entry["file"]
-        out.parent.mkdir(parents=True, exist_ok=True)
-        img.save(out)
+    _render(manifest, ROOT)
     print(f"regenerated {len(manifest)} images under {ROOT}")
     return 0
 
