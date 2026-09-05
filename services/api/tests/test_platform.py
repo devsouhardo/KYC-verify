@@ -260,6 +260,25 @@ def test_event_filter_and_redeliver(key):
     store().put("webhookConfig", "cus_p", {"url": "https://acme.example/h", "secret": "whsec_p"})
 
 
+def test_delivery_rechecks_host_against_rebinding(key, monkeypatch):
+    """W-2 (#273): a host that passed the config-time check and now resolves
+    to the metadata server is never posted to; a host that still resolves
+    public is. deliver() shares set_webhook's check rather than trusting it."""
+    import socket
+
+    from app.webhooks import emit
+
+    store().put("webhookConfig", "cus_p_test", {"url": "https://rebind.acme.example/h", "secret": "s"})
+    answers = {"rebind.acme.example": "169.254.169.254"}
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *a, **k: [(2, 1, 6, "", (answers[host], 0))])
+    blocked = emit("cus_p", "verification.started", {"session_id": "vs_rb"}, live=False)
+    assert store().get("events", blocked["id"]) is not None  # the log is still the source of truth
+    assert store().get("outbox", blocked["id"]) is None      # but nothing was posted
+    answers["rebind.acme.example"] = "93.184.216.34"
+    ok = emit("cus_p", "verification.started", {"session_id": "vs_rb"}, live=False)
+    assert store().get("outbox", ok["id"])["url"] == "https://rebind.acme.example/h"
+
+
 def test_webhook_env_split(key):
     """Test and live keys deliver to independent endpoints; legacy single-doc
     config still works as the fallback for both."""

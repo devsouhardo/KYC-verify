@@ -5,7 +5,9 @@ store so tests can assert on it."""
 
 import hashlib
 import hmac
+import ipaddress
 import json
+import socket
 import time
 from datetime import datetime, timezone
 
@@ -25,6 +27,18 @@ def verify(secret: str, header: str, body: bytes, *, window_s: int = 300) -> boo
         return False
     expected = sign(secret, int(parts["t"]), body).split("v1=")[1]
     return hmac.compare_digest(parts.get("v1", ""), expected)
+
+
+def check_host_public(url: str) -> None:
+    """SSRF guard (threat model W-2), shared by config time and delivery time.
+    Raises ValueError when the URL's host resolves to a private, loopback or
+    link-local address — the metadata server, a Cloud SQL proxy, another
+    tenant's Cloud Run — and socket.gaierror when it does not resolve at all."""
+    host = url.split("//", 1)[1].split("/", 1)[0].split(":")[0]
+    for info in socket.getaddrinfo(host, None):
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local:
+            raise ValueError(f"{host} resolves to {ip}")
 
 
 def config_id(customer_id: str, live: bool) -> str:
@@ -60,6 +74,15 @@ def deliver(customer_id: str, event: dict, *, live: bool) -> bool:
     wanted = config.get("events") or []
     if wanted and event["type"] not in wanted and event["type"] != "test.ping":
         return False
+    try:
+        check_host_public(config["url"])
+    except ValueError as exc:
+        # The host answered public at config time and private now: DNS
+        # rebinding. Never post; say so, so #274's event log can count it.
+        print(json.dumps({"event": "webhook_blocked", "customer_id": customer_id, "event_id": event["id"], "reason": str(exc)}), flush=True)
+        return False
+    except (socket.gaierror, IndexError):
+        pass  # unresolvable: nothing internal to reach; a dead host surfaces as webhook-dlq
     body = json.dumps(event).encode()
     header = sign(config["secret"], int(time.time()), body)
 
