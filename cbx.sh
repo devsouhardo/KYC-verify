@@ -154,7 +154,7 @@ spec)   PROJECT="${3:-}"
 # the state machine and the store under load, no Gemini). RATE/DURATION
 # override the 100/s × 10 min profile; e2e/load/README.md has the budget.
 load)   crabbox run -- bash -c \
-          "mkdir -p e2e/artifacts && docker run --rm --network host -w /load \
+          "mkdir -p e2e/artifacts && chmod 777 e2e/artifacts && docker run --rm --network host -w /load \
              -v \$PWD/e2e/load:/load -v \$PWD/e2e/artifacts:/load/artifacts \
              -e API_URL=http://localhost:${QUICK_API_PORT} -e RATE=${RATE:-100} -e DURATION=${DURATION:-10m} \
              grafana/k6:1.3.0 run /load/journey.js" ;;
