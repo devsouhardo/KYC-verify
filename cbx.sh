@@ -6,6 +6,8 @@
 #   bash cbx.sh up   <name>            # sync + setup.sh on the box → STACK READY
 #   bash cbx.sh test <name>            # scripts/check.sh on the box (api+face pytest, frontend tests+bundle)
 #   bash cbx.sh sql  <name>            # scripts/sql-gate.sh: alembic up/down/up + SQLStore tests
+#   bash cbx.sh security <name>        # scripts/security-check.sh: CI's security job (pip-audit, npm audit, trivy)
+#   bash cbx.sh load <name>            # e2e/load: k6 soak against the quick API (RATE req/s, DURATION)
 #   bash cbx.sh face <name>            # e2e/face-service.sh against the running face container
 #   bash cbx.sh android <name>         # sdks/android: gradlew build + assembleDebugAndroidTest
 #   bash cbx.sh apk  <name>            # sdks/android: the Firebase Test Lab artifact
@@ -221,7 +223,7 @@ gate)
     echo; echo "══════ cbx.sh $pre $NAME"
     bash "$0" "$pre" "$NAME" || { echo "✗ gate FAILED at: $pre"; exit 1; }
   done
-  for t in contract tf test sql face e2e rn ios android; do
+  for t in contract tf test security sql face e2e rn ios android; do
     echo; echo "══════ cbx.sh $t $NAME"
     bash "$0" "$t" "$NAME" || { echo "✗ gate FAILED at: $t"; exit 1; }
   done
@@ -252,8 +254,17 @@ EOT
 # error responses (400/404 on operations documented as 200/422 only) — and a
 # gate nobody can turn green is a gate everybody learns to skip. Run it on a
 # /v1 shape change and read the findings.
+# `up` never builds a venv and a venv from before setup.sh learned about
+# schemathesis has no schemathesis — so this leg printed "not installed" and
+# exited 1 on a box that had run every other gate. Same guard `spec` uses.
 api-contract) crabbox run -- bash -c \
-          "API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} ./e2e/api-contract.sh" ;;
+          "[ -x .venv/bin/schemathesis ] || ./scripts/setup.sh; \
+           API_URL=http://localhost:${API_PORT} TEST_KEY=${TEST_KEY} ./e2e/api-contract.sh" ;;
+
+# CI's `security` job, on the box (G12.1): pip-audit, npm audit, trivy over
+# the tree and the API image, plus the readiness-table check. Trivy runs from
+# its image so nothing is installed on the box.
+security) crabbox run -- bash -c '[ -x .venv/bin/python ] || ./scripts/setup.sh; ./scripts/security-check.sh' ;;
 
 logs)   ssh "$SSH_ALIAS" "tail -40 /tmp/setup-${REPO}.log /tmp/dev-${REPO}.log 2>/dev/null" ;;
 
@@ -287,5 +298,5 @@ down)
   crabbox stop --id 46-62-232-186 2>/dev/null | tail -1 || true
   ;;
 
-*)      echo "usage: bash cbx.sh {up|quick|test|sql|face|android|apk|ios|rn|contract|tf|e2e|spec|load|gate|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
+*)      echo "usage: bash cbx.sh {up|quick|test|security|sql|face|android|apk|ios|rn|contract|tf|e2e|spec|load|gate|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
 esac

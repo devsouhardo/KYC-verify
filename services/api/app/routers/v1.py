@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app import billing, state
 from app.auth import scoped
+from app.openapi import ERROR_RESPONSES
 from app.config import settings
 from app.db import store
 from app.ids import new_id, new_session_token
@@ -17,7 +18,7 @@ from app.storage import DOC_BACK, DOC_FRONT, objects, selfie_frame
 from app.vc.fastpass import mode_of
 from app.webhooks import emit
 
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
 
 def _now() -> str:

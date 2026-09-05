@@ -5,6 +5,7 @@
 #   sql-migrations  -> ./scripts/sql-gate.sh   (or `bash cbx.sh sql <name>`)
 #   storage-signed  -> ./e2e/run.sh            (or `bash cbx.sh e2e <name>`)
 #   infra           -> ./infra/check.sh        (or `bash cbx.sh tf <name>`)
+#   security        -> ./scripts/security-check.sh (or `bash cbx.sh security <name>`)
 #   the SDK jobs    -> `bash cbx.sh {android,ios,rn,contract} <name>`
 set -euo pipefail
 cd "$(dirname "$0")/.."
