@@ -39,6 +39,47 @@ jobs:
       - name: Frontend tests and applicant bundle guard
         run: cd frontend && npm ci --no-audit --no-fund && npm test && npm run check:bundle
 
+  # G12.1: dependency + container + secret scanning, on every PR. Fails on
+  # anything pip-audit knows, critical npm advisories, and fixable CRITICAL
+  # trivy findings. Suppressions live in security/ with a reason and a date;
+  # the slow legs (face image, ZAP) are in security-weekly.yml.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q pip-audit==2.9.0
+      - name: pip-audit (api + face pins)
+        # --strict: a pin pip-audit cannot resolve is a failure, not a skip.
+        run: |
+          args=()
+          while read -r id; do args+=(--ignore-vuln "$id"); done < <(sed -e 's/#.*//' -e '/^\s*$/d' security/pip-audit.ignore)
+          pip-audit --strict --progress-spinner off "${args[@]}" \
+            -r services/api/requirements.txt -r services/face/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: npm audit (runtime deps, critical)
+        run: |
+          for d in frontend e2e sdks/react-native; do
+            echo "==> $d"; (cd "$d" && npm audit --audit-level=critical --omit=dev)
+          done
+      # Pinned like the infra job: a floating trivy would let a new upstream
+      # check turn dev red with no diff behind it.
+      - uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: v0.74.0
+      - name: trivy fs (lockfiles, requirements, secrets)
+        run: trivy fs --scanners vuln,secret --severity CRITICAL --ignore-unfixed --exit-code 1 --skip-dirs node_modules,.venv .
+      - name: trivy image (api)
+        # The face image builds insightface and bakes models — minutes, so it
+        # is scanned weekly instead (security-weekly.yml).
+        run: |
+          docker build -q -t veritas-api:scan services/api
+          trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 veritas-api:scan
+
   # G0: migrations must apply (and roll back) on a fresh Postgres, and the
   # SQLStore integration tests run against the migrated schema.
   sql-migrations:

@@ -1,0 +1,2 @@
+# ZAP baseline rule overrides: <rule id>\t<IGNORE|WARN|FAIL>\t<reason>.
+# Empty is the expected state. Header lines starting with # are ignored by zap-baseline.py.
