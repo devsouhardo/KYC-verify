@@ -556,21 +556,17 @@ def get_webhook(key=Depends(scoped("webhooks"))):
 def set_webhook(body: WebhookBody, key=Depends(scoped("webhooks"))):
     if not body.url.startswith("https://"):
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook URL must be https."}})
-    import ipaddress
+    import secrets
     import socket
 
+    from app.webhooks import check_host_public, config_id
+
     try:
-        host = body.url.split("//", 1)[1].split("/", 1)[0].split(":")[0]
-        for info in socket.getaddrinfo(host, None):
-            ip = ipaddress.ip_address(info[4][0])
-            if ip.is_private or ip.is_loopback or ip.is_link_local:
-                raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook host must resolve to a public IP."}})
+        check_host_public(body.url)  # deliver() runs the same check again before every post (W-2)
+    except ValueError:
+        raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook host must resolve to a public IP."}})
     except (socket.gaierror, IndexError):
         raise HTTPException(400, {"error": {"code": "invalid_request", "message": "Webhook host does not resolve."}})
-
-    import secrets
-
-    from app.webhooks import config_id
 
     secret = "whsec_" + secrets.token_urlsafe(24)  # reissued on every URL change
     store().put("webhookConfig", config_id(key["customer_id"], key["live"]), {"url": body.url, "events": body.events, "secret": secret})
