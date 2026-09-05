@@ -150,6 +150,15 @@ spec)   PROJECT="${3:-}"
            GCS_URL=http://localhost:${GCS_PORT} CI=1 \
            npx playwright test ${PROJECT:+--project=$PROJECT}" ;;
 
+# The soak (G12.2): k6 from its image, against the quick API (in-memory —
+# the state machine and the store under load, no Gemini). RATE/DURATION
+# override the 100/s × 10 min profile; e2e/load/README.md has the budget.
+load)   crabbox run -- bash -c \
+          "mkdir -p e2e/artifacts && chmod 777 e2e/artifacts && docker run --rm --network host -w /load \
+             -v \$PWD/e2e/load:/load -v \$PWD/e2e/artifacts:/load/artifacts \
+             -e API_URL=http://localhost:${QUICK_API_PORT} -e RATE=${RATE:-100} -e DURATION=${DURATION:-10m} \
+             grafana/k6:1.3.0 run /load/journey.js" ;;
+
 # Quick mode (VERITAS_LOCAL=1) on its own ports, so it can sit beside compose.
 # The dashboard specs need it: _dashboard_auth only trusts X-Dev-Customer here.
 quick)  crabbox run -- bash -c "QUICK_API_PORT=${QUICK_API_PORT} QUICK_GUI_PORT=${QUICK_GUI_PORT} ./scripts/quick-box.sh" ;;
@@ -278,5 +287,5 @@ down)
   crabbox stop --id 46-62-232-186 2>/dev/null | tail -1 || true
   ;;
 
-*)      echo "usage: bash cbx.sh {up|quick|test|sql|face|android|apk|ios|rn|contract|tf|e2e|spec|gate|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
+*)      echo "usage: bash cbx.sh {up|quick|test|sql|face|android|apk|ios|rn|contract|tf|e2e|spec|load|gate|logs|tunnel|pw|get|down} <name>"; exit 1 ;;
 esac
