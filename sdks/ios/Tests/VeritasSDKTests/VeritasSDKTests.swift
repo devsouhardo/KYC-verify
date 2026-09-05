@@ -208,8 +208,13 @@ final class VeritasSDKTests: XCTestCase {
         XCTAssertFalse(guidance?.contains("wrong_direction") == true)
     }
 
-    func testNonTrueDepthCameraUsesWideAngleCapability() {
+    func testNonTrueDepthCameraUsesWideAngleCapability() throws {
         let capture = LivenessCapture(client: client)
+        // The Simulator has no front camera at all, so this always passed there
+        // regardless of what it claims to assert. On real hardware the capability
+        // genuinely depends on the device: skip rather than fail on a TrueDepth
+        // (Face ID) iPhone, where .trueDepth is the correct detection.
+        try XCTSkipIf(capture.trueDepthAvailable, "device has a TrueDepth front camera")
         XCTAssertFalse(capture.trueDepthAvailable)
         XCTAssertEqual(capture.cameraCapability, .wideAngle)
     }

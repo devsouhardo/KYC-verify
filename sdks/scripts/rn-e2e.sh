@@ -51,7 +51,24 @@ else
     || { echo "no booted iPhone simulator — open one in Xcode first"; exit 1; }
 fi
 
-# Generates the host, patches in the native modules, installs and launches it.
+# example-host.mjs starts Metro itself, detached from this process tree (a
+# child of `npm run example:$PLATFORM` does not reliably survive that command
+# returning in a non-interactive shell — no terminal for RN CLI to open one
+# in), and leaves its pid at this path so it stays up for the maestro run
+# below and gets cleaned up after, pass or fail, rather than leaking a stray
+# Metro that answers stale/tokenless bundles to the next run.
+METRO_PID_FILE="example/.generated/VeritasBridgeHost/.metro.pid"
+cleanup() {
+  # Capture the real exit status before the trap's own commands run and
+  # overwrite $? — without this, a killed/failed maestro run reports PASS.
+  local status=$?
+  [ -f "$METRO_PID_FILE" ] && kill "$(cat "$METRO_PID_FILE")" 2>/dev/null
+  exit "$status"
+}
+trap cleanup EXIT
+
+# Generates the host, patches in the native modules, starts Metro, installs
+# and launches the app.
 echo "▸ building and launching the example host ($PLATFORM)…"
 npm run "example:$PLATFORM"
 

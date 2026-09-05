@@ -17,6 +17,8 @@ sdks/react-native/android/.gradle/
 sdks/react-native/android/build/
 sdks/android/local.properties
 sdks/ios/.build/
+# xcodegen-generated project for the --device host app (sdks/ios/DeviceHost/project.yml is the source)
+sdks/ios/DeviceHost/*.xcodeproj/
 
 # firebase deploy cache
 .firebase/
