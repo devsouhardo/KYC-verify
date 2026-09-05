@@ -53,16 +53,11 @@ for (const code of LOCALES) {
     await page.getByRole("checkbox").first().check();
     await page.getByRole("button", { name: words["consent.agree"], exact: true }).click();
 
-    // Camera permission (granted at the context level). The one-document
-    // level skips the picker; if one shows anyway, tap the first card — the
-    // radio input itself is visually hidden, the label is what a person taps.
-    const allow = page.getByRole("button", { name: words["permission.allow"], exact: true });
-    if (await allow.isVisible().catch(() => false)) await allow.click();
-    const card = page.locator("label").filter({ has: page.getByRole("radio") }).first();
-    if (await card.isVisible().catch(() => false)) {
-      await card.click();
-      await page.getByRole("button", { name: words["common.continue"], exact: true }).click();
-    }
+    // Camera permission always follows consent (granted at the context level,
+    // so the screen's own getUserMedia succeeds); auto-wait for it rather
+    // than an instant isVisible() that races the consent call. The
+    // one-document level then skips the picker and lands on capture.
+    await page.getByRole("button", { name: words["permission.allow"], exact: true }).click();
 
     // Capture — the second screen the acceptance names. The shutter enabling
     // means the fake camera is streaming, so the guidance line is the live one.
