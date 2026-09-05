@@ -1,5 +1,11 @@
 import "@fontsource-variable/manrope";
 import "@fontsource-variable/inter";
+// Scripts the brand faces do not cover (G11.4). Each @font-face carries a
+// unicode-range, so a Latin-script applicant never downloads these; an Arabic
+// or Bangla journey gets one consistent face instead of whatever the device
+// falls back to.
+import "@fontsource-variable/noto-sans-arabic";
+import "@fontsource-variable/noto-sans-bengali";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/components.css";
