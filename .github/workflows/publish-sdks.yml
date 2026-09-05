@@ -1,0 +1,189 @@
+# SDK publication (G8.8 follow-up, #254). Three surfaces, one shape:
+#
+#   pull_request touching sdks/**   → credential-free dry-runs (never a registry)
+#   workflow_dispatch rehearse=true → every release step short of the push, in
+#                                     the sdk-release environment, so tag
+#                                     selection, signing and secret wiring are
+#                                     proven without publishing anything
+#   push of android/vX.Y.Z, ios/vX.Y.Z, rn/vX.Y.Z → the matching release job,
+#                                     behind the sdk-release environment's
+#                                     required reviewers
+#
+# Secrets live only in the sdk-release environment (#259 provisions them):
+# MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD, MAVEN_GPG_PRIVATE_KEY,
+# MAVEN_GPG_PASSPHRASE, COCOAPODS_TRUNK_TOKEN, NPM_TOKEN; plus the repository
+# variable MAVEN_CENTRAL_NAMESPACE (the Central Portal namespace, recorded on
+# #259 — never guessed here). Nothing prints a secret; the Gradle publication
+# refuses to upload unsigned (verifyReleaseSigning).
+name: Publish SDKs
+on:
+  pull_request:
+    paths: ["sdks/**", ".github/workflows/publish-sdks.yml"]
+  push:
+    tags: ["android/v*", "ios/v*", "rn/v*"]
+  workflow_dispatch:
+    inputs:
+      rehearse:
+        description: run every release step except the registry push
+        type: boolean
+        default: true
+      package:
+        description: which package to rehearse
+        type: choice
+        options: [android, ios, rn]
+        default: rn
+
+permissions:
+  contents: read
+
+jobs:
+  # ---- every PR: what a publish would ship, without a registry ------------
+  dry-run:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdks/react-native/package-lock.json
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.1"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci --no-audit --no-fund
+        working-directory: sdks/react-native
+      # npm pack boundary, SwiftPM archive, Maven publication task graph — the
+      # script never reads a credential and never contacts a registry.
+      - run: python3 sdks/scripts/publish-dry-run.py
+      - run: python3 sdks/scripts/check-rn-package.py
+      # Podspec syntax on Linux; `pod lib lint` needs Xcode and runs in the
+      # ios release/rehearsal job.
+      - run: sudo gem install cocoapods --no-document >/dev/null && pod ipc spec sdks/ios/VeritasSDK.podspec >/dev/null && echo "podspec parses"
+      # The guard the release jobs rely on: a tag whose version disagrees with
+      # the package it names must fail before anything is signed.
+      - run: |
+          python3 sdks/scripts/release-version.py android android/v0.1.0 >/dev/null
+          ! python3 sdks/scripts/release-version.py rn rn/v9.9.9 >/dev/null 2>&1
+
+  # ---- tag or rehearsal: which package, and does the version agree ---------
+  select:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.pick.outputs.package }}
+      version: ${{ steps.pick.outputs.version }}
+      rehearse: ${{ steps.pick.outputs.rehearse }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pick
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            pkg='${{ inputs.package }}'; rehearse='${{ inputs.rehearse }}'
+            tag="$pkg/v$(python3 sdks/scripts/release-version.py "$pkg" --current)"
+          else
+            tag='${{ github.ref_name }}'; pkg="${tag%%/*}"; rehearse=false
+          fi
+          version=$(python3 sdks/scripts/release-version.py "$pkg" "$tag")
+          { echo "package=$pkg"; echo "version=$version"; echo "rehearse=$rehearse"; } >> "$GITHUB_OUTPUT"
+          echo "$pkg $version rehearse=$rehearse"
+
+  android:
+    needs: select
+    if: needs.select.outputs.package == 'android'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    env:
+      MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+      MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+      MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+      MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Signed publication to Maven local (rehearsal and release alike)
+        # Proves the key, the passphrase and the task graph without a registry.
+        run: ./gradlew verifyReleaseSigning publishReleasePublicationToMavenLocal -PVERSION="${{ needs.select.outputs.version }}" --console=plain
+        working-directory: sdks/android
+      - name: Publish to the Central Portal staging API
+        if: needs.select.outputs.rehearse != 'true'
+        run: ./gradlew publishReleasePublicationToCentralRepository -PVERSION="${{ needs.select.outputs.version }}" --console=plain
+        working-directory: sdks/android
+      - name: Move the staged deployment to the Publisher Portal
+        # Same job, same source IP, as the Portal requires (sdks/README.md).
+        if: needs.select.outputs.rehearse != 'true'
+        env:
+          NAMESPACE: ${{ vars.MAVEN_CENTRAL_NAMESPACE }}
+        run: |
+          test -n "$NAMESPACE" || { echo "::error::MAVEN_CENTRAL_NAMESPACE repository variable is not set (#259)"; exit 1; }
+          curl --fail --silent --show-error -X POST \
+            -u "$MAVEN_CENTRAL_USERNAME:$MAVEN_CENTRAL_PASSWORD" \
+            "https://ossrh-staging-api.central.sonatype.com/manual/upload/defaultRepository/$NAMESPACE"
+
+  ios:
+    needs: select
+    if: needs.select.outputs.package == 'ios'
+    runs-on: macos-15
+    environment: sdk-release
+    permissions:
+      contents: write
+    env:
+      COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the podspec and archive the Swift package
+        run: |
+          pod lib lint VeritasSDK.podspec --allow-warnings
+          swift package archive-source --output "$RUNNER_TEMP/VeritasSDK-${{ needs.select.outputs.version }}.zip"
+        working-directory: sdks/ios
+      - name: Push to CocoaPods trunk
+        if: needs.select.outputs.rehearse != 'true'
+        run: |
+          test -n "$COCOAPODS_TRUNK_TOKEN" || { echo "::error::COCOAPODS_TRUNK_TOKEN is not set (#259)"; exit 1; }
+          pod trunk push VeritasSDK.podspec --allow-warnings
+        working-directory: sdks/ios
+      - name: Attach the SwiftPM archive to the release
+        if: needs.select.outputs.rehearse != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" "$RUNNER_TEMP/VeritasSDK-${{ needs.select.outputs.version }}.zip" --title "VeritasSDK ${{ needs.select.outputs.version }}" --generate-notes
+
+  rn:
+    needs: select
+    if: needs.select.outputs.package == 'rn'
+    runs-on: ubuntu-latest
+    environment: sdk-release
+    permissions:
+      contents: read
+      id-token: write   # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sdks/react-native/package-lock.json
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --no-audit --no-fund && npm run build && npm test
+        working-directory: sdks/react-native
+      - run: python3 sdks/scripts/check-rn-package.py
+      - name: npm publish --dry-run (rehearsal and release alike)
+        run: npm publish --dry-run --access public
+        working-directory: sdks/react-native
+      - name: npm publish with provenance
+        if: needs.select.outputs.rehearse != 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          test -n "$NODE_AUTH_TOKEN" || { echo "::error::NPM_TOKEN is not set (#259)"; exit 1; }
+          npm publish --provenance --access public
+        working-directory: sdks/react-native

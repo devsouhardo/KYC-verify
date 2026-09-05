@@ -108,7 +108,14 @@ recorded after reconnect. The iOS queue route is covered by
 
 ## Publishing and dry-runs
 
-The SDK publish workflow should call the package-level checks on pull requests:
+`.github/workflows/publish-sdks.yml` is the publish workflow. On a pull request
+touching `sdks/**` it runs the credential-free dry-runs; a package tag runs
+the matching release job behind the `sdk-release` environment's reviewers;
+`workflow_dispatch` with `rehearse` runs every release step short of the push,
+which is how signing and secret wiring are proven before a real tag. Every
+release job first runs `sdks/scripts/release-version.py`, which refuses a tag
+whose version the package does not declare. The workflow calls the
+package-level checks on pull requests:
 Maven publication task graph, CocoaPods lint, SwiftPM archive, and `npm publish
 --dry-run`. A package tag (`android/vX.Y.Z`, `ios/vX.Y.Z`, or `rn/vX.Y.Z`)
 enables the corresponding release job. Android signs the Maven publication
