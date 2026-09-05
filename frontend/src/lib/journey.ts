@@ -11,6 +11,7 @@ const API_KEY = "veritas.api";
 const DOC_KEY = "veritas.docType";
 const REDIRECT_KEY = "veritas.redirectUrl";
 const CUSTOMER_KEY = "veritas.devCustomer";
+const ROLE_KEY = "veritas.devRole";
 const EMBED_KEY = "veritas.embed";
 
 /** `/s/<token>` (hosted link) or `?token=` (local/dev entry). */
@@ -33,6 +34,7 @@ function boot(key: string, fromUrl: string): string {
 const resolvedToken = boot(TOKEN_KEY, tokenFromUrl());
 const resolvedApi = boot(API_KEY, apiFromUrl()) || `${window.location.origin}/api`;
 const resolvedCustomer = boot(CUSTOMER_KEY, new URLSearchParams(window.location.search).get("cust") ?? "");
+const resolvedRole = boot(ROLE_KEY, new URLSearchParams(window.location.search).get("role") ?? "");
 const resolvedEmbed = boot(EMBED_KEY, new URLSearchParams(window.location.search).get("embed") ?? "");
 
 export const journey = {
@@ -42,6 +44,9 @@ export const journey = {
   apiBase: resolvedApi.replace(/\/+$/, ""),
   /** Dashboard identity in local mode (X-Dev-Customer); unused in cloud. */
   devCustomer: resolvedCustomer,
+  /** Dashboard role in local mode (X-Dev-Role, `?role=reviewer`); the server
+      defaults to admin when absent. Lets the e2e walk the reviewer path. */
+  devRole: resolvedRole,
 
   /** True when framed by the Web SDK (`?embed=1`, set by veritas.js). */
   embedded: resolvedEmbed === "1",

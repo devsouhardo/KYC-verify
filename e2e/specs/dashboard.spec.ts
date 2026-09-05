@@ -109,6 +109,50 @@ test.describe("ops dashboard", () => {
     expect(decided.decision.reviewer_note).toBe(NOTE);
   });
 
+  test("a reviewer assigns a case from the roster, and the queue shows who", async ({ page, request }) => {
+    logPageErrors(page);
+    // Seed a teammate through the admin door (X-Dev-Customer alone is admin).
+    const email = `amara-${Date.now()}@e2e.example`;
+    const invite = await request.post(`${API}/d/team/invite`, {
+      headers: { "X-Dev-Customer": DEV_CUSTOMER },
+      data: { email, role: "reviewer" },
+    });
+    expect(invite.status()).toBe(201);
+    const { uid } = await invite.json();
+
+    // "review" in the reference is the sandbox fixture that lands the case in the queue.
+    const reference = `e2e-dash-assign-review-${Date.now()}`;
+    const session = await newSession(request, reference);
+    await advance(request, session.token, ["consent", "extract", "confirm", "face"]);
+    expect((await result(request, session.id)).status).toBe("review");
+
+    // As a REVIEWER: the role that could assign but not see the roster before
+    // G10.8 — an admin passing here would prove nothing.
+    await page.goto(entryURL({ role: "reviewer" }));
+    await page.getByRole("link", { name: /sign in to dashboard/i }).click();
+    await page.getByRole("link", { name: "Sessions", exact: true }).click();
+    await page.getByRole("row").filter({ hasText: reference }).click({ timeout: 20_000 });
+
+    const picker = page.getByRole("combobox", { name: /assigned to/i });
+    await expect(picker).toBeVisible();
+    await picker.selectOption({ label: email });
+
+    // Server: the assignment is the uid the roster gave, not the email shown.
+    const reviewerHeaders = { "X-Dev-Customer": DEV_CUSTOMER, "X-Dev-Role": "reviewer" };
+    await expect
+      .poll(async () => (await (await request.get(`${API}/d/sessions/${session.id}`, { headers: reviewerHeaders })).json()).assigned_to)
+      .toBe(uid);
+
+    // The queue resolves the same uid to the same name the picker showed.
+    await page.getByRole("link", { name: "Review", exact: true }).click();
+    await expect(page.getByRole("row").filter({ hasText: reference })).toContainText(email, { timeout: 20_000 });
+
+    // Unassigned clears to null (not ""), through the same picker.
+    await page.getByRole("row").filter({ hasText: reference }).click();
+    await page.getByRole("combobox", { name: /assigned to/i }).selectOption({ label: "Unassigned" });
+    await expect
+      .poll(async () => (await (await request.get(`${API}/d/sessions/${session.id}`, { headers: reviewerHeaders })).json()).assigned_to)
+      .toBeNull();
   test("the level editor offers every registry document, not a compiled-in four", async ({ page, request }) => {
     logPageErrors(page);
     const name = `e2e-level-${Date.now()}`;

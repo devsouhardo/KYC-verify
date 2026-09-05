@@ -4,14 +4,10 @@ import { Button } from "../../components/Button";
 import { EmptyState } from "../../components/EmptyState";
 import { api } from "../../lib/api";
 import { journey } from "../../lib/journey";
+import { retakeCopy } from "../../lib/retake-copy";
 import { ProcessingScreen } from "./Processing";
 
 const LABELS = ["Reading your ID", "Checking the details", "Almost there"];
-
-const RETAKE_COPY: Record<string, string> = {
-  wrong_document: "That doesn't look like the ID you chose. Photograph the document you selected.",
-  unreadable: "We couldn't read your ID. Try again in better light, with less glare.",
-};
 
 /** Runs the extraction ladder for the uploaded document sides. This is the one
     step where the server can send the applicant back a step, so failure copy
@@ -41,7 +37,7 @@ export function Extracting() {
         }
         // Back to capture with the retry budget spent on the last attempt.
         journey.captured = [];
-        navigate("/capture", { replace: true, state: { message: RETAKE_COPY[res.reason] ?? RETAKE_COPY.unreadable } });
+        navigate("/capture", { replace: true, state: { message: retakeCopy(res) } });
       })
       .catch(() => setFailed(true))
       .finally(() => {

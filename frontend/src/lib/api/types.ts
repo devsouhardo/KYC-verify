@@ -128,14 +128,16 @@ export interface ExtractedField {
 
 export type ExtractedFields = Record<string, ExtractedField>;
 
-export type ExtractFailureReason = "wrong_document" | "unreadable";
+export type ExtractFailureReason = "wrong_document" | "unreadable" | "quality_rejected";
 
 /** POST /j/extract — success carries the fields, failure the retry budget. */
 export type ExtractResult =
   /** `portrait`: the face cropped from the ID as a data URL, for the applicant
       to verify on the confirm screen. Absent when no face was found. */
   | { status: "face_pending"; fields: ExtractedFields; portrait?: string | null }
-  | { status: "doc_captured" | "review"; reason: ExtractFailureReason; attempts_left?: number };
+  /** `quality_reason`: only with `reason: "quality_rejected"` — a code the UI
+      maps to copy (see lib/retake-copy.ts), never shown to the applicant. */
+  | { status: "doc_captured" | "review"; reason: ExtractFailureReason; quality_reason?: string; attempts_left?: number };
 
 export type ChallengePrompt = "turn_left" | "turn_right";
 
@@ -399,6 +401,13 @@ export interface TeamMember {
   email: string;
   role: TeamRole;
   status: "active" | "invited";
+}
+
+/** One row of GET /d/team/assignable — what the case-assignment picker
+    shows. Deliberately not a TeamMember: no role, no status. */
+export interface Assignee {
+  uid: string;
+  email: string;
 }
 
 export interface CreateLinkInput {

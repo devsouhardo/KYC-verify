@@ -918,6 +918,20 @@ def list_team(authorization: str = Header(default=""), x_dev_customer: str = Hea
     return {"data": sorted(({"uid": uid, **m} for uid, m in team.items()), key=lambda m: m["email"])}
 
 
+@router.get("/team/assignable")
+def list_assignable(authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    """The roster a reviewer needs to assign a case (G10.8): uid + email only,
+    readable by admin or reviewer. /d/team stays admin-only because it also
+    carries each member's role and invite status, which a reviewer picking a
+    teammate has no need to see. Assignment itself stays unvalidated against
+    this list — see assign_session — so this is discoverability, not authz."""
+    user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    if user["role"] not in ("admin", "reviewer"):
+        raise HTTPException(403, {"error": {"code": "forbidden", "message": "Reviewer role required."}})
+    team = _team_dict(store().get("customers", user["customer_id"]) or {})
+    return {"data": sorted(({"uid": uid, "email": m["email"]} for uid, m in team.items()), key=lambda m: m["email"])}
+
+
 @router.post("/team/invite", status_code=201)
 def invite_team_member(body: dict, authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
     """Invite by email and set the customerId/role custom claims that
