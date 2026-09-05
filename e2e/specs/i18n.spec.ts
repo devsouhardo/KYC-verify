@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { journeyURL, logPageErrors, newSession } from "../lib/session";
+import { journeyURL, logPageErrors, newLevel, newSession } from "../lib/session";
 
 /**
  * G11.4: every journey locale pack, on the screens an applicant meets first.
@@ -23,7 +23,11 @@ for (const code of LOCALES) {
   test(`${code}: welcome, consent and capture read in ${code}, never in English`, async ({ page, request }) => {
     logPageErrors(page);
     const words = pack(code);
-    const session = await newSession(request, `e2e-i18n-${code}-${Date.now()}`, { locale: code });
+    // A one-document level: the picker is not one of the two screens the
+    // acceptance names, and the shared store may hold multi-document levels
+    // from the picker spec, which would make this walk depend on run order.
+    const level = await newLevel(request, `e2e-i18n-${code}-${Date.now()}`, ["bd_nid_smart"]);
+    const session = await newSession(request, `e2e-i18n-${code}-${Date.now()}`, { locale: code, level });
     await page.goto(journeyURL(session.token));
 
     // Welcome: the bootstrap set the locale before the first screen rendered.
@@ -49,13 +53,14 @@ for (const code of LOCALES) {
     await page.getByRole("checkbox").first().check();
     await page.getByRole("button", { name: words["consent.agree"], exact: true }).click();
 
-    // Camera permission (granted at the context level) then the picker, which
-    // a one-document level skips.
+    // Camera permission (granted at the context level). The one-document
+    // level skips the picker; if one shows anyway, tap the first card — the
+    // radio input itself is visually hidden, the label is what a person taps.
     const allow = page.getByRole("button", { name: words["permission.allow"], exact: true });
     if (await allow.isVisible().catch(() => false)) await allow.click();
-    const radio = page.getByRole("radio").first();
-    if (await radio.isVisible().catch(() => false)) {
-      await radio.check();
+    const card = page.locator("label").filter({ has: page.getByRole("radio") }).first();
+    if (await card.isVisible().catch(() => false)) {
+      await card.click();
       await page.getByRole("button", { name: words["common.continue"], exact: true }).click();
     }
 
