@@ -20,7 +20,9 @@ Run the whole stack locally with one command.
   X-Dev-Customer when `VERITAS_LOCAL=1`. `bash cbx.sh quick <name>` on the box.
 
 GUI: `http://localhost:8088/index.html?api=http://localhost:8000&token=<tok>`
-(create sessions with the seeded key), dashboard at `/index.html?cust=cus_local`.
+(create sessions with the seeded key), dashboard at `/index.html?cust=cus_local`
+— add `&role=reviewer` (or `viewer`) to walk the dashboard as that role; the
+server defaults to admin without it. Quick mode only, like `cust`.
 Deep links load cold — `scripts/spa-server.py` does the `** → /index.html`
 rewrite `firebase.json` does in prod, so `/s/<token>` and `/dashboard/...` no
 longer 404 on the router. `up` rebuilds and serves `frontend/dist` — the built

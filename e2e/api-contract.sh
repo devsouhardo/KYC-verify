@@ -24,11 +24,15 @@ SCHEMATHESIS="$(cd .. && pwd)/.venv/bin/schemathesis"
 # and bill metered counters on a live environment.
 # ponytail: -E filters by operation path; widen it once there is a scratch
 # customer whose junk can be dropped.
+# --rate-limit sits under the per-key limiter (RATE_SUSTAINED = 10/s in
+# app/middleware.py): a 429 in this report is then the product's answer, not
+# the generator outrunning it.
 "$SCHEMATHESIS" run "$API_URL/v1/openapi.json" \
   --url "$API_URL" \
   --header "Authorization: Bearer $TEST_KEY" \
   --include-method GET \
   --checks all \
+  --rate-limit "${SCHEMATHESIS_RATE:-8/s}" \
   --max-examples "${SCHEMATHESIS_EXAMPLES:-25}" \
   --report junit --report-junit-path artifacts/api-contract.xml \
   "$@"

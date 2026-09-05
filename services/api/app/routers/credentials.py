@@ -14,12 +14,13 @@ from pydantic import BaseModel
 
 from app import state
 from app.auth import scoped
+from app.openapi import ERROR_RESPONSES
 from app.db import store
 from app.vc import status, volume, wallet
 from app.vc.issue import TYP, issue_for_session
 from app.vc.keys import verify as verify_token
 
-router = APIRouter(prefix="/v1/credentials", tags=["credentials"])
+router = APIRouter(prefix="/v1/credentials", tags=["credentials"], responses=ERROR_RESPONSES)
 
 SCOPE = "credentials"
 

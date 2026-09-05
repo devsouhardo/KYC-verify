@@ -14,7 +14,9 @@ reality diverges.
 | `sdks/` | Native capture SDKs — `ios/`, `android/`, `react-native/` — against one event contract (`README-contract.md`) |
 | `infra/terraform/` | All GCP resources; `envs/{dev,prod}.tfvars` |
 | `e2e/` | The gate: `run.sh` (API smoke + no-browser door + signed upload + GUI walk); `specs/` = Playwright (capture with a real camera, Web SDK, dashboard) |
-| `infra/check.sh` | terraform fmt/validate + trivy policy scan, offline |
+| `infra/check.sh` | terraform fmt/validate + trivy policy scan + alert-runbook check, offline |
+| `security/` | Scanner suppressions (reason + expiry) and the readiness-table check; `scripts/security-check.sh` = CI's `security` job locally |
+| `e2e/load/` | k6 soak of the sandbox journey against the latency budget (`bash cbx.sh load`, manual `Load test` workflow) |
 | `scripts/` | `dev-local.sh`, `deploy.sh` (bootstrap), `promote.sh` (prod), `mint-key.py`, `set-dashboard-claims.py` |
 | `.claude/skills/` | `dev-local`, `verify` — read before running/shipping; `new-loop` — spin up a domain |
 
@@ -56,6 +58,8 @@ bash cbx.sh up demo        # sync + full stack on the box (API :8000, GUI :8088)
 bash cbx.sh gate demo      # EVERY surface the box can gate, in one run (boots `up` + `quick`)
 bash cbx.sh test demo      # scripts/check.sh there (api+face pytest, frontend tests+bundle)
 bash cbx.sh sql demo       # alembic up/down/up + the SQLStore integration tests
+bash cbx.sh security demo  # CI's security job: pip-audit, npm audit, trivy fs + api image, readiness table
+bash cbx.sh load demo      # k6 soak: RATE req/s (100) × DURATION (10m) against the quick API
 bash cbx.sh face demo      # services/face: the container's own gate (needs `up`)
 bash cbx.sh android demo   # sdks/android: gradlew build + assembleDebugAndroidTest
 bash cbx.sh apk demo       # sdks/android: the Firebase Test Lab artifact
@@ -64,7 +68,7 @@ bash cbx.sh rn demo        # sdks/react-native: TS build+test+typecheck, pack, c
 bash cbx.sh contract demo  # the shared event contract across all four SDKs
 bash cbx.sh tf demo        # infra/check.sh: terraform fmt/validate + trivy (required)
 bash cbx.sh e2e demo       # e2e/run.sh there, every leg required (run `up` first)
-bash cbx.sh api-contract demo     # schemathesis over /v1/openapi.json (red today, see verify)
+bash cbx.sh api-contract demo     # schemathesis over /v1/openapi.json (429s under fuzz; see verify)
 bash cbx.sh spec demo journey     # browser e2e (also journey-blur, journey-selfie, web-sdk, dashboard)
 bash cbx.sh quick demo     # quick stack on :8001/:8089, beside compose (dashboard specs)
 bash cbx.sh tunnel demo &  # box localhost → your browser   · also: logs | pw | down

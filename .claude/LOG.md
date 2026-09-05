@@ -261,3 +261,7 @@ alters what a tenant sees: `cancel_existing` crosses the sandbox/live boundary, 
 for a session in `review`. `floci-gcp` is pinned to 0.7.0 — it was `latest` in three places against
 a repo that publishes a nightly.
 Refs: PR #264; .claude/docs/harness-pass-resume.md.
+
+## 2026-09-05 · Milestone sweep G0–G12, and the two /v1 5xx · #epic-cycle #harness #security
+What: every open issue read; 11 landed on `dev` one PR each (G1.7, G10 theme + roster picker, G11.5/#251 registry-driven documents, G12.1/.3/.4/.5, both /v1 5xx), 2 closed as already done, 6 blocked in writing, 6 issues filed; Nasif's #265 merged and #257 repaired. Harness: contract leg ran for the first time, `/v1` declares its errors, `cbx.sh security` + `load` + gate.
+Refs: [doc](.claude/docs/milestone-sweep-2026-09-05.md) (new); PRs #266–#272, #279, #280; issues #273–#278.

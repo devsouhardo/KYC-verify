@@ -15,7 +15,10 @@ an iPhone is theatre; shipping a capture change without one is negligence.
 | `frontend/` dashboard | Unit → **Browser** (`dashboard`, needs quick mode) |
 | `frontend/public/veritas.js`, `frontend/src/lib/journey.ts` (Web SDK) | Unit → Stack → **Browser** (`web-sdk`) + **Contract** |
 | anything touching uploads, signed URLs, buckets, or `infra/terraform` CORS | **Storage** + **Browser** (`journey`) |
-| `infra/terraform/` | **Infra** |
+| `infra/terraform/` | **Infra** (fmt, validate, policy scan, and every alert policy links an existing runbook) |
+| `security/`, `trivy-secret.yaml`, `.trivyignore.yaml`, a dependency pin or lockfile | **Security** |
+| `docs/soc2-readiness.html` | **Security** (`check-controls.py` runs first) |
+| `e2e/load/` | **Load** (a short profile; the full soak is manual) |
 | `/v1` request or response shapes | **API contract** |
 | `e2e/` itself — run.sh, a spec, playwright.config.ts, the fixtures | **Journey** + every **Browser** project the change touches |
 | `sdks/android/` | **Android** |
@@ -193,16 +196,51 @@ integrators build against — so it covers inputs nobody chose to write down.
 Read-only operations by default; see the note in the script before widening it.
 Installed into `.venv` by `scripts/setup.sh` (`e2e/requirements.txt`).
 
-**It is red today, for two reasons, and only one is the product.** The schema
-under-declares its own error responses — operations documented `200, 422` answer
-`400` and `404` — which is a real finding about the contract integrators build
-against. On top of it, schemathesis generates faster than the per-key limiter in
-`services/api/app/middleware.py` (`RATE_SUSTAINED = 10.0`), so undocumented
-`429`s carry a large share of the report and every `Unsupported methods`
-finding. That half is the harness outrunning the product: throttle the generator
-(`--rate-limit 8/s`, tied to that constant), never declare `429` everywhere.
-Until it is throttled the leg cannot go green, which is why it is out of
-`cbx.sh gate`. Read the failures; do not widen the checks to silence them.
+**What it found, and what changed.** The first run that actually executed on
+the box (2026-09-05 — the venv there predated schemathesis, so every earlier
+"run" was the "not installed" line) reported one real 5xx: `limit=0` indexed an
+empty page. Fixed, with a test. Every `/v1` router now declares its error
+responses (`app/openapi.py`, attached at the router), so documented `400`/`404`/
+`409`s no longer read as "undocumented". The generator is throttled to
+`--rate-limit 8/s`, under `RATE_SUSTAINED = 10.0` in
+`services/api/app/middleware.py`, so `429`s are the product's answer to abuse
+rather than the harness outrunning it. Still red for one reason, and it is
+schemathesis's: `TRACE`/`Unsupported methods` findings against Starlette's
+`405`, which carries an `Allow` header schemathesis considers invalid. Read the
+findings; do not widen the checks to silence them. Stays out of `gate` until
+that last one is understood.
+
+## Security
+
+```sh
+./scripts/security-check.sh      # needs docker (trivy runs from its image)
+bash cbx.sh security <name>      # ...on the box
+```
+
+CI's `security` job (G12.1), same commands and pins: `check-controls.py` over
+the readiness table, `pip-audit --strict` over both services' pins, `npm audit`
+at critical over the three lockfiles, `trivy fs` (vulnerabilities + secrets)
+over the tree and `trivy image` over a freshly built API image. Suppressions
+live in `security/` and `trivy-secret.yaml` with a reason and an expiry — an
+empty file is the expected state, and a suppression is a finding until it has
+both. The weekly workflow (`security-weekly.yml`) adds the ZAP baseline and the
+face image; neither is repeated here.
+
+## Load
+
+```sh
+RATE=20 DURATION=1m bash cbx.sh load <name>   # smoke the script: seconds
+bash cbx.sh load <name>                        # 100 req/s × 10 min, the soak
+```
+
+k6 from its image against the box's **quick** API (in-memory, so this is the
+API, the state machine and the store under load — not Gemini, not Cloud Run).
+`RATE` is HTTP requests per second; a journey is six. Thresholds are
+`docs/pipeline.html`'s budget verbatim, and `dropped_iterations` is a threshold
+too: a target that cannot keep up fails, it does not get buried under VUs. The
+CI `Load test` workflow is `workflow_dispatch` only and boots its own API;
+pointing it anywhere real takes two explicit inputs and the script still refuses
+a host that looks like one.
 
 ## Android
 
@@ -369,8 +407,13 @@ every gate can be green and the thing can still be broken:
 - **Dashboard mutations.** The specs cover Overview, the Sessions list and the
   reviewer resolving a review with a note. API key mint/reveal/revoke,
   create-link, levels, webhooks, team and billing have no e2e.
-- **`/v1`'s published error responses, and the `429`s on top of them.** See API
-  contract above — that leg cannot go green today.
+- **The contract leg's last red.** `/v1` declares its errors now and the
+  generator is throttled; the remaining findings are schemathesis's reading of
+  Starlette's `405`. See API contract above.
+- **The soak measures the in-memory API.** `cbx.sh load` runs against quick
+  mode on the box: the state machine and the store, never Cloud Run, Cloud SQL
+  or Gemini. A staging soak needs the `Load test` workflow pointed at a staging
+  URL, which needs a staging project first (CLAUDE.md: one project today).
 - **`scripts/promote.sh --rollback` at 100%.** It shifts `LATEST=0`, which only
   means anything while another revision still holds traffic — real at the 10%
   and 50% steps, a no-op after the last one, where the rollback is the
