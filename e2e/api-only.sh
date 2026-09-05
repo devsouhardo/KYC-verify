@@ -55,17 +55,25 @@ head -c 4 "$REPORT" | grep -q '%PDF' || fail "report is not a PDF"
 grep -q '%%VERITAS-SIG-V1' "$REPORT" || fail "report carries no signature"
 echo "report -> $(wc -c < "$REPORT") bytes, file $fid"
 [ "$(api -o /dev/null -w '%{http_code}' -s "$API_URL/v1/files/$fid")" = 302 ] || fail "report file id does not resolve"
-if python3 -c "import cryptography" 2>/dev/null; then
-  python3 ../scripts/verify-report.py "$REPORT" --api "$API_URL" || fail "signature did not verify"
+# The repo venv first: the box's system python3 has no cryptography, so this
+# leg — the ONLY exercise of scripts/verify-report.py anywhere — skipped itself
+# on every box run while the gate still printed PASS. The unit suite covers
+# app/report's signing, not this verifier.
+PYBIN="$(cd .. && pwd)/.venv/bin/python"
+[ -x "$PYBIN" ] || PYBIN=python3
+if "$PYBIN" -c "import cryptography" 2>/dev/null; then
+  "$PYBIN" ../scripts/verify-report.py "$REPORT" --api "$API_URL" || fail "signature did not verify"
   # One flipped byte must break it, or the signature proves nothing.
   cp "$REPORT" "$REPORT.bad"; printf 'X' | dd of="$REPORT.bad" bs=1 seek=1500 conv=notrunc status=none
-  if python3 ../scripts/verify-report.py "$REPORT.bad" --api "$API_URL" >/dev/null 2>&1; then
+  if "$PYBIN" ../scripts/verify-report.py "$REPORT.bad" --api "$API_URL" >/dev/null 2>&1; then
     fail "a tampered report still verified"
   fi
   echo "tampered report -> rejected, as it must be"
   rm -f "$REPORT.bad"
+elif [ -n "${E2E_REQUIRE_ALL:-}" ]; then
+  fail "no cryptography module — the report-signature leg cannot run (run ./scripts/setup.sh)"
 else
-  echo "signature check skipped: no cryptography module on this runner (unit suite covers it)"
+  echo "SKIPPED report-signature check: no cryptography module on this runner"
 fi
 rm -f "$REPORT"
 

@@ -33,7 +33,7 @@ fi
 echo "Running durable queue + expiry instrumentation on $AVD_SERIAL"
 (
   cd "$ROOT_DIR"
-  gradle connectedDebugAndroidTest \
+  ./gradlew connectedDebugAndroidTest \
     -Pandroid.testInstrumentationRunnerArguments.class=com.veritas.sdk.OfflineUploadQueueInstrumentedTest
 )
 

@@ -1,6 +1,11 @@
 # Prod promote (manually-approved trigger): deploy with no traffic, then shift
 # 10 -> 50 -> 100 with health checks between steps (spec: CI/CD). Rollback is
 # retargeting the previous revision, instant.
+#
+# Future shape, not wired yet: one project (veritas-serverless) serves the live
+# environment today and no trigger points at this file. Everything below is
+# therefore un-run — which is how `--to-latest=$$pct` sat here as a hard parse
+# error (it is a boolean flag) without anyone noticing.
 steps:
   - id: apply-no-traffic
     name: hashicorp/terraform:1.9
@@ -8,9 +13,18 @@ steps:
     args:
       - -c
       - |
-        cd infra/terraform && terraform init -backend-config="bucket=$PROJECT_ID-tfstate" \
-        && terraform apply -auto-approve -var-file=envs/prod.tfvars \
-             -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
+        set -e
+        cd infra/terraform
+        terraform init -input=false -backend-config="bucket=$PROJECT_ID-tfstate"
+        # Same shape as cloudbuild.yaml's terraform step: the plan is printed
+        # before it is applied, and -out makes the apply run exactly what was
+        # shown instead of re-planning a moment later. A destroy/replace is
+        # readable in the build log rather than reconstructed from the damage.
+        terraform plan -input=false -out=tfplan \
+          -var-file=envs/prod.tfvars -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
+        echo "──────── the plan this build is about to apply ────────"
+        terraform show -no-color tfplan
+        terraform apply -input=false tfplan
 
   - id: shift-traffic
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
@@ -20,10 +34,14 @@ steps:
       - |
         set -e
         for pct in 10 50 100; do
-          gcloud run services update-traffic veritas-api --region=$_REGION --to-latest=$$pct --quiet
-          gcloud run services update-traffic veritas-face --region=$_REGION --to-latest=$$pct --quiet
+          # --to-revisions=LATEST=<pct>, not --to-latest=<pct>: --to-latest is a
+          # boolean ("assign 100 percent"), so the old form died on the first
+          # iteration with `argument --to-latest: ignored explicit argument '10'`
+          # and the gradual shift this file documents never ran once.
+          gcloud run services update-traffic veritas-api --region=$_REGION --to-revisions=LATEST=$$pct --quiet
+          gcloud run services update-traffic veritas-face --region=$_REGION --to-revisions=LATEST=$$pct --quiet
           sleep 120
-          URL=$(gcloud run services describe veritas-api --region=$_REGION --format='value(status.url)')
+          URL=$$(gcloud run services describe veritas-api --region=$_REGION --format='value(status.url)')
           curl -sf "$$URL/health" >/dev/null || { echo "health failed at $$pct%"; exit 1; }
         done
 

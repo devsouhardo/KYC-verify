@@ -471,14 +471,14 @@ def liveness_match(body: LivenessMatchBody):
             faces = _adapter.detect_faces(frame)
             face = _largest_face(faces)
             if face is None:
-                return (len(faces), None, None, None, None)
+                return (len(faces), None, None, None, None, None)
             yaw = _frame_yaw(face)
-            liveness = _pad_score(frame, face)
+            liveness, pad_mode = _pad_score(frame, face)
             match, emb = 0.0, None
             if liveness >= settings().liveness_review_threshold and _frame_quality_ok(face):
                 emb = _embedding(frame, face)
                 match = cosine_similarity(embed_a, emb)
-            return (len(faces), yaw, liveness, match, emb)
+            return (len(faces), yaw, liveness, match, emb, pad_mode)
 
         from concurrent.futures import ThreadPoolExecutor
 
@@ -488,15 +488,17 @@ def liveness_match(body: LivenessMatchBody):
         scored: list[tuple[float, float, object]] = []  # (liveness, match, embed|None)
         yaws: list[float] = []
         face_counts: list[int] = []
+        pad_modes: list[str] = []
         for res in results:
             if res is None:
                 continue
-            count, yaw, liveness, match, emb = res
+            count, yaw, liveness, match, emb, pad_mode = res
             face_counts.append(count)
             if liveness is None:
                 continue
             if yaw is not None:
                 yaws.append(yaw)
+            pad_modes.append(pad_mode)
             scored.append((liveness, match, emb))
         if not scored:
             raise HTTPException(422, {"error": {"code": "no_usable_frames"}})
@@ -515,9 +517,11 @@ def liveness_match(body: LivenessMatchBody):
             "liveness": round(sum(top_liveness) / len(top_liveness), 4),
             "match": round(sum(top_match) / len(top_match), 4) if top_match else 0.0,
             "liveness_mode": "passive",
-            # Which PAD actually scored: the API stores this so a model-less
-            # image (detector-confidence fallback) is visible, never silent.
-            "pad": "minifasnet" if _pad_available() else "detector_confidence",
+            # Which PAD actually scored these frames — not which file is on
+            # disk. "detector_confidence" here means the fallback ran, whether
+            # the model was missing or present-but-silent; both are weak signal
+            # and both must be visible.
+            "pad": "minifasnet" if "minifasnet" in pad_modes else "detector_confidence",
             # Doc-portrait size: below PORTRAIT_MIN_PX the embedding is weak
             # evidence and the decision layer must not decline on match alone.
             "portrait_px": portrait_px,
@@ -541,13 +545,16 @@ def liveness_match(body: LivenessMatchBody):
 _pad = None
 
 
-def _pad_score(frame_rgb: np.ndarray, face) -> float:
-    """MiniFASNet PAD when the model ships in the image; detection confidence
-    as the stand-in otherwise (API-side decline floors still gate outcomes,
-    and /health reports which mode is live so it is never silent)."""
+def _pad_score(frame_rgb: np.ndarray, face) -> tuple[float, str]:
+    """(score, mode) — MiniFASNet PAD when the model ships in the image AND
+    actually returned a score; detection confidence as the stand-in otherwise
+    (API-side decline floors still gate outcomes). The mode is derived from the
+    scoring attempt, never from file presence: the model sat on disk for months
+    while evaluate() returned None on every call, and a `pad` field read off
+    Path.is_file() reported "minifasnet" throughout."""
     global _pad
     if not _pad_available():
-        return float(face.confidence)
+        return float(face.confidence), "detector_confidence"
     try:
         if _pad is None:
             # Double-checked: frame scoring is multi-threaded now.
@@ -564,9 +571,11 @@ def _pad_score(frame_rgb: np.ndarray, face) -> float:
             quality=score_face_quality(face, frame_rgb.shape, settings()), yaw=0.0,
         )
         result = _pad.evaluate([analyzed])
-        return float(result.score) if result.score is not None else float(face.confidence)
+        if result.score is not None:
+            return float(result.score), "minifasnet"
     except PassivePadUnavailable:
-        return float(face.confidence)
+        pass
+    return float(face.confidence), "detector_confidence"
 
 
 @app.get("/health")

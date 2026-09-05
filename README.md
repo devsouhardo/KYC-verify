@@ -33,8 +33,13 @@ dashboard from one app; dev-local builds and serves it. URLs are printed by
 
 ```bash
 API_URL=http://localhost:8000 TEST_KEY=vk_test_localdevlocaldevlocal000 \
-  GUI_URL=http://localhost:8088 ./e2e/run.sh
+  GUI_URL=http://localhost:8088 GCS_URL=http://localhost:4588 \
+  FACE_URL=http://localhost:8100 E2E_REQUIRE_ALL=1 ./e2e/run.sh
 ```
+
+`GCS_URL` and `FACE_URL` are what make the bucket read-back and the face
+container's own gate run; `E2E_REQUIRE_ALL=1` turns a leg that cannot run into
+a failure instead of a footnote. Against a deployed environment, drop all three.
 
 ## Ship — merge to main, everything else is automatic
 

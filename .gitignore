@@ -9,8 +9,12 @@ frontend/dist/
 e2e/artifacts/
 sdks/react-native/node_modules/
 sdks/react-native/lib/
+sdks/react-native/example/.generated/
 sdks/android/.gradle/
 sdks/android/build/
+# The RN bridge's Kotlin half builds standalone now (cbx.sh rn).
+sdks/react-native/android/.gradle/
+sdks/react-native/android/build/
 sdks/android/local.properties
 sdks/ios/.build/
 
@@ -25,3 +29,11 @@ evidence/
 .playwright-cli/
 e2e/fixtures/midv/data/
 e2e/fixtures/golden/local/
+
+# e2e browser harness (generated: browsers, camera feeds, traces)
+e2e/node_modules/
+e2e/fixtures/camera/
+e2e/playwright-report/
+e2e/.schemathesis/
+# Generated selfie bursts (e2e/fixtures/make-selfie-frames.py) — regenerate, do not commit.
+e2e/fixtures/selfies/

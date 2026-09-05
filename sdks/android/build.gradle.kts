@@ -53,11 +53,25 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
 }
 
+// LiveJourneyTest drives the real /j instead of FakeJourney, so it needs to know
+// where the stack is. Forwarded through the provider API rather than relied on
+// from the ambient environment: Gradle reuses a daemon between invocations, so a
+// test worker cannot be trusted to see a variable that was only exported for
+// this run. `cbx.sh android` sets it against compose; unset, the test says it
+// skipped and why.
+tasks.withType<Test>().configureEach {
+    providers.environmentVariable("VERITAS_ANDROID_API_URL").orNull
+        ?.let { environment("VERITAS_ANDROID_API_URL", it) }
+    providers.environmentVariable("VERITAS_ANDROID_API_KEY").orNull
+        ?.let { environment("VERITAS_ANDROID_API_KEY", it) }
+}
+
 // The publication is configured in the SDK module so it works both from this
 // standalone project and when a host includes :veritas-sdk. Credentials and
 // signing material are read only from CI environment variables. A local
 // `publishReleasePublicationToMavenLocal` dry-run therefore never needs a
-// secret, while a release tag cannot publish unsigned artifacts.
+// secret, while any publish to a remote repository depends on
+// `verifyReleaseSigning` (wired below) and fails without the signing material.
 afterEvaluate {
     publishing {
         publications {
@@ -111,10 +125,21 @@ afterEvaluate {
         if (key != null && passphrase != null) {
             useInMemoryPgpKeys(key, passphrase)
         }
-        // Unsigned Maven-local dry-runs are intentionally allowed. The release
-        // workflow calls `verifyReleaseSigning` before any Central upload.
+        // Unsigned Maven-local dry-runs are intentionally allowed. Every
+        // PublishToMavenRepository task depends on `verifyReleaseSigning`, so a
+        // Central upload without the key fails before it starts.
         setRequired(providers.environmentVariable("MAVEN_GPG_PRIVATE_KEY").isPresent)
         sign(publishing.publications["release"])
+    }
+
+    // Without this the task was registered and invoked by nothing (no release
+    // workflow exists), so `publishReleasePublicationToCentralRepository` with
+    // only MAVEN_CENTRAL_USERNAME/PASSWORD would upload UNSIGNED artifacts —
+    // signing is optional whenever the key is absent, two lines up.
+    // PublishToMavenRepository only: PublishToMavenLocal is a different type, so
+    // the credential-free dry-run in sdks/scripts/publish-dry-run.py stays green.
+    tasks.withType<PublishToMavenRepository>().configureEach {
+        dependsOn("verifyReleaseSigning")
     }
 }
 

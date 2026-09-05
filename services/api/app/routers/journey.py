@@ -284,11 +284,10 @@ def upload_url(body: UploadUrlBody):
         # for compatibility), re-paired in extract() before the face service.
         flat = [c for point in body.corners for c in point]
         store().update_session(doc["id"], lambda d: {**d, "corners": {**d.get("corners", {}), body.kind: flat}})
-    from app.storage import emulated
-
-    if settings().local or emulated():
-        # Browser PUTs to the API stand-in instead of GCS (see upload-local):
-        # in-memory locally, real (emulated) GCS via the server in compose mode.
+    if settings().local:
+        # Quick mode has no object store at all (MemoryObjects), so there is no
+        # URL to sign — the browser PUTs to the API stand-in instead. Compose
+        # mode signs for real against the emulator, same as the cloud.
         return {"url": f"/j/upload-local/{body.kind}?token={body.token}&frame={body.frame}", "path": path}
     return {
         "url": objects().signed_put_url(settings().uploads_bucket, f"{doc['id']}/{path}"),
@@ -300,12 +299,11 @@ def upload_url(body: UploadUrlBody):
 
 @router.put("/upload-local/{kind}")
 async def upload_local(kind: str, token: str, request: Request, frame: int = 0):
-    """Local-mode stand-in for the direct-to-GCS PUT so the browser journey
-    works end to end without cloud credentials. Cloud uploads never touch the
-    API (pipeline doc); this route 404s outside VERITAS_LOCAL."""
-    from app.storage import emulated
-
-    if not (settings().local or emulated()):
+    """Quick-mode stand-in for the direct-to-GCS PUT so the browser journey
+    works without an object store. Compose and the cloud both sign a real URL
+    and never route bytes through the API (pipeline doc); this route 404s
+    outside VERITAS_LOCAL."""
+    if not settings().local:
         raise HTTPException(404, {"error": {"code": "not_found", "message": "Local mode only."}})
     doc = _session(token)
     _gate_upload(doc, kind, frame)

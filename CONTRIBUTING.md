@@ -26,7 +26,7 @@ protocol around them.
 scripts/dev-local.sh up        # in-memory stack: API :8000, GUI :8088 (~2s)
 scripts/dev-local.sh up full   # compose: emulators + real face container
 cd services/api && VERITAS_LOCAL=1 ../../.venv/bin/python -m pytest tests/ -q
-cd frontend && pnpm build      # typecheck + bundle
+cd frontend && npm test && npm run check:bundle   # tests + typecheck + bundle budget
 ```
 
 Seeded local identity: key `vk_test_localdevlocaldevlocal000`, customer
@@ -56,13 +56,15 @@ this section for the maintainer-machine verification route.
 ### Android SDK verification
 
 CI (`android` job in `.github/workflows/sdks.yml`) builds the library and runs
-the JVM unit suite (`gradle build`) on every push, pinned to Gradle 8.9. The
-instrumented suite needs a running emulator and stays a local/manual gate, run
-on the maintainer's macOS development machine:
+the JVM unit suite and lint (`./gradlew build`) on every push. The instrumented
+suite needs a running emulator and stays a local/manual gate, run on the
+maintainer's macOS development machine — `sdks/scripts/android-e2e.sh` wraps it
+(in-process fake by default, `API_URL`/`GCS_URL` to drive a real stack,
+`--testlab` for Firebase Test Lab), or by hand:
 
 ```bash
 cd sdks/android
-gradle connectedDebugAndroidTest
+./gradlew connectedDebugAndroidTest
 ```
 
 That machine needs, once:
@@ -74,13 +76,15 @@ That machine needs, once:
   provision them.
 - A system image and AVD: `sdkmanager "system-images;android-<api>;google_apis;arm64-v8a"`,
   then `avdmanager create avd -n veritas_test -k "system-images;android-<api>;google_apis;arm64-v8a" -d pixel_7`.
-- Gradle on `PATH` (`brew install gradle`) — the repo has no committed
-  `gradlew`; `sdks/android/README.md`'s build commands assume a system
-  `gradle`, matching CI's `setup-gradle` action.
 - **JDK 21 or older for the daemon** (`brew install openjdk@21`, then pass
   `-Dorg.gradle.java.home=$(brew --prefix openjdk@21)`) — AGP does not run
-  `connectedDebugAndroidTest` on newer JDKs, even though `gradle build`
+  `connectedDebugAndroidTest` on newer JDKs, even though `./gradlew build`
   (JVM-only) works fine on whatever `java` is on `PATH`.
+
+Gradle itself is *not* on that list any more: `sdks/android/gradlew` is
+committed, so the wrapper fetches the pinned 8.9 (AGP 8.7's floor) and CI, this
+machine and the crabbox box all build with the same one. Use `./gradlew`
+everywhere; a system `gradle` is no longer needed or wanted.
 
 Boot the AVD headless before running the instrumented suite:
 

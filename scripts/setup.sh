@@ -23,13 +23,19 @@ echo "==> face vision test deps"
 # failing the gate with an ImportError.
 sha256sum services/api/requirements.txt services/face/requirements.txt | sha256sum | cut -d' ' -f1 > .venv/.deps-stamp
 
+# The API-contract leg named schemathesis and nothing installed it, so
+# e2e/api-contract.sh exited 1 on every machine — a gate that exists only in a
+# doc. Test-only, so it lives in e2e/requirements.txt, not the API image's.
+echo "==> e2e test deps (schemathesis)"
+./.venv/bin/pip -q install -r e2e/requirements.txt
+
 echo "==> frontend deps"
 [ -d frontend/node_modules ] || (cd frontend && npm ci --no-audit --no-fund)
 
 if command -v playwright >/dev/null; then
   echo "==> playwright CLI found (e2e gui-walk enabled)"
 else
-  echo "==> playwright CLI not found — e2e/run.sh auto-skips the browser walk."
+  echo "==> playwright CLI not found — e2e/run.sh reports the browser walk as SKIPPED."
   echo "    Optional: npm i -g playwright && playwright install chromium"
 fi
 

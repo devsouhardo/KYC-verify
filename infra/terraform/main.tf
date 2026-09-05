@@ -69,8 +69,8 @@ resource "google_storage_bucket" "uploads" {
     action { type = "Delete" }
   }
   cors {
-    origin          = [var.verify_origin]
-    method          = ["PUT"]
+    origin = [var.verify_origin]
+    method = ["PUT"]
     # responseHeader doubles as the request-header allowlist in GCS CORS; the
     # PUT carries the V4-signed x-goog-content-length-range header.
     response_header = ["Content-Type", "x-goog-content-length-range"]
@@ -427,7 +427,7 @@ resource "google_cloud_run_v2_service" "api" {
     # burst; a cold face instance takes 60-90s. Must outlast the face client
     # timeout (280s) or Cloud Run kills the request mid-scoring and the
     # applicant is stuck retrying forever.
-    timeout                          = "300s"
+    timeout = "300s"
   }
 }
 
@@ -437,7 +437,7 @@ resource "google_cloud_run_v2_service" "face" {
   # IAM is the auth boundary (run.invoker → api SA only, OIDC-verified at the
   # front door). Internal-only ingress 404s Cloud Run→Cloud Run calls unless
   # the api routes egress through a VPC — which this stack deliberately avoids.
-  ingress  = "INGRESS_TRAFFIC_ALL"
+  ingress = "INGRESS_TRAFFIC_ALL"
   template {
     service_account = google_service_account.face.email
     scaling {
@@ -475,7 +475,7 @@ resource "google_cloud_run_v2_service" "face" {
     max_instance_request_concurrency = 4
     # Worst case: 3rd challenge attempt = 44 frames x (detect+PAD+embed) on a
     # cold CPU instance. 120s clipped real applicants mid-check.
-    timeout                          = "300s"
+    timeout = "300s"
   }
 }
 
@@ -593,6 +593,29 @@ resource "google_cloud_scheduler_job" "watchlist_refresh" {
   attempt_deadline = "600s"
   http_target {
     uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/watchlist-refresh"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+    }
+  }
+}
+
+# Hourly, not nightly like its neighbours. The four materialized views behind
+# /d/analytics/* are created WITH NO DATA inside the refresh itself
+# (app/analytics.py) and exist nowhere else, so until this job's first run the
+# Overview and Billing screens 500 on a fresh environment — a nightly cadence
+# would leave that hole open for up to a day after every new deploy, and leave
+# every dashboard a day behind the sessions it reports on.
+resource "google_cloud_scheduler_job" "analytics_refresh" {
+  name     = "veritas-analytics-refresh"
+  schedule = "0 * * * *"
+  # DDL for four views plus four full REFRESH passes in one transaction under an
+  # advisory lock does not fit Scheduler's 180s default. 300s and no more: that
+  # is the api service's own request timeout above, so a longer deadline would
+  # only wait on a request Cloud Run has already killed.
+  attempt_deadline = "300s"
+  http_target {
+    uri         = "${google_cloud_run_v2_service.api.uri}/internal/cron/analytics-refresh"
     http_method = "POST"
     oidc_token {
       service_account_email = google_service_account.scheduler.email

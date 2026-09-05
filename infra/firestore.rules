@@ -1,3 +1,11 @@
+// NOT DEPLOYED BY ANY PATH TODAY. firebase.json's firestore block and
+// deploy.sh's `--only hosting,firestore` both pointed at a
+// firestore.indexes.json that does not exist, so that command always failed;
+// the references were removed rather than left broken. Postgres is the
+// primary store (VERITAS_SQL_DSN) and the API does not read Firestore, but
+// terraform still creates the database (infra/terraform/main.tf:117) — so
+// whatever rules were last deployed by hand are still what govern it.
+// Kept as the record of intent until the G0.10 decommission removes the DB.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {

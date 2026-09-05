@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
-# The ci-dev gate, locally. Run before every push — if this passes, CI passes.
+# The CI `tests` job, locally. Run before every push.
+#
+# What it does NOT cover, so nobody reads a PASS here as more than it is:
+#   sql-migrations  -> ./scripts/sql-gate.sh   (or `bash cbx.sh sql <name>`)
+#   storage-signed  -> ./e2e/run.sh            (or `bash cbx.sh e2e <name>`)
+#   infra           -> ./infra/check.sh        (or `bash cbx.sh tf <name>`)
+#   the SDK jobs    -> `bash cbx.sh {android,ios,rn,contract} <name>`
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # A venv that predates a dependency being added passes a bare "does .venv exist"
@@ -21,6 +27,11 @@ echo "==> face tests"
 (cd services/face && ../../.venv/bin/python -c "import cv2, numpy, PIL" 2>/dev/null \
   || { echo "face vision deps missing — run ./scripts/setup.sh"; exit 1; })
 (cd services/face && ../../.venv/bin/python -m pytest tests/ -q)
-echo "==> frontend typecheck"
-(cd frontend && npx tsc --noEmit)
+echo "==> frontend tests + bundle guard"
+# `npm run check:bundle` builds first, and the build runs tsc — so this is a
+# superset of the bare typecheck that used to stand here, and it matches what
+# ci.yml's `tests` job runs. A typecheck alone let frontend/tests/ rot: one
+# suite sat unexecuted for weeks because nothing local ran it.
+[ -d frontend/node_modules ] || (cd frontend && npm ci --no-audit --no-fund)
+(cd frontend && npm test && npm run check:bundle)
 echo "check: PASS"

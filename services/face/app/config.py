@@ -30,7 +30,6 @@ class Settings(BaseModel):
 
     enable_passive_pad: bool = os.getenv("ENABLE_PASSIVE_PAD", "1") == "1"
     passive_pad_model_path: str = os.getenv("PASSIVE_PAD_MODEL_PATH", "/models/pad.onnx")
-    passive_pad_provider: str = os.getenv("PASSIVE_PAD_PROVIDER", "CPUExecutionProvider")
     liveness_passive_pad_threshold: float = float(os.getenv("PAD_THRESHOLD", "0.70"))
     liveness_review_threshold: float = float(os.getenv("PAD_REVIEW_THRESHOLD", "0.50"))
 

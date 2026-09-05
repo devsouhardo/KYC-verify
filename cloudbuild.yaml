@@ -3,8 +3,8 @@
 # terraform apply -> firebase hosting -> e2e smoke against the live API.
 #
 # Loop-safe by construction: nothing in this build writes back to GitHub,
-# so a build can never retrigger itself. Dev pushes run cloudbuild.ci.yaml
-# (tests only, no deploy).
+# so a build can never retrigger itself. Dev pushes run GitHub Actions
+# (.github/workflows/ci.yml) — no Cloud Build config, no deploy.
 steps:
   - id: test-api
     name: python:3.12-slim
@@ -12,9 +12,22 @@ steps:
     args:
       - -c
       - |
-        cd services/api && pip install -q -r requirements.txt \
-        && VERITAS_LOCAL=1 python -m pytest tests/ -q \
-        && cd ../face && python -m pytest tests/ -q
+        set -e
+        cd services/api && pip install -q -r requirements.txt
+        VERITAS_LOCAL=1 python -m pytest tests/ -q
+        # The face vision tests importorskip cv2/numpy/PIL, and none of the
+        # three is in the API requirements — so until this install existed the
+        # deploy gate ran the face suite over its non-vision subset and went
+        # green. That is the PR #135 regression ci.yml was patched for, still
+        # live on the only path that reaches production. Versions come from the
+        # face requirements so they cannot drift; insightface/onnxruntime stay
+        # out (they live in the face image, no test imports them).
+        pip install -q -r <(grep -E '^(numpy|opencv-python-headless|Pillow)' ../face/requirements.txt)
+        cd ../face
+        # The import is the guard: a missing vision dep must fail the deploy,
+        # never quietly shrink the suite back to what it can still run.
+        python -c "import cv2, numpy, PIL"
+        python -m pytest tests/ -q
 
   - id: build-api
     name: gcr.io/cloud-builders/docker
@@ -30,6 +43,10 @@ steps:
     args:
       - -c
       - |
+        # bash -c exits with the LAST command's status: without this a failed api
+        # push rode out on a green face push. Caught downstream (terraform cannot
+        # apply an image that is not in the registry), but not here, where it is.
+        set -e
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/api:$SHORT_SHA
         docker push $_REGION-docker.pkg.dev/$PROJECT_ID/veritas/face:$SHORT_SHA
 
@@ -66,18 +83,49 @@ steps:
     args:
       - -c
       - |
+        # Without this the step exited with `current`'s status, and `current`
+        # only needs a working connection — it exits 0 against an un-migrated DB.
+        # So a failed `upgrade head` was swallowed and the build went on to
+        # deploy new code onto the old schema: exactly what this step exists to
+        # prevent, on the only path that reaches production.
+        set -e
         VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini upgrade head
         VERITAS_SQL_PASSWORD=$$PG_PASSWORD alembic -c migrations/alembic.ini current
 
+  # The policy scan CI runs (.github/workflows/ci.yml -> infra/check.sh) is
+  # advisory: no check on this repo can be required, so main deploys whether it
+  # passed or not. This is the copy that can turn the build red, and it is the
+  # only gate that would catch a public bucket ACL before terraform applies it.
+  # fmt is deliberately left out — a deploy that fails on whitespace is a gate
+  # people route around — and `terraform plan` below already covers validate.
+  # Same command and same --ignorefile as infra/check.sh's trivy leg; keep the
+  # two in step, and a reviewed exception stays a one-file edit in
+  # .trivyignore.yaml (whose expired_at trivy enforces, unlike the plain format).
+  - id: policy
+    name: aquasec/trivy:0.74.0
+    entrypoint: sh
+    args: [-c, "cd infra/terraform && trivy config . --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml"]
+
+  # `apply -auto-approve` against the live project used to be the first time
+  # anyone — human or machine — saw what the change did. The plan is now printed
+  # first, and `-out` makes the apply run exactly the plan that was shown rather
+  # than re-planning against whatever the project looks like a moment later.
+  # A destroy/replace is now readable in the build log instead of being
+  # reconstructed from the damage.
   - id: terraform
     name: hashicorp/terraform:1.9
     entrypoint: sh
     args:
       - -c
       - |
-        cd infra/terraform && terraform init -input=false -backend-config="bucket=$PROJECT_ID-tfstate" \
-        && terraform apply -auto-approve -input=false \
-             -var-file=envs/dev.tfvars -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
+        set -e
+        cd infra/terraform
+        terraform init -input=false -backend-config="bucket=$PROJECT_ID-tfstate"
+        terraform plan -input=false -out=tfplan \
+          -var-file=envs/dev.tfvars -var project=$PROJECT_ID -var image_tag=$SHORT_SHA
+        echo "──────── the plan this build is about to apply ────────"
+        terraform show -no-color tfplan
+        terraform apply -input=false tfplan
 
   - id: hosting
     name: node:22
@@ -95,9 +143,32 @@ steps:
     args:
       - -c
       - |
-        apt-get -qq update >/dev/null && apt-get -qq install -y jq >/dev/null
+        # Without this the step exited with storage-signed.sh's status: a red
+        # smoke.sh deployed green, and a failed `describe` handed the scripts an
+        # empty API_URL instead of stopping. This is the post-deploy check on the
+        # only path to production — it has to be able to turn the build red.
+        set -e
+        # python3-cryptography, not just jq: api-only.sh's report-signature leg
+        # falls back to the image python3 (there is no repo .venv here) and
+        # SKIPS itself when the module is absent. On the only gate before
+        # production a skip must not read as a pass, so install it and require it.
+        apt-get -qq update >/dev/null && apt-get -qq install -y jq python3-cryptography >/dev/null
         API_URL=$$(gcloud run services describe veritas-api --region=$_REGION --format='value(status.url)')
         API_URL=$$API_URL TEST_KEY=$$TEST_KEY ./e2e/smoke.sh
+        # Real GCS this time: the same signing + bucket-CORS assertions CI runs
+        # against the emulator, so a Terraform change that drops the cors block
+        # is caught here and not by an applicant whose upload silently fails.
+        # No GCS_URL — a deployed bucket is private, as it must be.
+        API_URL=$$API_URL TEST_KEY=$$TEST_KEY GUI_URL=$_VERIFY_ORIGIN ./e2e/storage-signed.sh
+        # The whole no-browser customer door — document POST, liveness, signed
+        # report + its signature, /v1/files, batch invites, the 400 on non-JPEG.
+        # smoke.sh and storage-signed.sh are sandbox paths; without this leg the
+        # API the customers actually integrate against was never called after a
+        # deploy. Its 17 MB body test self-skips off localhost, so it needs no
+        # flags here. E2E_REQUIRE_ALL turns the signature leg's self-skip into a
+        # failure — the deployed report signature is exactly what a customer
+        # verifies, so it is not optional after a deploy.
+        API_URL=$$API_URL TEST_KEY=$$TEST_KEY E2E_REQUIRE_ALL=1 ./e2e/api-only.sh
 
 availableSecrets:
   secretManager:
@@ -108,6 +179,9 @@ availableSecrets:
 
 substitutions:
   _REGION: asia-southeast1
+  # Terraform's verify_origin (infra/terraform/envs/dev.tfvars): the journey
+  # origin the uploads bucket's CORS rule has to allow.
+  _VERIFY_ORIGIN: https://veritas-serverless.web.app
 
 timeout: 2700s
 options:

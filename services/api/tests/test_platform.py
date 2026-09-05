@@ -442,6 +442,46 @@ def test_team_invite_sets_claims_role_change_and_audit():
     assert audit[2]["uid"] == uid
 
 
+def test_reviewer_reads_the_assignable_roster_and_assigns_from_it():
+    """G10.8: a reviewer could assign a case but not see who exists to assign
+    it to, because /d/team is admin-only. /d/team/assignable is the narrower
+    door: admin or reviewer, uid + email per member and nothing else (no role,
+    no invite status) — and the reviewer then assigns end to end through it,
+    including clearing with null (never "")."""
+    store().put("customers", "cus_roster", {"name": "Roster Co", "metadata": {"team": {
+        "u_amara": {"email": "amara@roster.example", "role": "reviewer", "status": "active"},
+        "u_ben": {"email": "ben@roster.example", "role": "admin", "status": "invited"},
+    }}})
+    store().put("sessions", "vs_roster_case", {
+        "id": "vs_roster_case", "customer_id": "cus_roster", "level": "lv_p",
+        "status": "review", "reference": "roster-fixture", "extraction": {"fields": {}},
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    h = {"X-Dev-Customer": "cus_roster"}
+    rh = {**h, "X-Dev-Role": "reviewer"}
+
+    assert client.get("/d/team/assignable", headers={**h, "X-Dev-Role": "viewer"}).status_code == 403
+    assert client.get("/d/team", headers=rh).status_code == 403  # still admin-only
+
+    r = client.get("/d/team/assignable", headers=rh)
+    assert r.status_code == 200
+    assert r.json()["data"] == [
+        {"uid": "u_amara", "email": "amara@roster.example"},
+        {"uid": "u_ben", "email": "ben@roster.example"},
+    ]  # sorted by email, and only these two keys — no role, no status
+
+    uid = r.json()["data"][0]["uid"]
+    assert client.post("/d/sessions/vs_roster_case/assign", json={"uid": uid}, headers=rh).json()["assigned_to"] == uid
+    assert client.get("/d/sessions/vs_roster_case", headers=rh).json()["assigned_to"] == uid
+
+    # Clearing: null, not "" — an empty string would render as a blank assignee.
+    assert client.post("/d/sessions/vs_roster_case/assign", json={"uid": None}, headers=rh).json()["assigned_to"] is None
+    assert store().get("sessions", "vs_roster_case")["assigned_to"] is None
+
+    # A uid no longer on the roster still assigns: decorative metadata, not authz.
+    assert client.post("/d/sessions/vs_roster_case/assign", json={"uid": "u_gone"}, headers=rh).status_code == 200
+
+
 def test_session_assign_and_notes_persist():
     """Assignment and a note thread (G10.7): both persist on the session doc /
     event stream and are readable again on a fresh GET — i.e. survive a reload
@@ -555,3 +595,77 @@ def test_review_sla_configured_window():
         doc = store().get("customers", "cus_p") or {}
         doc.pop("review_sla_hours", None)
         store().put("customers", "cus_p", doc)
+
+
+def test_cloud_dashboard_door_fails_closed(monkeypatch):
+    """The /d door with local mode off — the half of _dashboard_auth that runs
+    in production and that no other test in this suite reaches, because every
+    module here forces VERITAS_LOCAL=1.
+
+    No token, a garbage token and the local dev header must all 401. The third
+    is the one worth pinning: X-Dev-Customer is unauthenticated identity, and it
+    must not be a way past the cloud door. Hermetic — a garbage JWT fails header
+    decode before any certificate fetch.
+    """
+    from app.config import settings
+
+    monkeypatch.setattr(settings(), "local", False)
+    assert client.get("/d/sessions").status_code == 401
+    assert client.get("/d/sessions", headers={"Authorization": "Bearer garbage"}).status_code == 401
+    assert client.get("/d/sessions", headers={"X-Dev-Customer": "cus_p"}).status_code == 401
+
+
+def test_offboard_is_admin_only_and_erases_the_whole_tenant():
+    """Bulk, irreversible erasure of every session a tenant has. It had no test
+    at all: the admin check could be deleted and the suite stayed green, and the
+    endpoint did not even read X-Dev-Role, so a reviewer was indistinguishable
+    from an admin locally."""
+    store().put("customers", "cus_offb", {"name": "Offboard Co"})
+    store().put("levels", "lv_offb", {
+        "id": "lv_offb", "customer_id": "cus_offb", "documents": ["bd_nid_smart"],
+        "steps": ["document", "face"], "thresholds": {}, "auto_approve": True,
+    })
+    offb_key = mint_key("cus_offb", live=False)
+    sids = [
+        client.post("/v1/sessions", json={"level": "lv_offb", "reference": f"offb-{i}"},
+                    headers=auth(offb_key)).json()["id"]
+        for i in range(3)
+    ]
+    h = {"X-Dev-Customer": "cus_offb"}
+
+    assert client.post("/d/offboard", headers={**h, "X-Dev-Role": "reviewer"}).status_code == 403
+    assert all(store().get("sessions", sid).get("erased") is not True for sid in sids)
+
+    r = client.post("/d/offboard", headers={**h, "X-Dev-Role": "admin"})
+    assert r.status_code == 200
+    assert r.json()["erased_sessions"] == len(sids)
+    assert all(store().get("sessions", sid)["erased"] is True for sid in sids)
+    # Idempotent: already-erased sessions are not re-erased, so a second click
+    # does not report a second tenant's worth of work.
+    assert client.post("/d/offboard", headers={**h, "X-Dev-Role": "admin"}).json()["erased_sessions"] == 0
+
+
+def test_cancel_and_cancel_existing(key):
+    """POST /v1/sessions/{id}/cancel is a published operation with a 409 branch
+    and had no test; nor did the cancel_existing flag that reaches the same
+    transition. api-contract.sh cannot cover either — it is GET-only."""
+    sid = client.post("/v1/sessions", json={"level": "lv_p", "reference": "cancel-me"},
+                      headers=auth(key)).json()["id"]
+
+    r = client.post(f"/v1/sessions/{sid}/cancel", headers=auth(key))
+    assert r.status_code == 200 and r.json()["status"] == "canceled"
+    assert store().get("sessions", sid)["status"] == "canceled"
+
+    again = client.post(f"/v1/sessions/{sid}/cancel", headers=auth(key))
+    assert again.status_code == 409
+    assert again.json()["error"]["code"] == "session_terminal"
+
+    # cancel_existing: the previous open session on the same reference goes
+    # first, so a tenant retrying a link does not leave two live journeys.
+    first = client.post("/v1/sessions", json={"level": "lv_p", "reference": "cancel-existing"},
+                        headers=auth(key)).json()["id"]
+    second = client.post("/v1/sessions", json={"level": "lv_p", "reference": "cancel-existing", "cancel_existing": True},
+                         headers=auth(key))
+    assert second.status_code == 201
+    assert store().get("sessions", first)["status"] == "canceled"
+    assert store().get("sessions", second.json()["id"])["status"] == "created"

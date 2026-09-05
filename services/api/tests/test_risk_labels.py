@@ -109,6 +109,10 @@ def test_export_is_admin_only(key):
     store().put("customers", "cus_other_lbl", {"name": "Other"})
     r = client.get("/d/risk-labels.csv")  # no identity at all
     assert r.status_code == 401
+    # ...and admin-only means the role, not merely a signed-in tenant. The
+    # endpoint did not read X-Dev-Role at all, so this test's name was a claim
+    # it never checked: every local caller arrived as admin by default.
+    assert client.get("/d/risk-labels.csv", headers={**ADMIN, "X-Dev-Role": "reviewer"}).status_code == 403
     # And one customer's labels never appear in another's export.
     rows = list(csv.DictReader(io.StringIO(client.get("/d/risk-labels.csv", headers={"X-Dev-Customer": "cus_other_lbl"}).text)))
     assert rows == []

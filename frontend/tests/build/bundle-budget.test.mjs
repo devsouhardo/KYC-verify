@@ -22,9 +22,9 @@ function firstLoadChunks(html) {
 }
 
 test("applicant first load stays within its bundle budget", () => {
-  const html = readFileSync(new URL("../dist/index.html", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../../dist/index.html", import.meta.url), "utf8");
   const chunks = firstLoadChunks(html);
-  const sizes = chunks.map((name) => [name, statSync(new URL(`../dist/assets/${name}`, import.meta.url)).size]);
+  const sizes = chunks.map((name) => [name, statSync(new URL(`../../dist/assets/${name}`, import.meta.url)).size]);
   const total = sizes.reduce((sum, [, bytes]) => sum + bytes, 0);
   assert.ok(
     total <= APPLICANT_BUNDLE_LIMIT_BYTES,

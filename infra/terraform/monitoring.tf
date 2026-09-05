@@ -11,17 +11,25 @@ resource "google_monitoring_notification_channel" "email" {
   count        = var.alert_email == "" ? 0 : 1
   display_name = "veritas-alerts"
   type         = "email"
-  labels = { email_address = var.alert_email }
+  labels       = { email_address = var.alert_email }
 }
 
 locals {
   channels = var.alert_email == "" ? [] : [google_monitoring_notification_channel.email[0].id]
+  # Every alert names its runbook (G12.3): the policy is the pager, the anchor
+  # in docs/index.html#monitoring is what to do about it. infra/check-runbooks.py
+  # fails the infra gate when a policy has no link or the anchor does not exist.
+  runbook = "https://pp.tuiber.com/veritas#rb-"
 }
 
 resource "google_monitoring_alert_policy" "face_errors" {
   display_name          = "face-errors: veritas-face 5xx > 2% (5m)"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}face-errors"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "5xx ratio"
     condition_monitoring_query_language {
@@ -44,10 +52,14 @@ resource "google_monitoring_alert_policy" "journey_latency" {
   display_name          = "journey-latency: api p95 > 8s (15m)"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}journey-latency"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "p95 request latency"
     condition_threshold {
-      filter          = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"veritas-api\" AND metric.type = \"run.googleapis.com/request_latencies\""
+      filter = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"veritas-api\" AND metric.type = \"run.googleapis.com/request_latencies\""
       aggregations {
         alignment_period   = "300s"
         per_series_aligner = "ALIGN_PERCENTILE_95"
@@ -63,10 +75,14 @@ resource "google_monitoring_alert_policy" "docai_failures" {
   display_name          = "docai-failures: Document AI error rate (10m)"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}docai-failures"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "non-OK Document AI responses"
     condition_threshold {
-      filter          = "resource.type = \"consumed_api\" AND resource.labels.service = \"documentai.googleapis.com\" AND metric.type = \"serviceruntime.googleapis.com/api/request_count\" AND metric.labels.response_code_class != \"2xx\""
+      filter = "resource.type = \"consumed_api\" AND resource.labels.service = \"documentai.googleapis.com\" AND metric.type = \"serviceruntime.googleapis.com/api/request_count\" AND metric.labels.response_code_class != \"2xx\""
       aggregations {
         alignment_period   = "600s"
         per_series_aligner = "ALIGN_SUM"
@@ -86,10 +102,14 @@ resource "google_monitoring_alert_policy" "webhook_dlq" {
   display_name          = "webhook-dlq: task attempts exhausted"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}webhook-dlq"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "max-attempts task failures"
     condition_threshold {
-      filter          = "resource.type = \"cloud_tasks_queue\" AND resource.labels.queue_id = \"veritas-webhooks\" AND metric.type = \"cloudtasks.googleapis.com/queue/task_attempt_count\" AND metric.labels.response_code != \"OK\""
+      filter = "resource.type = \"cloud_tasks_queue\" AND resource.labels.queue_id = \"veritas-webhooks\" AND metric.type = \"cloudtasks.googleapis.com/queue/task_attempt_count\" AND metric.labels.response_code != \"OK\""
       aggregations {
         alignment_period   = "600s"
         per_series_aligner = "ALIGN_SUM"
@@ -144,7 +164,10 @@ resource "google_logging_metric" "watchlist_age" {
 # that works and one that fails and needs a human to notice and retrigger it.
 # Already-created state means no wait on any later apply.
 resource "time_sleep" "logs_metrics_propagate" {
-  depends_on      = [google_logging_metric.watchlist_age, google_logging_metric.vc_volume]
+  depends_on = [
+    google_logging_metric.watchlist_age, google_logging_metric.vc_volume,
+    google_logging_metric.usage_report_warnings, google_logging_metric.rate_limit_fail_open,
+  ]
   create_duration = "10m"
 }
 
@@ -153,6 +176,10 @@ resource "google_monitoring_alert_policy" "watchlist_staleness" {
   display_name          = "watchlist-staleness: a sanctions list is older than 48h"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}watchlist-staleness"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "list age over 48h"
     condition_threshold {
@@ -218,6 +245,10 @@ resource "google_monitoring_alert_policy" "status_list_down" {
   display_name          = "status-list-down: the published revocation list is unreachable (10m)"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}status-list-down"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "uptime checks failing"
     condition_threshold {
@@ -278,6 +309,10 @@ resource "google_monitoring_alert_policy" "credential_divergence" {
   display_name          = "credential-divergence: credentials issued outrunning approvals (1h)"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}credential-divergence"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "issued minus approved"
     condition_monitoring_query_language {
@@ -306,6 +341,10 @@ resource "google_monitoring_alert_policy" "credential_revocation_rate" {
   display_name          = "credential-revocation-rate: revocations well above normal (1h)"
   combiner              = "OR"
   notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}credential-revocation-rate"
+    mime_type = "text/markdown"
+  }
   conditions {
     display_name = "revocations per hour"
     condition_threshold {
@@ -321,6 +360,176 @@ resource "google_monitoring_alert_policy" "credential_revocation_rate" {
       comparison      = "COMPARISON_GT"
       threshold_value = 25
       duration        = "3600s"
+    }
+  }
+}
+
+# --- G12.3: the subsystems that had no alert ---------------------------------
+
+# The API's own error rate, the mirror of face-errors: the journey and the
+# customer API both live here, so 5xx from this service is applicants stuck
+# and integrators failing at once.
+resource "google_monitoring_alert_policy" "api_errors" {
+  display_name          = "api-errors: veritas-api 5xx > 2% (5m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}api-errors"
+    mime_type = "text/markdown"
+  }
+  conditions {
+    display_name = "5xx ratio"
+    condition_monitoring_query_language {
+      duration = "300s"
+      query    = <<-EOT
+        fetch cloud_run_revision
+        | filter resource.service_name == 'veritas-api'
+        | metric 'run.googleapis.com/request_count'
+        | align rate(1m)
+        | group_by [metric.response_code_class],
+            [value_request_count_aggregate: aggregate(value.request_count)]
+        | { filter metric.response_code_class == '5xx'; ident }
+        | ratio | condition val() > 0.02 '1'
+      EOT
+    }
+  }
+}
+
+# S8 processing is the one latency number docs/pipeline.html says to defend
+# (6 s p95 on CPU); it is dominated by this service, and it is the alert the
+# GPU decision hangs off.
+resource "google_monitoring_alert_policy" "face_latency" {
+  display_name          = "face-latency: veritas-face p95 > 6s (15m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}face-latency"
+    mime_type = "text/markdown"
+  }
+  conditions {
+    display_name = "p95 request latency"
+    condition_threshold {
+      filter = "resource.type = \"cloud_run_revision\" AND resource.labels.service_name = \"veritas-face\" AND metric.type = \"run.googleapis.com/request_latencies\""
+      aggregations {
+        alignment_period   = "300s"
+        per_series_aligner = "ALIGN_PERCENTILE_95"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 6000
+      duration        = "900s"
+    }
+  }
+}
+
+# Every cron job in main.tf is a Cloud Scheduler job named veritas-*, and a
+# failed attempt is the only signal any of them gives: the expire sweep, the
+# retention sweep, the watchlist refresh, the usage report, the sandbox purge,
+# the GeoIP and analytics refreshes. One policy, grouped by job, rather than
+# seven — a new job is covered the day it is added.
+resource "google_monitoring_alert_policy" "cron_failures" {
+  display_name          = "cron-failures: a veritas-* scheduler job failed (10m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}cron-failures"
+    mime_type = "text/markdown"
+  }
+  conditions {
+    display_name = "non-OK attempts"
+    condition_threshold {
+      filter = join(" AND ", [
+        "resource.type = \"cloud_scheduler_job\"",
+        "resource.labels.job_id = starts_with(\"veritas-\")",
+        "metric.type = \"cloudscheduler.googleapis.com/job/attempt_count\"",
+        "metric.labels.status != \"OK\"",
+      ])
+      aggregations {
+        alignment_period     = "600s"
+        per_series_aligner   = "ALIGN_SUM"
+        cross_series_reducer = "REDUCE_SUM"
+        group_by_fields      = ["resource.label.job_id"]
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+      trigger { count = 1 }
+    }
+  }
+}
+
+# Stripe reporting drift (G7.2). The daily usage report logs one warning per
+# tenant/metric it could not push or reconcile (billing/metering.py); nothing
+# else records that a tenant's invoice is now short. Counted as the watchlist
+# and VC metrics are, alerted daily: the job runs once a day, so one warning
+# is one tenant under-billed until someone looks.
+resource "google_logging_metric" "usage_report_warnings" {
+  name   = "veritas/usage_report_warnings"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND textPayload:\"usage report:\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_monitoring_alert_policy" "usage_report_drift" {
+  depends_on            = [time_sleep.logs_metrics_propagate]
+  display_name          = "usage-report-drift: the daily Stripe usage report could not push or reconcile (24h)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}usage-report-drift"
+    mime_type = "text/markdown"
+  }
+  conditions {
+    display_name = "report warnings in the last day"
+    condition_threshold {
+      filter = "metric.type = \"logging.googleapis.com/user/veritas/usage_report_warnings\" AND resource.type = \"cloud_run_revision\""
+      aggregations {
+        alignment_period   = "3600s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 0
+      duration        = "0s"
+      trigger { count = 1 }
+    }
+  }
+}
+
+# Rate-limit fail-open (app/middleware.py). When the shared store cannot
+# answer, the cross-instance sustained gate lets the request through rather
+# than turning a store blip into an outage — by design. A handful an hour is
+# the store hiccuping; a burst means the shared gate is effectively off while
+# the per-instance bucket alone stands between an abuser and the API.
+resource "google_logging_metric" "rate_limit_fail_open" {
+  name   = "veritas/rate_limit_fail_open"
+  filter = "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"veritas-api\" AND jsonPayload.event=\"rate_limit_fail_open\""
+  metric_descriptor {
+    metric_kind = "DELTA"
+    value_type  = "INT64"
+  }
+}
+
+resource "google_monitoring_alert_policy" "rate_limit_fail_open" {
+  depends_on            = [time_sleep.logs_metrics_propagate]
+  display_name          = "rate-limit-fail-open: the shared rate gate is failing open (10m)"
+  combiner              = "OR"
+  notification_channels = local.channels
+  documentation {
+    content   = "Runbook: ${local.runbook}rate-limit-fail-open"
+    mime_type = "text/markdown"
+  }
+  conditions {
+    display_name = "fail-open events"
+    condition_threshold {
+      filter = "metric.type = \"logging.googleapis.com/user/veritas/rate_limit_fail_open\" AND resource.type = \"cloud_run_revision\""
+      aggregations {
+        alignment_period   = "600s"
+        per_series_aligner = "ALIGN_SUM"
+      }
+      comparison      = "COMPARISON_GT"
+      threshold_value = 20
+      duration        = "600s"
     }
   }
 }

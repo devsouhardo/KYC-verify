@@ -158,3 +158,106 @@ never attached and no longer exist, so the device rig (#73) and the runnable sam
 that gap. Registry-driven document lists are half-done — #228 has the corrected starting state and
 #251 is the dashboard half nobody had filed.
 Refs: PRs #250, #253; issues #249, #251, #252 (new), #228/#70/#72/#73 (updated); `e2e/reject-shot.cjs`.
+## 2026-08-24 · The upload path is finally testable, and the mobile SDKs have gates · #e2e #infra #sdks
+What: The applicant's real upload — browser mints a V4 signed URL, PUTs straight into the bucket,
+API never sees the bytes — had never been exercised outside production. `fake-gcs-server` cannot
+mint signed URLs, so `emulated()` routed the whole journey through `/j/upload-local` and every e2e
+walk tested a stand-in. Swapped the emulator for `floci-gcp` (one container, real GCS REST surface,
+V4 signing *and* per-bucket CORS), deleted the fallback, and made compose sign for real with an
+ephemeral key against a browser-reachable host. `app/main.py` now mirrors Terraform's uploads-bucket
+CORS rule onto the emulated bucket from the same variable, without which the browser dies on the
+preflight with nothing in the API log to explain it. New `e2e/storage-signed.sh` asserts the whole
+contract — absolute V4 URL, preflight answered, PUT accepted *and its response carrying
+allow-origin*, object byte-identical, state gate still 409ing — and runs unchanged against compose
+and a deployed API, so it gates before main in `ci.yml` (floci as a service container) and re-runs
+against real GCS after every deploy. floci's Cloud Tasks is a control plane only, so webhooks stay
+on the local outbox where delivery is assertable; that was measured, not assumed.
+
+Alongside: the box turns out to carry an Android SDK but no `/dev/kvm`, so a Gradle wrapper went in
+and `cbx.sh android` builds/tests/lints there while `sdks/scripts/android-e2e.sh` keeps the
+instrumented suite on a device (`--testlab` hands the same self-instrumenting APK to Firebase Test
+Lab). iOS gets `sdks/scripts/ios-e2e.sh` on Nasif's Mac — the Simulator has no camera, so once
+AVFoundation capture lands `--device` is the only real gate. `check-event-contract.py` now reads the
+three SDK sources instead of diffing two prose documents. `verify` is a which-legs-apply table.
+Verified on the box: `check.sh` green, `e2e/run.sh` green, a real Chromium cross-origin XHR PUT
+returning 200, and the new CI job shape replayed end to end.
+Refs: .claude/docs/crabbox-build-targets.md; AGENTS.md (new: Claude orchestrates, Opus verifies).
+## 2026-08-25 · Every service has a gate, and the gates stopped lying · #e2e #infra #sdks #harness
+What: Audited all nine surfaces against five pillars (dev-local, unit/CI, e2e, a verify leg, a
+crabbox target) and found the harness green in places where nothing was being tested. The proof was
+one command: `docker stop veritas-serverless-face-1`, then `e2e/run.sh` — "e2e gate: PASS". Nothing
+in the repo talked to the face container; `_doc_quality` and `_tamper_signals` fail open by design
+so a missed check never strands an applicant, and a test-key session answers from sandbox templates,
+so the whole vision surface could be dead and every leg stayed green. Same shape elsewhere: the
+deploy path installed no vision deps, so 43 of 58 face tests `importorskip`ped themselves green on
+the only path that reaches production — the exact PR #135 regression `ci.yml` was patched for.
+`gradlew build` builds the androidTest *lint model* and never its Kotlin, so 628 lines of
+instrumented tests were compiled by nothing. `frontend/tests/image-quality.test.ts` had never run
+anywhere: `npm test` listed its files by hand. The four Playwright specs — the only thing that
+drives `getUserMedia` → the quality gate → a signed PUT — ran only when a human typed a command.
+And `CLAUDE.md` told every agent a check was required on `main` when this repo's plan cannot have
+branch protection at all.
+
+New gates, each verified able to fail: `e2e/face-service.sh` (models loaded, clean vs blur scored
+differently, rectify writes, portrait embeds via the ghost cross-check, tamper signals present —
+fails with the container stopped, passes with it up); `scripts/sql-gate.sh` (alembic up/down/up plus
+the 22 SQLStore tests that skip themselves without a DSN, and it fails if none ran); a `browser` CI
+job running all four specs on every PR without the 2.8 GB face image, because the capture specs stop
+at the upload. `run.sh` now names skipped legs instead of absorbing them into PASS, and
+`E2E_REQUIRE_ALL=1` makes a skip fatal where every leg is reachable. `cbx.sh` gained `sql`, `face`,
+`ios` (swift on Linux in Docker — the box has no macOS but it has Docker, and that covers ~1200
+lines of pure-Foundation Swift that had no gate before a push), `contract`, `api-contract`, and
+`gate`, which runs every surface the box can reach and names the two it cannot instead of passing
+over them. cloudbuild prints its terraform plan and applies from the plan file.
+
+Not fixed, and now written down in `verify`'s "Known holes" rather than implied away: the RN
+bridge's ~1400 lines of native Kotlin/Swift are compiled by nothing; the selfie/liveness capture
+screen and every mutating dashboard screen have no browser e2e; `/v1/openapi.json` under-declares
+its own error responses (schemathesis is runnable now and red for that reason).
+Verified on the box: test, sql, face, e2e (all five legs), contract, tf, android, rn, ios, and all
+four specs green; the face gate red with the container stopped.
+Refs: PR #263 (merged, `setup-trivy` pinned to a tag that exists); .claude/docs/crabbox-build-targets.md.
+
+## 2026-08-25 — a gate per service, and gates that can fail
+
+The previous pass left three surfaces compiled or executed by nothing, and this one closes them on
+crabbox rather than declaring them hardware. The RN bridge's Kotlin half (908 lines + 66 of
+androidTest) belonged to no Gradle build at all — it is normally compiled inside a generated RN host
+that is never committed — so it got a standalone `settings.gradle` and `cbx.sh rn` builds it. Both
+native SDKs gained the test that speaks the **real** `/j` instead of the hand-written fake this repo
+also wrote: iOS's was fenced behind `#if os(iOS)` though nothing in its body needs iOS, so unfencing
+it plus `--network host` makes the box's Linux container drive consent → documents → extract →
+confirm → challenge → decision against compose; Android's `LiveJourneyTest` is its twin and needed
+no device for the same reasons. That one is not a test that cannot fail: it caught three real
+contract mismatches before it went green.
+
+`services/face`: passive PAD **was dead in production**. A single frame was handed to an adapter
+that required two, so MiniFASNet returned `None` on every call since the model was baked in, and
+`liveness` was really RetinaFace detection confidence — which a printed photo maxes out. The
+response still reported `pad: minifasnet`, read off `Path.is_file()`, and `face-service.sh` asserted
+that file's presence under the message "liveness would silently fall back to detector confidence".
+`/liveness-match` is gated now and the assertion is a discrimination: MiniFASNet must score, and
+must refuse a pasted-photo selfie with no rejected frame contributing a match.
+
+The deploy path could not turn a build red: `migrate` and `smoke` had no `set -e`, so a step exits
+with its last command's status and a failing `alembic upgrade head` or a failing `smoke.sh` deployed
+green. Both fixed, `api-only.sh` added post-deploy (the customer-facing surface was never checked
+after a deploy), trivy moved ahead of `terraform apply`, and `promote.sh`'s `--to-latest=$pct` —
+never a valid gcloud flag, so the traffic shift has never once executed — corrected.
+
+`cbx.sh quick` and `up` hung forever: `setsid(1)` only forks when it is already a process group
+leader, so the daemon stayed a child of the script and ssh never returned. `setsid --fork` fixes it;
+that hang was blocking `gate` at its second step. `gate` now boots its own prerequisites and names
+four things it does not run instead of two.
+
+Verified on the box, end to end: `bash cbx.sh gate demo` → **PASS** — venv, up, quick, contract, tf,
+test, sql, face, e2e (all five legs under `E2E_REQUIRE_ALL`), rn, ios, android, and all five specs
+(journey, journey-blur, journey-selfie, web-sdk, dashboard).
+
+Still open and written down rather than implied away: the **accept** side of liveness has no gate
+anywhere and cannot get one from these fixtures — every face here is GAN-generated and flat, and PAD
+is right to refuse all of them. Two `/v1` bugs are reported but deliberately unchanged because each
+alters what a tenant sees: `cancel_existing` crosses the sandbox/live boundary, and `/cancel` 500s
+for a session in `review`. `floci-gcp` is pinned to 0.7.0 — it was `latest` in three places against
+a repo that publishes a nightly.
+Refs: PR #264; .claude/docs/harness-pass-resume.md.

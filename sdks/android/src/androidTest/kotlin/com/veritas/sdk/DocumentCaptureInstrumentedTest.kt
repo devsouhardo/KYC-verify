@@ -29,9 +29,9 @@ import org.junit.runner.RunWith
  *   gradle connectedAndroidTest \
  *     -Pandroid.testInstrumentationRunnerArguments.apiUrl=http://10.0.2.2:8000 \
  *     -Pandroid.testInstrumentationRunnerArguments.apiKey=vk_test_localdevlocaldevlocal000 \
- *     -Pandroid.testInstrumentationRunnerArguments.gcsUrl=http://10.0.2.2:8300
+ *     -Pandroid.testInstrumentationRunnerArguments.gcsUrl=http://10.0.2.2:4588
  *
- * With `gcsUrl` (compose mode's fake GCS) it also reads the uploaded object
+ * With `gcsUrl` (compose mode's emulated GCS) it also reads the uploaded object
  * back out of the bucket, so "the bytes landed" is asserted, not assumed.
  */
 @RunWith(AndroidJUnit4::class)
