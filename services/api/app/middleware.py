@@ -95,8 +95,20 @@ def _take_shared(key: str, local_remaining: int) -> tuple[bool, int, int]:
     return True, min(local_remaining, cap - count), 0
 
 
+# T-5 in docs/threat-model.html: Cloud Run never serves plain HTTP and Firebase
+# Hosting already sends this for the GUI, so the API carrying it too is belt and
+# braces for the run.app host and the /api rewrite. Two years, as the preload
+# list requires.
+HSTS = "max-age=63072000; includeSubDomains; preload"
+
+
 class ApiGuards(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        resp = await self._guard(request, call_next)
+        resp.headers["Strict-Transport-Security"] = HSTS
+        return resp
+
+    async def _guard(self, request: Request, call_next):
         # This middleware sits outside main.py's hosting-prefix strip, so the
         # path it sees is the one Firebase Hosting forwarded — `/api/v1/…`, not
         # `/v1/…`. Matching the raw path left every hosting-routed request

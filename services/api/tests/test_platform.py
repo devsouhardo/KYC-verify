@@ -177,6 +177,13 @@ def test_rate_limit_headers_present(key):
     assert "ratelimit-remaining" in {k.lower() for k in r.headers}
 
 
+def test_every_response_carries_hsts(key):
+    """T-5 (#276): the header rides every response, not just the guarded /v1
+    ones — /j and /d skip the rate limiter and used to skip this with it."""
+    for r in (client.get("/v1/sessions", headers=auth(key)), client.get("/health"), client.post("/j/consent", json={"token": "nope"})):
+        assert r.headers["Strict-Transport-Security"] == "max-age=63072000; includeSubDomains; preload", r.url
+
+
 def test_error_bodies_carry_doc_url(key):
     r = client.get("/v1/sessions/vs_nonexistent00", headers=auth(key))
     assert r.json()["error"]["doc_url"].startswith("https://pp.tuiber.com")
