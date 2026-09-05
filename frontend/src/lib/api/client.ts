@@ -20,6 +20,7 @@ import type {
   AnalyticsSummaryPoint,
   ApiError,
   ApiKeyRow,
+  Assignee,
   CreateLinkInput,
   CreatedLink,
   CredentialView,
@@ -60,7 +61,9 @@ interface ReqInit {
 function authHeaders(): Record<string, string> {
   const token = idToken();
   if (token) return { Authorization: `Bearer ${token}` };
-  if (journey.devCustomer) return { "X-Dev-Customer": journey.devCustomer };
+  if (journey.devCustomer) {
+    return { "X-Dev-Customer": journey.devCustomer, ...(journey.devRole ? { "X-Dev-Role": journey.devRole } : {}) };
+  }
   return {};
 }
 
@@ -443,6 +446,12 @@ export const api = {
 
   async analyticsRiskDistribution(days: number): Promise<AnalyticsRiskPoint[]> {
     const res = await req<{ data: AnalyticsRiskPoint[] }>(`/d/analytics/risk-distribution?days=${days}`, { dashboard: true });
+    return res.data;
+  },
+
+  /** Roster for the assignment picker — admin or reviewer, uid + email only. */
+  async assignableTeam(): Promise<Assignee[]> {
+    const res = await req<{ data: Assignee[] }>("/d/team/assignable", { dashboard: true });
     return res.data;
   },
 

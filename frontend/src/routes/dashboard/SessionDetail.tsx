@@ -7,7 +7,8 @@ import { EmptyState } from "../../components/EmptyState";
 import { Icon } from "../../components/Icon";
 import { StatusPill } from "../../components/StatusPill";
 import { Bento, Cell, SkeletonTable, StatTile } from "../../components/dashboard";
-import { api, isApiError, type Screening, type SessionDetail as Detail } from "../../lib/api";
+import { api, isApiError, type Assignee, type Screening, type SessionDetail as Detail } from "../../lib/api";
+import { assignOptions } from "../../lib/assignment";
 import { formatAge, formatDateTime, formatPercent, statusLabel, statusToPill } from "../../lib/format";
 import { screeningState } from "../../lib/screening";
 import s from "./SessionDetail.module.css";
@@ -423,8 +424,10 @@ export function SessionDetail() {
   // fields the operator actually changed are sent.
   const [tweaks, setTweaks] = useState<Record<string, string>>({});
   const [tweakMsg, setTweakMsg] = useState<string | null>(null);
-  // Case management (G10.7): assignment + note thread.
-  const [assignInput, setAssignInput] = useState("");
+  // Case management (G10.7): assignment + note thread. The picker is built
+  // from /d/team/assignable (G10.8); a roster that fails to load leaves the
+  // select with just "Unassigned" and whatever is currently assigned.
+  const [roster, setRoster] = useState<Assignee[]>([]);
   const [assignBusy, setAssignBusy] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [noteBusy, setNoteBusy] = useState(false);
@@ -444,14 +447,14 @@ export function SessionDetail() {
   }, [load]);
 
   useEffect(() => {
-    setAssignInput(detail?.assigned_to ?? "");
-  }, [detail?.assigned_to]);
+    api.assignableTeam().then(setRoster, () => setRoster([]));
+  }, []);
 
-  async function assign() {
+  async function assign(uid: string) {
     setAssignBusy(true);
     setError(null);
     try {
-      await api.assignSession(id, assignInput.trim() || null);
+      await api.assignSession(id, uid || null);
       await load();
     } catch (e) {
       setError(isApiError(e) ? e.message : "Couldn't update the assignment.");
@@ -566,16 +569,19 @@ export function SessionDetail() {
           <div className={s.matchRow}>
             <label className="field" style={{ flex: 1 }}>
               <span className="field__label">Assigned to</span>
-              <input
+              <select
                 className="field__input"
-                value={assignInput}
-                onChange={(e) => setAssignInput(e.target.value)}
-                placeholder="Unassigned"
-              />
+                value={detail.assigned_to ?? ""}
+                onChange={(e) => void assign(e.target.value)}
+                disabled={assignBusy}
+              >
+                {assignOptions(roster, detail.assigned_to).map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
             </label>
-            <Button variant="secondary" loading={assignBusy} onClick={() => void assign()}>
-              Save
-            </Button>
           </div>
 
           <p className="t-body-strong">Notes</p>

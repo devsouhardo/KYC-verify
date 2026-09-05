@@ -442,6 +442,46 @@ def test_team_invite_sets_claims_role_change_and_audit():
     assert audit[2]["uid"] == uid
 
 
+def test_reviewer_reads_the_assignable_roster_and_assigns_from_it():
+    """G10.8: a reviewer could assign a case but not see who exists to assign
+    it to, because /d/team is admin-only. /d/team/assignable is the narrower
+    door: admin or reviewer, uid + email per member and nothing else (no role,
+    no invite status) — and the reviewer then assigns end to end through it,
+    including clearing with null (never "")."""
+    store().put("customers", "cus_roster", {"name": "Roster Co", "metadata": {"team": {
+        "u_amara": {"email": "amara@roster.example", "role": "reviewer", "status": "active"},
+        "u_ben": {"email": "ben@roster.example", "role": "admin", "status": "invited"},
+    }}})
+    store().put("sessions", "vs_roster_case", {
+        "id": "vs_roster_case", "customer_id": "cus_roster", "level": "lv_p",
+        "status": "review", "reference": "roster-fixture", "extraction": {"fields": {}},
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    })
+    h = {"X-Dev-Customer": "cus_roster"}
+    rh = {**h, "X-Dev-Role": "reviewer"}
+
+    assert client.get("/d/team/assignable", headers={**h, "X-Dev-Role": "viewer"}).status_code == 403
+    assert client.get("/d/team", headers=rh).status_code == 403  # still admin-only
+
+    r = client.get("/d/team/assignable", headers=rh)
+    assert r.status_code == 200
+    assert r.json()["data"] == [
+        {"uid": "u_amara", "email": "amara@roster.example"},
+        {"uid": "u_ben", "email": "ben@roster.example"},
+    ]  # sorted by email, and only these two keys — no role, no status
+
+    uid = r.json()["data"][0]["uid"]
+    assert client.post("/d/sessions/vs_roster_case/assign", json={"uid": uid}, headers=rh).json()["assigned_to"] == uid
+    assert client.get("/d/sessions/vs_roster_case", headers=rh).json()["assigned_to"] == uid
+
+    # Clearing: null, not "" — an empty string would render as a blank assignee.
+    assert client.post("/d/sessions/vs_roster_case/assign", json={"uid": None}, headers=rh).json()["assigned_to"] is None
+    assert store().get("sessions", "vs_roster_case")["assigned_to"] is None
+
+    # A uid no longer on the roster still assigns: decorative metadata, not authz.
+    assert client.post("/d/sessions/vs_roster_case/assign", json={"uid": "u_gone"}, headers=rh).status_code == 200
+
+
 def test_session_assign_and_notes_persist():
     """Assignment and a note thread (G10.7): both persist on the session doc /
     event stream and are readable again on a fresh GET — i.e. survive a reload

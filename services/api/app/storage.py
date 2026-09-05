@@ -79,6 +79,9 @@ def _emulator_signer():
             .decode()
         )
         _emulator_creds = service_account.Credentials.from_service_account_info({
+            # The key is generated just above, per process, for the emulator
+            # only — nothing here is a stored secret, whatever the shape says
+            # (trivy's secret scanner is told so in trivy-secret.yaml).
             "type": "service_account",
             "project_id": settings().project or "local",
             "private_key_id": "emulator",
