@@ -47,7 +47,29 @@ const LOADERS: Record<Exclude<Locale, "en">, () => Promise<{ default: Pack }>> =
 };
 
 const RTL: ReadonlySet<Locale> = new Set<Locale>(["ar"]);
-const OVERRIDE_KEY = "veritas.locale";
+// Two keys, because they answer different questions: what the applicant chose
+// in the header (wins for the tab), and what the session said (so a mid-flow
+// refresh, which lands straight on a route and never re-runs the bootstrap,
+// still renders in the session's language). Both survive only as long as
+// the tab: a fresh tab is a fresh session.
+const PICK_KEY = "veritas.locale.pick";
+const SESSION_KEY = "veritas.locale.session";
+
+function stored(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null; // storage blocked: the pick lasts until the next screen
+  }
+}
+
+function remember(key: string, value: string): void {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    /* see stored() */
+  }
+}
 
 const loaded: Partial<Record<Locale, Pack>> = { en };
 let current: Locale = "en";
@@ -93,22 +115,17 @@ export async function setLocale(code: string | null | undefined): Promise<void> 
 /** The applicant's own pick from the header, kept for this tab so the
     bootstrap's locale does not undo it on the next screen. */
 export function chooseLocale(code: Locale): Promise<void> {
-  try {
-    sessionStorage.setItem(OVERRIDE_KEY, code);
-  } catch {
-    /* private mode: the pick still applies until the tab reloads */
-  }
+  remember(PICK_KEY, code);
   return setLocale(code);
 }
 
 /** What the journey should render in: the applicant's pick if they made one,
-    else what the session says. */
-export function localeForSession(sessionLocale: string | undefined): string {
-  try {
-    return sessionStorage.getItem(OVERRIDE_KEY) ?? sessionLocale ?? "en";
-  } catch {
-    return sessionLocale ?? "en";
-  }
+    else what the session says — remembered here, so main.tsx can restore it
+    on a refresh that never reaches the bootstrap. Called with no argument at
+    boot: pick, then the remembered session locale, then en. */
+export function localeForSession(sessionLocale?: string): string {
+  if (sessionLocale) remember(SESSION_KEY, sessionLocale);
+  return stored(PICK_KEY) ?? sessionLocale ?? stored(SESSION_KEY) ?? "en";
 }
 
 /** Look a key up in the active pack; `{name}` placeholders are filled from

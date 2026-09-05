@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LOCALE_NAMES, loadPack, locale, resolveLocale, setLocale, t, type Locale } from "../src/lib/i18n.ts";
+import { LOCALE_NAMES, chooseLocale, loadPack, locale, localeForSession, resolveLocale, setLocale, t, type Locale } from "../src/lib/i18n.ts";
 import en from "../src/lib/i18n/en.json" with { type: "json" };
 
 test("unknown, regional and odd-cased codes resolve to a real pack, never a raw key", async () => {
@@ -31,6 +31,22 @@ test("placeholders interpolate and a missing var is left visible rather than dro
   await setLocale("en");
   assert.equal(t("capture.shotChip", { n: 1, total: 2, side: "FRONT side" }), "Photo 1 of 2 · FRONT side");
   assert.equal(t("permission.technical", {}), "Technical detail: {name}");
+});
+
+test("the header pick wins for the tab, the session locale is remembered for a refresh", async () => {
+  const store = new Map<string, string>();
+  (globalThis as { sessionStorage?: unknown }).sessionStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+  };
+  assert.equal(localeForSession(), "en"); // nothing known yet
+  assert.equal(localeForSession("bn"), "bn"); // the bootstrap's answer
+  assert.equal(localeForSession(), "bn"); // …remembered for a refresh that skips the bootstrap
+  await chooseLocale("fr");
+  assert.equal(localeForSession("bn"), "fr"); // the applicant's pick outranks the session
+  assert.equal(localeForSession(), "fr");
+  delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+  await setLocale("en");
 });
 
 test("switching locale switches the words, and ar is the only RTL pack", async () => {
