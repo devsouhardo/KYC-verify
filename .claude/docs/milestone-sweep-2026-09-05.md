@@ -51,6 +51,20 @@ box; the rate is requests now and VUs are capped.
 Refs: PRs #266–#272, #279, #280; issues #273–#278.
 
 
+## 2026-09-06 follow-up
+
+Landed and closed on `dev`, each after the box gate on the merged tree:
+#276, #273, #275, #274 (the G12.4 mitigations, PRs #285–#288) and **#88
+G11.4 journey i18n** (#290: bn/ar/es/fr/id/vi packs, header switcher, RTL
+for ar, Noto Sans Arabic/Bengali bundled as fallback faces, `i18n` spec in
+the gate). **#231** is open as PR #289 (run-level seam gate, 9/40 → 15/40
+at 0/60 FP) — merge it, run `up`+`test` on `dev`, then close. Nasif's #257
+still waits on Actions billing. Two things learned: a mid-flow refresh
+lands on a route and never re-runs the bootstrap, so anything the
+bootstrap sets (locale) must also be restored at boot; and the box's
+Chromium has no Arabic/Bangla fonts, so screenshots of those scripts need
+the faces bundled with the app.
+
 ## Still open and codeable, in the order to take them
 
 1. **#88 G11.4 journey i18n** — ~150 hardcoded journey strings, six locale

@@ -265,3 +265,8 @@ Refs: PR #264; .claude/docs/harness-pass-resume.md.
 ## 2026-09-05 · Milestone sweep G0–G12, and the two /v1 5xx · #epic-cycle #harness #security
 What: every open issue read; 11 landed on `dev` one PR each (G1.7, G10 theme + roster picker, G11.5/#251 registry-driven documents, G12.1/.3/.4/.5, both /v1 5xx), 2 closed as already done, 6 blocked in writing, 6 issues filed; Nasif's #265 merged and #257 repaired. Harness: contract leg ran for the first time, `/v1` declares its errors, `cbx.sh security` + `load` + gate.
 Refs: [doc](.claude/docs/milestone-sweep-2026-09-05.md) (new); PRs #266–#272, #279, #280; issues #273–#278.
+
+## 2026-09-06 · G12.4 mitigations, G11.4 journey i18n, G2.7 paste recall · #epic-cycle #security #frontend #ml
+What: the four threat-model mitigations landed and closed (#276 HSTS, #273 webhook re-check, #275 revoked tokens, #274 security event log + alert), then G11.4 (#88): six locale packs, header switcher, RTL for ar, Noto fallback faces, an `i18n` browser spec in the box gate. G2.7 (#231) is a PR: paste seams judged per run, 9/40 → 15/40 at 0/60 FP. Every close came after `up`+`e2e`+`test` on merged `dev` (Siam's rule; CI billing-blocked all day).
+Refs: PRs #285–#288, #290 (merged), #289 (open, awaiting merge + gate); [sweep doc](.claude/docs/milestone-sweep-2026-09-05.md) updated.
+
