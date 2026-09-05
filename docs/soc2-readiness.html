@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas SOC2 / ISO 27001 Readiness</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 660px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  .sev { display: inline-block; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+  .sev.open { color: var(--warn); border-color: #3d3320; }
+  .sev.held { color: var(--accent); border-color: #2c3a24; }
+  .sev.acc { color: var(--muted); }
+  td.id { font-family: var(--mono); font-size: 12px; white-space: nowrap; color: var(--muted); }
+  .stride { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .prio { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .p1 { color: var(--warn); } .p2 { color: var(--data); } .p3 { color: var(--muted); }
+  .status { font-family: var(--mono); font-size: 11.5px; }
+  .ok { color: var(--accent); } .part { color: var(--warn); } .gap { color: #ff8a80; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 14 of 14</p>
+  <h1>SOC2 / ISO 27001 readiness</h1>
+  <p class="sub">What exists, what is partial, what is missing — one row per control family, mapped to ISO 27001:2022 Annex A and the SOC2 common criteria, with an owner and the file or issue that is the evidence. This is the control map an auditor would start from and the list the quarterly review walks. It is not a certification claim.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
+    <a href="https://pp.tuiber.com/veritas-threat-model">threat model</a>
+    <span class="here">soc2 readiness</span>
+  </nav>
+
+  <section>
+    <h2>Status legend</h2>
+    <p><span class="status ok">exists</span> — implemented and evidenced by a file in the repo or a deployed resource. <span class="status part">partial</span> — the mechanism exists; a named piece is missing and linked. <span class="status gap">gap</span> — nothing yet; the owner and the first step are named. No row is allowed to be blank in owner or status; <code>security/check-controls.py</code> fails CI if one is.</p>
+    <p class="sub">Owners: Siam (infra, platform, security), Sou-hardo (backend, data, ML), Nasif (mobile). A person, not a team, because a control with two owners has none.</p>
+  </section>
+
+  <section>
+    <h2>Control map</h2>
+    <div class="scroll">
+    <table id="controls">
+      <tr><th>Control</th><th>ISO 27001:2022</th><th>SOC2</th><th>What it means here</th><th>Status</th><th>Owner</th><th>Evidence / next step</th></tr>
+      <tr><td>Access control</td><td>A.5.15 / A.8.2</td><td>CC6.1-6.3</td><td>Role-based access to the dashboard and the customer API; per-service IAM in GCP</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/routers/dashboard.py"><code>dashboard.py</code></a> role grid, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/main.tf"><code>main.tf</code></a> one SA per service</td></tr>
+      <tr><td>Authentication</td><td>A.5.17 / A.8.5</td><td>CC6.1</td><td>Identity Platform for humans, hashed+peppered bearer keys for integrators, OIDC for service-to-service</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/auth.py"><code>auth.py</code></a>, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/face.py"><code>face.py</code></a></td></tr>
+      <tr><td>Session revocation</td><td>A.5.17</td><td>CC6.1</td><td>Removing a person from a team takes effect immediately, not on the next token refresh</td><td><span class="status part">partial</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/275">#275</a></td></tr>
+      <tr><td>Access reviews</td><td>A.5.18</td><td>CC6.2</td><td>Quarterly review of who holds which dashboard role, GCP IAM binding, and API key</td><td><span class="status gap">gap</span></td><td>Siam</td><td>First review is the quarterly issue linked below; export <code>GET /d/team</code> per tenant + <code>gcloud projects get-iam-policy</code></td></tr>
+      <tr><td>Privileged access</td><td>A.8.2</td><td>CC6.3</td><td>Break-glass paths named and logged: <code>set-dashboard-claims.py</code>, the Cloud SQL <code>postgres</code> user</td><td><span class="status part">partial</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/scripts/RUNBOOK-g0-cutover.md"><code>RUNBOOK-g0-cutover.md</code></a>; no log of break-glass use yet — folds into <a href="https://github.com/ledgercross-team/veritas-serverless/issues/274">#274</a></td></tr>
+      <tr><td>Secrets management</td><td>A.8.24</td><td>CC6.1</td><td>Secrets only in Secret Manager, wired by Terraform; none in images or repo; scanned every PR</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/main.tf"><code>main.tf</code></a>, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/security/README.md"><code>security/README.md</code></a></td></tr>
+      <tr><td>Key rotation</td><td>A.8.24</td><td>CC6.1</td><td>Report and credential signing keys rotate on a documented schedule; the API-key pepper does not</td><td><span class="status part">partial</span></td><td>Siam</td><td><a href='https://pp.tuiber.com/veritas-credentials'>credentials doc</a> runbook; pepper rotation would re-hash every key — decide and document</td></tr>
+      <tr><td>Logging and monitoring</td><td>A.8.15 / A.8.16</td><td>CC7.2</td><td>Structured logs, 13 alert policies each with a runbook, weekly security scans</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/monitoring.tf"><code>monitoring.tf</code></a>, <a href='https://pp.tuiber.com/veritas#monitoring'>runbooks</a></td></tr>
+      <tr><td>Security event log</td><td>A.8.15</td><td>CC7.2</td><td>Failed auth, key creation, config changes recorded as countable events</td><td><span class="status part">partial</span></td><td>Sou-hardo</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/274">#274</a></td></tr>
+      <tr><td>Audit trail</td><td>A.5.28 / A.8.15</td><td>CC7.2 / CC7.3</td><td>Append-only session events and audit rows; reviewer decisions record who decided; evidence views logged</td><td><span class="status ok">exists</span></td><td>Sou-hardo</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/db.py"><code>db.py</code></a> audit/events tables, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/tests/test_platform.py"><code>test_platform.py</code></a></td></tr>
+      <tr><td>Vulnerability management</td><td>A.8.8</td><td>CC7.1</td><td>Dependency, image and DAST scanning with suppressions that expire</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/.github/workflows/ci.yml"><code>ci.yml</code></a> security job, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/.github/workflows/security-weekly.yml"><code>security-weekly.yml</code></a></td></tr>
+      <tr><td>Secure development</td><td>A.8.25-8.29</td><td>CC8.1</td><td>PR into <code>dev</code> with CI, verify-before-ship loop, e2e gate inside the deploy build; no enforced branch rule on this plan</td><td><span class="status part">partial</span></td><td>Siam</td><td>CLAUDE.md branch rules; <a href="https://github.com/ledgercross-team/veritas-serverless/issues/260">#260 plan upgrade</a></td></tr>
+      <tr><td>Change management</td><td>A.8.32</td><td>CC8.1</td><td>Conventional commits, one PR per issue, specs updated in the same PR; deploys only from <code>main</code> merges</td><td><span class="status ok">exists</span></td><td>Siam</td><td>CLAUDE.md, <code>.github/PULL_REQUEST_TEMPLATE.md</code></td></tr>
+      <tr><td>Data classification</td><td>A.5.12 / A.5.13</td><td>CC3.2 / P1</td><td>Data inventory naming every field, its class and its retention</td><td><span class="status ok">exists</span></td><td>Sou-hardo</td><td><a href='https://pp.tuiber.com/veritas-privacy'>data protection doc</a> inventory</td></tr>
+      <tr><td>Data retention and deletion</td><td>A.5.33 / A.8.10</td><td>P4.2 / P4.3</td><td>Per-tenant retention sweep, erasure with tombstones, sandbox purge, lifecycle rules on raw uploads</td><td><span class="status ok">exists</span></td><td>Sou-hardo</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/erasure.py"><code>erasure.py</code></a>, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/routers/internal.py"><code>internal.py</code></a>, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/main.tf"><code>main.tf</code></a> lifecycle</td></tr>
+      <tr><td>Subject rights</td><td>A.5.34</td><td>P5.1 / P5.2</td><td>Erasure and export through the customer API and dashboard, tombstones survive</td><td><span class="status ok">exists</span></td><td>Sou-hardo</td><td><a href='https://pp.tuiber.com/veritas-privacy'>data protection doc</a>, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/erasure.py"><code>erasure.py</code></a></td></tr>
+      <tr><td>Cryptography</td><td>A.8.24</td><td>CC6.7</td><td>TLS everywhere, HMAC webhooks, Ed25519 report signatures, V4 signed URLs; at-rest encryption is GCP default (no CMEK)</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/webhooks.py"><code>webhooks.py</code></a>, <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/report.py"><code>report.py</code></a>; CMEK is a deliberate non-goal unless a tenant contract asks</td></tr>
+      <tr><td>Backup and recovery</td><td>A.8.13 / A.8.14</td><td>A1.2 / A1.3</td><td>PITR + 7 backups on Cloud SQL, 7-day soft delete on evidence; restore never rehearsed</td><td><span class="status part">partial</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/main.tf"><code>main.tf</code></a>; rehearsal is a quarterly-issue item</td></tr>
+      <tr><td>Business continuity</td><td>A.5.29 / A.5.30</td><td>A1.2</td><td>Written recovery plan with RTO/RPO and the order to bring services back</td><td><span class="status gap">gap</span></td><td>Siam</td><td>Not written. Inputs exist: Terraform is the full environment, backups above, one region</td></tr>
+      <tr><td>Incident response</td><td>A.5.24-5.28</td><td>CC7.4 / CC7.5</td><td>Who is paged, how a breach is triaged, notified and recorded</td><td><span class="status part">partial</span></td><td>Siam</td><td>Alert runbooks cover the technical half; no incident-response procedure or notification timeline — <a href='https://pp.tuiber.com/veritas-threat-model'>threat model</a> names the surfaces</td></tr>
+      <tr><td>Supplier / sub-processor register</td><td>A.5.19-5.22</td><td>CC9.2</td><td>Sub-processors listed with data location; contracts and reviews not tracked</td><td><span class="status part">partial</span></td><td>Siam</td><td><a href='https://pp.tuiber.com/veritas-privacy'>data protection doc</a> sub-processor table; add contract dates and review cadence</td></tr>
+      <tr><td>Asset inventory</td><td>A.5.9</td><td>CC6.1</td><td>Every cloud resource is declared in Terraform; laptops and the shared box are not inventoried</td><td><span class="status part">partial</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/"><code>infra/terraform/</code></a>; the box is described in CLAUDE.md, endpoint controls on it are not</td></tr>
+      <tr><td>Network security</td><td>A.8.20-8.22</td><td>CC6.6</td><td>No public buckets, face service OIDC-only, Cloud SQL IAM connector only, no VMs</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/main.tf"><code>main.tf</code></a></td></tr>
+      <tr><td>Threat modelling</td><td>A.8.25 (secure dev)</td><td>CC3.2</td><td>STRIDE pass with every row mitigated or filed</td><td><span class="status ok">exists</span></td><td>Siam</td><td><a href='https://pp.tuiber.com/veritas-threat-model'>threat model</a></td></tr>
+      <tr><td>Penetration testing</td><td>A.8.29</td><td>CC4.1</td><td>Independent test of the surfaces the threat model scopes</td><td><span class="status gap">gap</span></td><td>Siam</td><td>Scope and account setup written in the threat model's last section; vendor and date to decide</td></tr>
+      <tr><td>Capacity and availability</td><td>A.8.6</td><td>A1.1</td><td>Load test against the latency budget; autoscaling on Cloud Run</td><td><span class="status gap">gap</span></td><td>Sou-hardo</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/90">#90 G12.2 load test</a></td></tr>
+      <tr><td>HR security / training</td><td>A.6.1-6.8</td><td>CC1.4 / CC1.5</td><td>Background checks, onboarding/offboarding, security awareness</td><td><span class="status gap">gap</span></td><td>Siam</td><td>Three-person team; offboarding is <code>/d/team</code> + GCP IAM + the box's SSH key — write it down</td></tr>
+      <tr><td>Policies</td><td>A.5.1</td><td>CC1.1 / CC5.3</td><td>Written information-security policy set that the controls above hang off</td><td><span class="status gap">gap</span></td><td>Siam</td><td>Not written; this table is the control map a policy set would reference</td></tr>
+      <tr><td>Mobile / endpoint</td><td>A.8.1</td><td>CC6.7</td><td>Native SDK release signing and device attestation</td><td><span class="status part">partial</span></td><td>Nasif</td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/259">#259 signing keys</a>, <a href="https://github.com/ledgercross-team/veritas-serverless/issues/277">#277 attestation</a></td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Counts</h2>
+    <p>13 exist · 10 partial · 6 gaps, of 29 control families. The gaps are all documents and rehearsals, not systems: policy set, continuity plan, incident procedure, access review, restore rehearsal, pen test, load test. Each is a bounded piece of writing or one scheduled exercise; none needs new infrastructure.</p>
+  </section>
+
+  <section>
+    <h2>Quarterly review</h2>
+    <p>A scheduled issue in the G12 milestone, one per quarter, walks this table: every <span class="status part">partial</span> and <span class="status gap">gap</span> row either moved or has a dated reason, the access review is performed and its export attached, one restore rehearsal is run against a scratch instance, and the sub-processor list is checked against what the code actually calls. The first one is <a href="https://github.com/ledgercross-team/veritas-serverless/issues/278">#278</a>, due 2026-12-05. Closing it creates the next.</p>
+    <p class="sub">The ISO certification budget line in the PRD is what this page is the prerequisite for: an auditor charges by the gap, and every row here is one they will not have to find.</p>
+  </section>
+</main>
+</body>
+</html>

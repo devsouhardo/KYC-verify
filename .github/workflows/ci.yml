@@ -50,6 +50,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # G12.5: the readiness table has no blank owner or status.
+      - run: python3 security/check-controls.py
       - run: pip install -q pip-audit==2.9.0
       - name: pip-audit (api + face pins)
         # --strict: a pin pip-audit cannot resolve is a failure, not a skip.

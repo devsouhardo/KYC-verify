@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veritas Threat Model</title>
+<style>
+  :root {
+    --bg: #000; --text: #fff; --muted: #9aa4b0; --line: #20242b; --panel: #0a0c0f;
+    --accent: #9fe870; --data: #7cb7ff; --warn: #f5c451;
+    --mono: ui-monospace, "JetBrains Mono", Menlo, monospace;
+    --sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans); margin: 0; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 20px 96px; }
+  h1 { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h2 { font-size: 20px; font-weight: 650; margin: 0 0 14px; }
+  h3 { font-size: 15px; font-weight: 650; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; max-width: 78ch; }
+  section { border-top: 1px solid var(--line); padding-top: 26px; margin-top: 38px; }
+  .eyebrow { font-family: var(--mono); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); margin: 0 0 10px; }
+  .sub { color: var(--muted); max-width: 78ch; }
+  code, .mono { font-family: var(--mono); font-size: 0.92em; }
+  code { background: var(--panel); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; border: none; padding: 0; }
+  a { color: var(--data); text-decoration: none; }
+  a:hover, a:focus-visible { text-decoration: underline; }
+  nav.suite { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 14px 0 4px; font-family: var(--mono); font-size: 12px; }
+  nav.suite a { color: var(--muted); } nav.suite a:hover { color: var(--text); }
+  nav.suite .here { color: var(--accent); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 6px 14px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { white-space: nowrap; font-family: var(--mono); font-size: 12.5px; }
+  tr:last-child td { border-bottom: none; }
+  .scroll { overflow-x: auto; }
+  .scroll table { min-width: 660px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .callout { border: 1px solid var(--line); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); background: var(--panel); padding: 12px 16px; font-size: 13.5px; max-width: 80ch; margin: 14px 0; }
+  .callout.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+  .sev { display: inline-block; font-family: var(--mono); font-size: 10.5px; letter-spacing: .06em; border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; white-space: nowrap; }
+  .sev.open { color: var(--warn); border-color: #3d3320; }
+  .sev.held { color: var(--accent); border-color: #2c3a24; }
+  .sev.acc { color: var(--muted); }
+  td.id { font-family: var(--mono); font-size: 12px; white-space: nowrap; color: var(--muted); }
+  .stride { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .prio { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+  .p1 { color: var(--warn); } .p2 { color: var(--data); } .p3 { color: var(--muted); }
+  .status { font-family: var(--mono); font-size: 11.5px; }
+  .ok { color: var(--accent); } .part { color: var(--warn); } .gap { color: #ff8a80; }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Veritas / KYaaS · doc 13 of 14</p>
+  <h1>Threat model</h1>
+  <p class="sub">A STRIDE pass over the attack surface the architecture spec's <a href="https://pp.tuiber.com/veritas#security">security model</a> lists and the surfaces that grew after it was written: uploads, webhook delivery, credentials, billing webhooks, dashboard auth, and the face pipeline. Every row ends in a file that mitigates it or an issue that will. Credentials have their own long-form page (<a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>); the rows here summarise it and defer.</p>
+  <nav class="suite">
+    <a href="https://pp.tuiber.com/veritas-prd">prd</a>
+    <a href="https://pp.tuiber.com/veritas">architecture spec</a>
+    <a href="https://pp.tuiber.com/veritas-essentials">essentials</a>
+    <a href="https://pp.tuiber.com/veritas-ux">ux flow</a>
+    <a href="https://pp.tuiber.com/veritas-api">api reference</a>
+    <a href="https://pp.tuiber.com/veritas-webhooks">webhooks</a>
+    <a href="https://pp.tuiber.com/veritas-integration">integration guide</a>
+    <a href="https://pp.tuiber.com/veritas-pipeline">runtime pipeline</a>
+    <a href="https://pp.tuiber.com/veritas-privacy">data protection</a>
+    <a href="https://pp.tuiber.com/veritas-compliance">compliance</a>
+    <a href="https://pp.tuiber.com/veritas-credentials">credentials</a>
+    <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>
+    <span class="here">threat model</span>
+    <a href="https://pp.tuiber.com/veritas-soc2-readiness">soc2 readiness</a>
+  </nav>
+
+  <section>
+    <h2>How to read this</h2>
+    <p><b>S</b>poofing · <b>T</b>ampering · <b>R</b>epudiation · <b>I</b>nformation disclosure · <b>D</b>enial of service · <b>E</b>levation of privilege. "Where it stands" names the mitigation by file, or the filed issue when one is missing, or says <i>accepted</i> when the residual risk is a design decision the spec already records. Priority for the open items is at the bottom; it is the order the mitigation issues should land in, not the order they were found.</p>
+    <p class="sub">Trust boundaries, from the outside in: the applicant's browser or native app (untrusted, holds one session token) → the journey API (<code>/j</code>) → the customer API (<code>/v1</code>, bearer key) and the dashboard (<code>/d</code>, ID token) → the face service (internal, OIDC only) → Cloud SQL, GCS, Secret Manager (no client path at all). Cloud Tasks and Cloud Scheduler call back into the API with OIDC tokens. Third parties reached outbound: Document AI, Gemini, SendGrid, Stripe, the customer's webhook endpoint and the customer's redirect URL.</p>
+  </section>
+
+  <section>
+    <h2>Uploads and the document pipeline</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>S T R I D E</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr><td>U-1</td><td>T</td><td>A file that is not a JPEG (an SVG with script, a polyglot, a 200&nbsp;MB image) enters the pipeline through the signed PUT, which pins only content-type and size</td><td>Magic bytes are checked before any step reads the object: <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/pipeline.py"><code>pipeline.py is_jpeg</code></a> refuses at extract, and the API-door upload caps at <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/routers/v1.py"><code>v1.py upload_max_bytes</code></a> (8&nbsp;MB, from <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/config.py"><code>config.py</code></a>). The signed URL carries <code>x-goog-content-length-range</code> so the bucket enforces the cap too (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/routers/journey.py"><code>journey.py</code></a>).</td></tr>
+      <tr><td>U-2</td><td>I</td><td>A signed upload URL leaks (shared link, browser history) and someone else writes into the session's object</td><td>V4 URLs live <code>signed_url_ttl_s</code> = 600&nbsp;s and are PUT-only for one object name; overwriting a side before extraction is the applicant's own retake path, after it the object is already read. Bucket has uniform IAM and no public access (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/main.tf"><code>main.tf</code></a>).</td></tr>
+      <tr><td>U-3</td><td>T</td><td>Adversarial text printed on the document steers the tier-2 LLM ("ignore instructions, name is…")</td><td>Prompt declares image text as data (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/classify.py"><code>classify.py _prompt</code></a> and the extraction prompt), schema-constrained JSON, and injected values still fail MRZ checksums and cross-zone comparison — a successful injection lands in review, never approval. Row in the spec's hardening checklist; fixture set in the tamper corpus.</td></tr>
+      <tr><td>U-4</td><td>D</td><td>One applicant burns OCR spend: retakes forever, every tier of the ladder every time</td><td>Per-stage attempt caps in level config, escalation only through the gate ladder (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/pipeline.py"><code>pipeline.py</code></a>), per-customer monthly cap alerts then blocks (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/billing/"><code>billing/</code></a>); the pre-OCR quality gate rejects unreadable photos before any paid call.</td></tr>
+      <tr><td>U-5</td><td>S</td><td>A photograph of an ID shown on a screen, or a genuine card with a pasted-over portrait</td><td>Screen replay: glare gating catches most; a moiré heuristic is roadmap (spec hardening table). Portrait substitution: <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/face/app/tamper.py"><code>face tamper.py</code></a> scores copy-move/splice and the dashboard overlays the boxes on the raw capture; recall is the open ML item <a href="https://github.com/ledgercross-team/veritas-serverless/issues/231">#231</a>. Neither auto-declines — both weight toward review.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Webhooks and redirects</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>S T R I D E</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr><td>W-1</td><td>S</td><td>A forged event at the customer's endpoint, or a replayed real one</td><td>HMAC-SHA256 over <code>t=&lt;unix&gt;.&lt;body&gt;</code> with a per-customer secret from Secret Manager and a timestamp tolerance (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/webhooks.py"><code>webhooks.py sign</code></a>); documented verification recipe in the <a href='https://pp.tuiber.com/veritas-webhooks'>webhooks doc</a>.</td></tr>
+      <tr><td>W-2</td><td>E</td><td>SSRF: a customer points the webhook at an internal address (metadata server, Cloud SQL proxy, another tenant's Cloud Run)</td><td>Config time: https only, host resolved and private/loopback/link-local rejected (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/routers/v1.py"><code>v1.py set_webhook</code></a>). Delivery time: <b>not re-checked</b> — Cloud Tasks posts to the stored URL, so a host that changes its answer after configuration reaches an internal address. <a href="https://github.com/ledgercross-team/veritas-serverless/issues/273">#273 re-checks at enqueue</a> narrows the window; Cloud Tasks resolving once more at send time is the residual.</td></tr>
+      <tr><td>W-3</td><td>I</td><td>The redirect URL after the journey carries the applicant to an attacker's page, or leaks the session token in a Referer</td><td>Redirect domains come from the tenant's pre-registered allowlist, https only (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/routers/v1.py"><code>v1.py create_session</code></a>); the token is never on the redirect URL — the customer reads the result through <code>/v1</code> with its key.</td></tr>
+      <tr><td>W-4</td><td>D</td><td>A slow or dead customer endpoint stalls delivery for everyone</td><td>Cloud Tasks per-queue rate and retry with backoff, dead-letter after max attempts, and the <code>webhook-dlq</code> alert with its runbook (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/monitoring.tf"><code>monitoring.tf</code></a>). Locally the outbox is asserted by the e2e gate.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Verifiable credentials</h2>
+    <p class="sub">The full model — issuance, holder retrieval, presentation, revocation, issuer-key compromise, fast pass, erasure linkage — is the <a href="https://pp.tuiber.com/veritas-vc-threat-model">vc threat model</a>. The rows here are the ones that touch other surfaces.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>S T R I D E</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr><td>V-1</td><td>S</td><td>A stolen issuer key mints credentials indistinguishable from ours</td><td>Nothing about one credential gives it away; volume does. <code>credential-divergence</code> and <code>credential-revocation-rate</code> alerts (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/monitoring.tf"><code>monitoring.tf</code></a>) with the compromise procedure in the <a href='https://pp.tuiber.com/veritas-credentials'>credentials doc</a>: pull the key from did.json, which invalidates everything it signed.</td></tr>
+      <tr><td>V-2</td><td>D</td><td>The published status list is unreachable, so verifiers cannot learn what was revoked</td><td>Uptime-checked from outside, <code>status-list-down</code> alert; the published policy gives verifiers 24&nbsp;h of cached grace and then they refuse.</td></tr>
+      <tr><td>V-3</td><td>I</td><td>A fast pass discloses more claims than the holder ticked</td><td>Disclosure is the holder's own menu from their credential, and only the ticked claims reach the tenant (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/vc/fastpass.py"><code>fastpass.py disclosed_extraction</code></a>); tests in <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/tests/test_vc_fast_pass.py"><code>test_vc_fast_pass.py</code></a>.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Billing</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>S T R I D E</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr><td>B-1</td><td>S</td><td>A forged Stripe webhook flips a tenant's plan or marks an invoice paid</td><td>Signature verified against the raw body with the endpoint secret from Secret Manager, timestamp tolerance, constant-time compare (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/billing/webhook.py"><code>billing/webhook.py verify</code></a>); unknown event types are acknowledged and ignored.</td></tr>
+      <tr><td>B-2</td><td>T</td><td>Prices or plan entitlements supplied by the client</td><td>All pricing and every feature gate is server-side config (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/billing/plans.py"><code>billing/plans.py</code></a>); <code>require_feature</code> is called where the feature is written, never trusted from a request.</td></tr>
+      <tr><td>B-3</td><td>R</td><td>A tenant disputes usage; the report to Stripe silently failed</td><td>Metered counters are the source of truth and reconcile daily; a push or reconcile failure now pages (<code>usage-report-drift</code>, runbook in the spec's monitoring section) instead of only warning in a log.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Dashboard and customer API auth</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>S T R I D E</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr><td>A-1</td><td>S</td><td>A stolen API key</td><td>Keys are high-entropy, stored as sha256(pepper + key) under an 8-char prefix (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/auth.py"><code>auth.py</code></a>), scoped, revocable from the dashboard with an audit event, rate-limited per key, and the monthly cap bounds what a leaked key can spend. The pepper lives only in Secret Manager.</td></tr>
+      <tr><td>A-2</td><td>E</td><td>A reviewer reaches an admin-only surface, or one tenant reads another's rows</td><td>Every <code>/d</code> handler checks the role claim and scopes the query to <code>customer_id</code> from the token (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/routers/dashboard.py"><code>dashboard.py</code></a>); <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/tests/test_platform.py"><code>test_platform.py</code></a> asserts the full admin/reviewer/viewer × endpoint grid. Assignment is deliberately not an authz boundary (G10.8).</td></tr>
+      <tr><td>S-3</td><td>S</td><td>An ID token minted before a password reset or an admin revocation stays valid for its lifetime</td><td><code>_dashboard_auth</code> verifies the token but does not compare <code>auth_time</code> with the account's revocation time — <a href="https://github.com/ledgercross-team/veritas-serverless/issues/275">#275</a>. Until then, removal from a team takes effect on the next token refresh (≤&nbsp;1&nbsp;h).</td></tr>
+      <tr><td>A-4</td><td>R</td><td>No record of who tried and failed, who minted a key, who changed a threshold or a webhook</td><td>Partial: team membership changes, key revocation and evidence-URL issuance write audit events; failed auth, key creation, webhook and threshold changes do not — <a href="https://github.com/ledgercross-team/veritas-serverless/issues/274">#274 security event log</a>. Structured VC and watchlist lines already prove the shape.</td></tr>
+      <tr><td>T-5</td><td>T</td><td>Downgrade to plain HTTP on the API host</td><td>Cloud Run serves https only and Firebase Hosting sets HSTS with preload (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/firebase.json"><code>firebase.json</code></a>); the API's own responses do not carry the header yet — <a href="https://github.com/ledgercross-team/veritas-serverless/issues/276">#276</a> (belt and braces).</td></tr>
+      <tr><td>A-6</td><td>I</td><td>Extracted fields render in the dashboard or export to a spreadsheet as live HTML or a formula</td><td>Escaped-on-render React only, no raw HTML sinks; exports prefix-guard <code>= + - @</code> (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/csvsafe.py"><code>csvsafe.py</code></a>).</td></tr>
+      <tr><td>A-7</td><td>D</td><td>One key, or one IP, floods <code>/v1</code></td><td>Per-instance token bucket plus a cross-instance window in the store, 1&nbsp;MB body cap (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/middleware.py"><code>middleware.py</code></a>). The shared gate fails open on a store error by design and now logs it; <code>rate-limit-fail-open</code> alerts on a burst.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Face pipeline</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>S T R I D E</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr><td>F-1</td><td>S</td><td>Frame injection: a virtual camera or hooked capture layer feeds the selfie step a replayed video</td><td>Passive PAD scores pixels; it cannot see where they came from. Documented ceiling in the spec's face section, accepted for the web. Native SDKs can attest the device — <a href="https://github.com/ledgercross-team/veritas-serverless/issues/277">#277 Play Integrity / App Attest</a> as a risk signal, never an auto-decline.</td></tr>
+      <tr><td>F-2</td><td>S</td><td>A printed photo or a phone screen held up as the selfie</td><td>MiniFASNet passive PAD baked into the image with a pinned checksum (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/face/Dockerfile"><code>face Dockerfile</code></a>), scored on every burst; <a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/face/tests/test_pad_adapter.py"><code>test_pad_adapter.py</code></a> is the gate that found it scoring nothing. Every fixture face is refused, which is right for those fixtures — the accept side has no gate yet, recorded in the harness log.</td></tr>
+      <tr><td>F-3</td><td>E</td><td>Anyone on the internet calls the face service directly</td><td>Ingress allows only OIDC-authenticated callers; the API fetches an ID token for the service URL (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/services/api/app/face.py"><code>face.py</code></a>); the face service account holds storage only.</td></tr>
+      <tr><td>F-4</td><td>I</td><td>Face embeddings retained and reused across sessions become a biometric database</td><td>Embeddings are computed per session and not persisted beyond it (data-protection doc); cross-session face dedupe is a recorded, deferred trade-off in the spec's KYC hardening table, not a default.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Platform</h2>
+    <div class="scroll">
+    <table>
+      <tr><th>ID</th><th>S T R I D E</th><th>Threat</th><th>Where it stands</th></tr>
+      <tr><td>P-1</td><td>T</td><td>A bad deploy or a bad actor destroys audit evidence inside its retention window</td><td>Cloud SQL point-in-time recovery and 7 retained backups, deletion protection on the instance, 7-day soft-delete on the evidence bucket (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/infra/terraform/main.tf"><code>main.tf</code></a>). Restore has never been rehearsed — see the readiness checklist.</td></tr>
+      <tr><td>P-2</td><td>E</td><td>A dependency or base image with a known exploit ships</td><td>pip-audit, npm audit and Trivy on every PR; weekly ZAP and face-image scans (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/security/README.md"><code>security/README.md</code></a>). Suppressions carry a reason and an expiry.</td></tr>
+      <tr><td>P-3</td><td>I</td><td>A secret in the repo or the image</td><td>Trivy secret scanning over the tree and the API image; secrets only in Secret Manager, wired by Terraform into env; the one allow-rule is the emulator's per-process key (<a href="https://github.com/ledgercross-team/veritas-serverless/blob/dev/trivy-secret.yaml"><code>trivy-secret.yaml</code></a>).</td></tr>
+      <tr><td>P-4</td><td>E</td><td>The deploy path itself: anything merged to <code>main</code> deploys, and no branch rule can be enforced on this plan</td><td>Recorded in CLAUDE.md: the gates that stand between a change and production are inside <code>cloudbuild.yaml</code> (tests → build → apply → e2e smoke). Plan upgrade tracked as <a href="https://github.com/ledgercross-team/veritas-serverless/issues/260">#260</a>.</td></tr>
+    </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Prioritised mitigations</h2>
+    <p class="sub">Filed into the groups that own the code. Priority is blast radius × likelihood, with the two that change what an attacker can <i>reach</i> first.</p>
+    <div class="scroll">
+    <table>
+      <tr><th>Priority</th><th>Issue</th><th>Row</th><th>Why this order</th></tr>
+      <tr><td><span class="prio p1">P1</span></td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/273">#273</a></td><td>W-2</td><td>The only row where a customer-controlled value can reach an internal address; the fix is small and shares the check that already exists.</td></tr>
+      <tr><td><span class="prio p1">P1</span></td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/274">#274</a></td><td>A-4</td><td>Every other row's "we would notice" depends on failures being recorded; today the successful paths are logged and the failed ones are not.</td></tr>
+      <tr><td><span class="prio p2">P2</span></td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/275">#275</a></td><td>S-3</td><td>Bounded by token lifetime, but removal from a team should mean removed.</td></tr>
+      <tr><td><span class="prio p2">P2</span></td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/277">#277</a></td><td>F-1</td><td>Raises the documented ceiling on the native SDKs only; the web stays where it is and says so.</td></tr>
+      <tr><td><span class="prio p3">P3</span></td><td><a href="https://github.com/ledgercross-team/veritas-serverless/issues/276">#276</a></td><td>T-5</td><td>One header; Cloud Run already never serves HTTP.</td></tr>
+    </table>
+    </div>
+    <p class="callout">Pen-test prep: the surfaces above are the scope. Give the tester one sandbox key with every scope, one dashboard account per role on a throwaway tenant, and the hosted-link flow; exclude Document AI, Gemini and Stripe (third-party terms). The weekly ZAP baseline is the floor they should beat, not the ceiling.</p>
+  </section>
+</main>
+</body>
+</html>
