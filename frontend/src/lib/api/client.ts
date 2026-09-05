@@ -23,6 +23,7 @@ import type {
   CreateLinkInput,
   CreatedLink,
   CredentialView,
+  DocumentOption,
   DocumentType,
   ExtractResult,
   FaceResult,
@@ -443,6 +444,12 @@ export const api = {
 
   async analyticsRiskDistribution(days: number): Promise<AnalyticsRiskPoint[]> {
     const res = await req<{ data: AnalyticsRiskPoint[] }>(`/d/analytics/risk-distribution?days=${days}`, { dashboard: true });
+    return res.data;
+  },
+
+  /** The enabled document registry, described — the level editor's list. */
+  async documentCatalogue(): Promise<DocumentOption[]> {
+    const res = await req<{ data: DocumentOption[] }>("/d/documents", { dashboard: true });
     return res.data;
   },
 

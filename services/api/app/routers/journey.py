@@ -9,7 +9,7 @@ decision, webhook — lives in app/pipeline.py, shared with the API-only door
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
-from app import state
+from app import registry, state
 from app.auth import require_session_token
 from app.config import settings
 from app.decisions import DEFAULT_THRESHOLDS
@@ -47,6 +47,10 @@ def bootstrap(token: str):
         "status": doc["status"],
         "locale": doc["locale"],
         "documents": level.get("documents", []),
+        # The same list, described from the registry (name, class, sides) so
+        # the picker needs no client-side catalogue (G11.5). `documents` stays
+        # the id list the native SDK contract reads; this is additive.
+        "document_options": [o for o in (registry.describe(d) for d in level.get("documents", [])) if o],
         # A fast pass replaces the document leg, so its steps are the two the
         # applicant actually walks: choose what to share, then the selfie.
         "steps": ["disclose", "face"] if mode == "fast_pass" else level.get("steps", ["document", "face"]),

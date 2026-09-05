@@ -897,6 +897,18 @@ def _ip_send_invite(email: str) -> None:
     ).raise_for_status()
 
 
+@router.get("/documents")
+def list_documents(authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
+    """The enabled document registry, described (id, name, country, class,
+    sides) — what the level editor offers (#251). Any dashboard role: the
+    catalogue is public product surface, and editing a level is gated on its
+    own PATCH. Adding a country is a registry file; nothing here changes."""
+    from app import registry
+
+    _dashboard_auth(authorization, x_dev_customer, x_dev_role)
+    return {"data": registry.catalogue()}
+
+
 @router.get("/team")
 def list_team(authorization: str = Header(default=""), x_dev_customer: str = Header(default=""), x_dev_role: str = Header(default="")):
     user = _dashboard_auth(authorization, x_dev_customer, x_dev_role)

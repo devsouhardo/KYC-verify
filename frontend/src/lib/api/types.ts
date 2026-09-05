@@ -32,18 +32,24 @@ export function isTerminal(status: SessionStatus): status is TerminalStatus {
   return (TERMINAL_STATUSES as readonly SessionStatus[]).includes(status);
 }
 
-/** Dashboard's current built-in editor options; the hosted journey receives
-    registry-owned IDs from the session bootstrap instead of using this list. */
-export const DOCUMENT_TYPES = ["bd_nid_smart", "bd_nid_old", "passport", "bd_dl"] as const;
 /** Document IDs are registry-owned strings, not a closed client-side list. */
 export type DocumentType = string;
 
-/** Which sides the applicant must photograph. `passport` is single-sided. */
-export type DocumentSide = "doc-front" | "doc-back";
+export type DocumentClass = "national_id" | "passport" | "drivers_license";
 
-export function sidesFor(doc: DocumentType): DocumentSide[] {
-  return doc === "passport" ? ["doc-front"] : ["doc-front", "doc-back"];
+/** A registry entry as the API describes it (GET /j/session
+    `document_options`, GET /d/documents): everything a client needs to present
+    a document without a catalogue of its own. */
+export interface DocumentOption {
+  id: DocumentType;
+  name: string;
+  country: string;
+  class: DocumentClass;
+  sides: ("front" | "back")[];
 }
+
+/** Which sides the applicant must photograph; see lib/documents.ts sidesFor. */
+export type DocumentSide = "doc-front" | "doc-back";
 
 /** Upload kinds accepted by POST /j/upload-url. */
 export type UploadKind = DocumentSide | "selfie";
@@ -53,6 +59,9 @@ export interface SessionBootstrap {
   status: SessionStatus;
   locale: string;
   documents: DocumentType[];
+  /** `documents`, described from the registry. Optional only for an API older
+      than this field; the picker degrades to humanised ids without it. */
+  document_options?: DocumentOption[];
   /** Optional level-owned client pre-check policy. Missing quality is a
       supported legacy/bootstrap fallback and must never strand an applicant. */
   quality?: CaptureQualityPolicy;

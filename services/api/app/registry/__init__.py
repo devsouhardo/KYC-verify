@@ -115,6 +115,22 @@ def enabled_ids() -> list[str]:
     return sorted(d for d, e in REGISTRY.items() if e.get("enabled", True))
 
 
+def describe(doc_id: str) -> dict | None:
+    """What a client needs to present a document without its own catalogue
+    (G11.5/#251): the registry name, country, class and sides. `name` is the
+    document's real-world name ("Philippine National ID (PhilSys)"), so it is
+    fit for an applicant as well as an operator — no separate label field."""
+    entry = REGISTRY.get(doc_id)
+    if entry is None:
+        return None
+    return {k: entry[k] for k in ("id", "name", "country", "class", "sides")}
+
+
+def catalogue() -> list[dict]:
+    """Every enabled document, described — the dashboard's level editor."""
+    return [describe(d) for d in enabled_ids()]
+
+
 def countries(doc_id: str) -> list[str]:
     """Countries this entry covers. A per-country document answers with its own
     country; a generic one (passport — one ICAO TD3 parser for every issuer)

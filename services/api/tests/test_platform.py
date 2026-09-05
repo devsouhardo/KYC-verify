@@ -377,6 +377,21 @@ def test_dashboard_session_detail_includes_tamper_regions():
     assert r.json()["tamper"] == tamper
 
 
+def test_dashboard_lists_every_enabled_registry_document():
+    """#251: the level editor offers what the registry enables, not a compiled-in
+    four. Any role may read the catalogue; every enabled entry is there with
+    the fields the editor labels and groups by, and nothing disabled leaks in."""
+    from app import registry
+
+    store().put("customers", "cus_catalogue", {"name": "Catalogue Co"})
+    r = client.get("/d/documents", headers={"X-Dev-Customer": "cus_catalogue", "X-Dev-Role": "viewer"})
+    assert r.status_code == 200
+    rows = r.json()["data"]
+    assert [d["id"] for d in rows] == registry.enabled_ids()
+    assert len(rows) > 4
+    assert all(set(d) == {"id", "name", "country", "class", "sides"} for d in rows)
+
+
 def test_team_access_matrix():
     """Every /d/team endpoint is admin-only (G10.5) — assert the full
     admin/reviewer/viewer x {list, invite, set-role, remove} 200/403 grid, not

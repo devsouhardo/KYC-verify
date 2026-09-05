@@ -10,10 +10,22 @@ export const UPLOADS_BUCKET = process.env.UPLOADS_BUCKET ?? "veritas-uploads";
     hand back the journey token the applicant's link carries. This is the
     session helper the e2e recipe asks for — every spec pays for auth once,
     here, instead of clicking through a login it is not testing. */
-export async function newSession(request: APIRequestContext, reference: string) {
-  const auth = { Authorization: `Bearer ${TEST_KEY}`, "Content-Type": "application/json" };
-  const levels = await (await request.get(`${API}/v1/levels`, { headers: auth })).json();
+export const AUTH = { Authorization: `Bearer ${TEST_KEY}`, "Content-Type": "application/json" };
+
+/** A level accepting exactly these registry documents, through the customer
+    API — the same call an integrator makes, so the picker specs test what a
+    real level produces rather than a seeded fixture. */
+export async function newLevel(request: APIRequestContext, name: string, documents: string[]) {
+  const res = await request.post(`${API}/v1/levels`, { headers: AUTH, data: { name, documents } });
+  if (!res.ok()) throw new Error(`/v1/levels -> ${res.status()} ${await res.text()}`);
+  return (await res.json()).id as string;
+}
+
+export async function newSession(request: APIRequestContext, reference: string, opts: { level?: string } = {}) {
+  const auth = AUTH;
+  const levels = opts.level ? null : await (await request.get(`${API}/v1/levels`, { headers: auth })).json();
   const level =
+    opts.level ??
     levels.data?.[0]?.id ??
     (await (
       await request.post(`${API}/v1/levels`, {

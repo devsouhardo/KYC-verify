@@ -108,4 +108,27 @@ test.describe("ops dashboard", () => {
     expect(decided.decision.decided_by).toBe("reviewer");
     expect(decided.decision.reviewer_note).toBe(NOTE);
   });
+
+  test("the level editor offers every registry document, not a compiled-in four", async ({ page, request }) => {
+    logPageErrors(page);
+    const name = `e2e-level-${Date.now()}`;
+    // et_fayda: a document nobody hand-labelled in the frontend. If the editor
+    // shows it checked by its registry name, the list is the registry's.
+    await newLevel(request, name, ["et_fayda", "passport"]);
+    const catalogue = (await (await request.get(`${API}/d/documents`, { headers: { "X-Dev-Customer": DEV_CUSTOMER } })).json()).data;
+    expect(catalogue.length).toBeGreaterThan(4);
+
+    await page.goto(entryURL());
+    await page.getByRole("link", { name: /sign in to dashboard/i }).click();
+    await page.getByRole("link", { name: "Levels", exact: true }).click();
+    await page.getByRole("row").filter({ hasText: name }).click({ timeout: 20_000 });
+
+    const fieldset = page.getByRole("group", { name: /documents accepted/i });
+    await expect(fieldset.getByRole("checkbox")).toHaveCount(catalogue.length);
+    const fayda = catalogue.find((d: { id: string }) => d.id === "et_fayda");
+    await expect(fieldset.getByRole("checkbox", { name: new RegExp(fayda.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) })).toBeChecked();
+    await expect(fieldset.getByRole("checkbox", { name: /passport/i })).toBeChecked();
+    expect(await fieldset.getByRole("checkbox", { checked: true }).count()).toBe(2);
+    await page.screenshot({ path: "artifacts/g11-level-editor-registry.png", fullPage: true });
+  });
 });
