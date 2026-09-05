@@ -43,7 +43,45 @@ def _dashboard_auth(authorization: str = "", dev_customer: str = "", dev_role: s
         raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
     if not claims or "customerId" not in claims:
         raise HTTPException(403, {"error": {"code": "forbidden", "message": "No customer claim on this account."}})
+    _reject_revoked(claims)
     return {"customer_id": claims["customerId"], "role": claims.get("role", "viewer")}
+
+
+_VALID_SINCE_TTL_S = 60
+_valid_since_cache: dict[str, tuple[int, float]] = {}
+
+
+def _reject_revoked(claims: dict) -> None:
+    """S-3 (#275): a token whose signature verifies but that was minted before
+    the account's password changed or an admin revoked it is refused. The GUI
+    treats the 401 as any other: one forced refresh, then sign-out — and the
+    refresh fails too, because revocation also killed the refresh token."""
+    if int(claims.get("auth_time", 0)) < _ip_valid_since(claims["sub"]):
+        raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
+
+
+def _ip_valid_since(uid: str) -> int:
+    """The account's tokensValidAfterTime — Identity Toolkit's `validSince`,
+    epoch seconds, 0 when never revoked. Cached per uid for a minute so the
+    dashboard's list polls do not become one admin-API call each; the price is
+    that a revocation reaches other Cloud Run instances up to a minute late.
+    A lookup failure is a 401, not a pass: the same fail-closed answer the
+    signature check gives when it cannot verify."""
+    hit = _valid_since_cache.get(uid)
+    if hit and time.monotonic() - hit[1] < _VALID_SINCE_TTL_S:
+        return hit[0]
+    import httpx
+
+    try:
+        headers, project = _ip_headers()
+        r = httpx.post(f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:lookup", headers=headers, json={"localId": [uid]})
+        r.raise_for_status()
+        users = r.json().get("users", [])
+    except Exception:
+        raise HTTPException(401, {"error": {"code": "unauthorized", "message": "Sign in required."}})
+    since = int(users[0].get("validSince", 0)) if users else 0
+    _valid_since_cache[uid] = (since, time.monotonic())
+    return since
 
 
 def _auth(authorization: str = Header(default=""), x_dev_customer: str = Header(default="")) -> dict:
@@ -870,15 +908,20 @@ def _ip_set_claims(uid: str, customer_id: str, role: str) -> None:
 
 
 def _ip_revoke_claims(uid: str) -> None:
+    """Strip the claims and revoke every refresh token (`validSince` = now, the
+    call firebase-admin's revokeRefreshTokens makes), so removal from a team
+    is immediate: the member's current ID token fails _reject_revoked on its
+    next request instead of living out its hour."""
     import httpx
 
     headers, project = _ip_headers()
     r = httpx.post(
         f"https://identitytoolkit.googleapis.com/v1/projects/{project}/accounts:update",
         headers=headers,
-        json={"localId": uid, "customAttributes": "{}"},
+        json={"localId": uid, "customAttributes": "{}", "validSince": str(int(time.time()))},
     )
     r.raise_for_status()
+    _valid_since_cache.pop(uid, None)
 
 
 def _ip_send_invite(email: str) -> None:

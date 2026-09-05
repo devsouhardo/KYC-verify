@@ -1196,7 +1196,7 @@ cd infra/terraform &amp;&amp; terraform init &amp;&amp; terraform apply -var-fil
       <tr><th>Item</th><th>How</th><th>Status</th></tr>
       <tr><td>HSTS</td><td><code>Strict-Transport-Security</code> with preload on Firebase Hosting headers and API middleware; HTTP never served anyway</td><td>covered</td></tr>
       <tr><td>CSRF</td><td>No cookie-based auth anywhere: API uses bearer keys, dashboard uses Identity Platform ID tokens in headers, journey uses the session token. CSRF has nothing to ride on; the customer-side redirect uses the <code>state</code> nonce</td><td>design</td></tr>
-      <tr><td>Sessions reset on password change</td><td>Identity Platform refresh-token revocation on password change; server verifies <code>auth_time</code> against revocation timestamp</td><td>platform · enable</td></tr>
+      <tr><td>Sessions reset on password change</td><td>Identity Platform refresh-token revocation on password change; server verifies <code>auth_time</code> against revocation timestamp</td><td>covered</td></tr>
       <tr><td>Reset links expire · reset rate limits · account lockout</td><td>Identity Platform built-ins: expiring reset links, abuse protection, brute-force lockout; alert wired to repeated failures</td><td>platform</td></tr>
       <tr><td>User enumeration</td><td>Login, signup, and reset return identical responses whether the account exists; API 404s are account-scoped (a valid foreign ID looks identical to a nonexistent one)</td><td>build · ph 4</td></tr>
       <tr><td>Upload type whitelist</td><td>Signed PUT pins content-type and 8 MB cap; server additionally validates magic bytes before any pipeline step touches the object</td><td>build · ph 2</td></tr>

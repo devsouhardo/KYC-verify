@@ -441,6 +441,54 @@ def test_team_access_matrix():
     assert client.post(f"/d/team/{uid}/remove", headers=ah).status_code == 200
 
 
+def test_revoked_id_tokens_are_refused(monkeypatch):
+    """S-3 (#275): a verified token minted before the account's validSince is
+    a 401; one minted after passes; the lookup is cached per uid; revoking
+    claims on removal also revokes refresh tokens and drops the cache entry.
+    Only the network is faked — the Identity Toolkit calls and their answers."""
+    import httpx
+    from fastapi import HTTPException
+
+    from app.routers import dashboard
+
+    calls: list[dict] = []
+    since = {"u1": "1000"}
+
+    class _Resp:
+        def __init__(self, body): self.body = body
+        def raise_for_status(self): pass
+        def json(self): return self.body
+
+    def fake_post(url, headers=None, json=None):
+        calls.append({"url": url.rsplit(":", 1)[1], **json})
+        if url.endswith("accounts:lookup"):
+            return _Resp({"users": [{"localId": json["localId"][0], "validSince": since[json["localId"][0]]}]})
+        return _Resp({})
+
+    monkeypatch.setattr(dashboard, "_ip_headers", lambda: ({}, "proj"))
+    monkeypatch.setattr(httpx, "post", fake_post)
+    dashboard._valid_since_cache.clear()
+
+    with pytest.raises(HTTPException) as e:
+        dashboard._reject_revoked({"sub": "u1", "auth_time": 999})
+    assert e.value.status_code == 401
+    dashboard._reject_revoked({"sub": "u1", "auth_time": 1000})  # minted at the boundary: fine
+    assert len(calls) == 1  # second check answered from the cache
+
+    dashboard._ip_revoke_claims("u1")
+    assert calls[-1]["url"] == "update" and calls[-1]["customAttributes"] == "{}"
+    assert int(calls[-1]["validSince"]) >= int(time.time()) - 5  # refresh tokens die too
+    since["u1"] = calls[-1]["validSince"]
+    with pytest.raises(HTTPException):
+        dashboard._reject_revoked({"sub": "u1", "auth_time": 1000})  # cache dropped, re-looked-up, refused
+
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("down")))
+    dashboard._valid_since_cache.clear()
+    with pytest.raises(HTTPException) as e:
+        dashboard._reject_revoked({"sub": "u2", "auth_time": 5})  # lookup down: fail closed
+    assert e.value.status_code == 401
+
+
 def test_team_invite_sets_claims_role_change_and_audit():
     """Invite writes {email, role, status} into the local/mocked team store
     (the shape _dashboard_auth's cloud path reads back as claims), set-role and
