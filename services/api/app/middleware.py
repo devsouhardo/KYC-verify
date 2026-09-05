@@ -84,8 +84,12 @@ def _take_shared(key: str, local_remaining: int) -> tuple[bool, int, int]:
     cap = int(RATE_SUSTAINED * RATE_WINDOW_S)
     try:
         count = store().rate_count(key, window)
-    except Exception:
-        return True, local_remaining, 0  # fail open (see module docstring)
+    except Exception as exc:
+        # Fail open (see module docstring) — and say so, one structured line
+        # per event, so the rate-limit-fail-open alert (infra/terraform/
+        # monitoring.tf) can tell a store blip from the gate being off.
+        print(json.dumps({"event": "rate_limit_fail_open", "error": type(exc).__name__}), flush=True)
+        return True, local_remaining, 0
     if count > cap:
         return False, 0, RATE_WINDOW_S - int(time.time()) % RATE_WINDOW_S
     return True, min(local_remaining, cap - count), 0
