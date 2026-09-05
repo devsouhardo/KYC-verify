@@ -1,6 +1,7 @@
 """PII erasure with tombstones (data-protection doc). One implementation
 shared by the customer API, dashboard, offboarding, and the sandbox purge."""
 
+from app.auth import security_event
 from app.config import settings
 from app.db import store
 from app.storage import objects
@@ -107,6 +108,7 @@ def erase_session(session_id: str, actor: str, notify: bool = True) -> bool:
     store().update_session(session_id, tombstone)
     erase_credential(doc.get("credential_issued"))
     store().append_event(session_id, {"type": "erasure", "objects_deleted": deleted, "actor": actor})
+    security_event("erasure", session_id=session_id, actor=actor, objects_deleted=deleted)
     if notify:
         emit(doc["customer_id"], "verification.data_deleted", {"session_id": session_id, "reference": doc["reference"]}, live=doc.get("live", True))
     return True
