@@ -28,7 +28,10 @@ curl -sf "http://127.0.0.1:${API_PORT}/health" >/dev/null 2>&1 \
 # GUI — build the Vite bundle and serve dist (a static server can't run raw /src).
 # spa-server.py adds the ** → /index.html fallback firebase.json has, so deep
 # links resolve on the box the way they do in prod.
-[ -d frontend/node_modules ] || (cd frontend && npm ci --no-audit --no-fund)
+# npm stamps node_modules/.package-lock.json on install; a lockfile newer than
+# it means a dependency changed since the box last installed (a bare -d check
+# built G11.4's new font packages against a stale tree and failed).
+[ frontend/node_modules/.package-lock.json -nt frontend/package-lock.json ] || (cd frontend && npm ci --no-audit --no-fund)
 (cd frontend && npm run build >/dev/null)
 # /dashboard, not /: probing a deep link is what tells a live SPA server apart
 # from a plain `http.server` left running by an older checkout, which answers /
