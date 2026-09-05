@@ -27,8 +27,12 @@ docker run --rm -v "$PWD:/repo" -w /repo "$TRIVY" fs --scanners vuln,secret --se
   --ignore-unfixed --exit-code 1 --skip-dirs node_modules,.venv --quiet .
 
 echo "==> trivy image (api)"
+# Scanned from a saved tarball, not the docker socket: the trivy container's
+# uid has no rights on the box's socket, and a tar needs none.
 docker build -q -t veritas-api:scan services/api >/dev/null
-docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/trivy-secret.yaml:/trivy-secret.yaml:ro" -w / "$TRIVY" \
-  image --severity CRITICAL --ignore-unfixed --exit-code 1 --quiet --secret-config /trivy-secret.yaml veritas-api:scan
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+docker save veritas-api:scan -o "$tmp/api.tar" && chmod 644 "$tmp/api.tar"
+docker run --rm -v "$tmp:/scan:ro" -v "$PWD/trivy-secret.yaml:/trivy-secret.yaml:ro" -w / "$TRIVY" \
+  image --input /scan/api.tar --severity CRITICAL --ignore-unfixed --exit-code 1 --quiet --secret-config /trivy-secret.yaml
 
 echo "security check: PASS"

@@ -65,8 +65,8 @@ Refs: PRs #266–#272, #279, #280; issues #273–#278.
    #259's credentials are the owner's.
 4. **#231 paste-detection recall** — research; the `SPLICE_DETECTED` asymmetry
    is the lead.
-5. **#90** — PR #281 pending the soak numbers; **#87** stays blocked on wave-2
-   fixtures.
+5. **#87** stays blocked on wave-2 fixtures. (#90 landed as #283, #229 as #282,
+   #254's workflow as #281 — all after this doc was first written.)
 
 ## Two things worth not re-learning
 
