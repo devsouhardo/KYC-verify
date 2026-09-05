@@ -671,6 +671,18 @@ def test_cancel_and_cancel_existing(key):
     assert store().get("sessions", second.json()["id"])["status"] == "created"
 
 
+def test_list_endpoints_never_500_on_a_degenerate_limit(key):
+    """schemathesis (e2e/api-contract.sh) found GET /v1/sessions answering 500:
+    limit=0 makes an empty page whose length equals the limit, and the
+    next-cursor line indexed rows[-1]. Same shape on /v1/events."""
+    for q in ("limit=0", "limit=-5", "status=null&limit=0"):
+        r = client.get(f"/v1/sessions?{q}", headers=auth(key))
+        assert r.status_code == 200, (q, r.text)
+        assert isinstance(r.json()["data"], list)  # clamped to one row, not a stack trace
+        r = client.get(f"/v1/events?{q}", headers=auth(key))
+        assert r.status_code == 200, (q, r.text)
+
+
 def test_cancel_existing_never_crosses_the_sandbox_live_line(key):
     """A test key retrying a reference used to cancel the customer's LIVE
     session with the same reference (list_sessions(..., live=None))."""

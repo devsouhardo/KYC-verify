@@ -426,7 +426,7 @@ def report_key():
 
 @router.get("/sessions")
 def list_sessions(status: str | None = None, created_after: str | None = None, limit: int = 50, cursor: str | None = None, key=Depends(scoped("sessions"))):
-    limit = min(limit, 100)
+    limit = max(1, min(limit, 100))  # 0 or negative used to index rows[-1] on an empty page: 500
     before_created, before_id = _uncursor(cursor) if cursor else (None, None)
     rows = store().list_sessions(
         key["customer_id"], status, limit,
@@ -583,7 +583,7 @@ def webhook_test(key=Depends(scoped("webhooks"))):
 
 @router.get("/events")
 def list_events(limit: int = 50, cursor: str | None = None, key=Depends(scoped("events"))):
-    limit = min(limit, 100)
+    limit = max(1, min(limit, 100))  # 0 or negative used to index rows[-1] on an empty page: 500
     before_created, before_id = _uncursor(cursor) if cursor else (None, None)
     rows = store().list_events(
         key["customer_id"], key["live"], limit,
