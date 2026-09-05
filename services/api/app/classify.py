@@ -75,6 +75,22 @@ class Classifier(Protocol):
 ACCENTS = {doc_id: tuple(registry.get(doc_id)["classify_hints"]["accent"]) for doc_id in DOC_TYPES}
 SIDE_FREQ_MIN = 0.10  # fixtures: front max 0.040, back min 0.164 — sits mid-gap
 
+# G11.6: the second feature. One hue is a circle, and a circle holds about
+# twenty-five documents at the spacing capture drift allows. A document may
+# declare a second accent (`classify_hints.accent2`) — a second ink colour
+# anywhere on the card — and the classifier measures hue *peaks* rather than
+# one mean, so two colours come back as two angles instead of a blend. Where
+# the second colour sits does not matter (crop-proof); its lightness does not
+# matter (glare/blur-proof); only its direction does, like the first.
+# A document with one accent and a document with two that share the primary
+# are told apart by the presence of the second peak, priced at
+# SECOND_ACCENT_PENALTY degrees — well above capture drift (< 2°), well below
+# a neighbour gap.
+SECOND_ACCENT_PENALTY = 15.0
+_PEAK_BINS = 36            # 10° bins; peaks are refined to a circular mean
+_SECOND_PEAK_MIN_GAP = 45.0
+_SECOND_PEAK_MIN_MASS = 0.12  # of the primary peak's mass
+
 
 def _png_rgb(data: bytes) -> tuple[int, int, bytes] | None:
     """(width, height, RGB bytes) for a PNG, or None if it is not 8-bit RGB(A)."""
@@ -149,6 +165,62 @@ def _accent(width: int, height: int, px: bytes) -> tuple[float, float, float] | 
     return (red / s, green / s, blue / s)
 
 
+def _hue_peaks(width: int, height: int, px: bytes) -> list[float]:
+    """Dominant hue angles of the document's saturated, non-highlight ink:
+    the primary, and a second one when a distinct colour carries enough of
+    the ink. Position-free by construction (a histogram), which is what lets
+    it survive the crop tier where the second colour may be half cut off."""
+    hues: list[float] = []
+    for y in range(0, height, 3):
+        for x in range(0, width, 3):
+            o = (y * width + x) * 3
+            r, g, b = px[o], px[o + 1], px[o + 2]
+            if max(r, g, b) - min(r, g, b) > 25 and max(r, g, b) < 200:
+                hues.append(_hue(_chroma((r, g, b))))
+    if len(hues) < 20:
+        return []
+    bins = [0] * _PEAK_BINS
+    for h in hues:
+        bins[int(h // (360 / _PEAK_BINS)) % _PEAK_BINS] += 1
+
+    def refine(centre: float) -> float:
+        # circular mean of the pixels within ±15° of the bin centre
+        sx = sy = 0.0
+        for h in hues:
+            if _hue_gap(h, centre) <= 15.0:
+                sx += math.cos(math.radians(h))
+                sy += math.sin(math.radians(h))
+        return math.degrees(math.atan2(sy, sx)) % 360.0 if (sx or sy) else centre
+
+    width_deg = 360 / _PEAK_BINS
+    first = max(range(_PEAK_BINS), key=bins.__getitem__)
+    primary = refine(first * width_deg + width_deg / 2)
+    peaks = [primary]
+    candidates = [
+        (bins[i], i) for i in range(_PEAK_BINS)
+        if _hue_gap(i * width_deg + width_deg / 2, primary) >= _SECOND_PEAK_MIN_GAP
+    ]
+    if candidates:
+        mass, second = max(candidates)
+        if mass >= _SECOND_PEAK_MIN_MASS * bins[first]:
+            peaks.append(refine(second * width_deg + width_deg / 2))
+    return peaks
+
+
+def _distance(measured: list[float], ref: float, ref2: float | None) -> float:
+    """How far a measured hue pair sits from a declared one, in degrees.
+
+    Order-free: which of two inks has more pixels is a fact about the crop,
+    not the document (the crop tier can cut most of the main band and leave
+    the second colour as the bigger peak), so both assignments are tried."""
+    if len(measured) == 1:
+        return _hue_gap(measured[0], ref) + (SECOND_ACCENT_PENALTY if ref2 is not None else 0.0)
+    a, b = measured[0], measured[1]
+    if ref2 is None:
+        return min(_hue_gap(a, ref), _hue_gap(b, ref)) + SECOND_ACCENT_PENALTY
+    return min(_hue_gap(a, ref) + _hue_gap(b, ref2), _hue_gap(b, ref) + _hue_gap(a, ref2))
+
+
 def _high_frequency(width: int, height: int, px: bytes) -> float:
     """Fraction of the photo/QR box that flips hard both right and down.
 
@@ -177,7 +249,20 @@ def _high_frequency(width: int, height: int, px: bytes) -> float:
 
 
 class OfflineClassifier:
-    """Deterministic, network-free classification. Same bytes in, same dict out."""
+    """Deterministic, network-free classification. Same bytes in, same dict out.
+
+    `entries` defaults to the shipped registry; the eval harness passes a
+    superset (a wave's experiment entries) without touching production."""
+
+    def __init__(self, entries: dict[str, dict] | None = None) -> None:
+        entries = entries if entries is not None else registry.REGISTRY
+        self.types = tuple(sorted(entries))
+        self.country = {d: entries[d]["country"] for d in self.types}
+        self.hues = {d: _hue(_chroma(tuple(entries[d]["classify_hints"]["accent"]))) for d in self.types}
+        self.hues2 = {
+            d: (_hue(_chroma(tuple(a2))) if (a2 := (entries[d].get("classify_hints") or {}).get("accent2")) else None)
+            for d in self.types
+        }
 
     def classify(self, image: bytes) -> dict:
         decoded = _png_rgb(image)
@@ -185,18 +270,18 @@ class OfflineClassifier:
             # Not a PNG we can read (sandbox JPEG uploads): stay deterministic
             # and honest about it — low confidence routes to manual review.
             digest = hashlib.sha256(image).digest()
-            doc_type = DOC_TYPES[digest[0] % len(DOC_TYPES)]
+            doc_type = self.types[digest[0] % len(self.types)]
             return {
                 "doc_type": doc_type,
-                "country": DOC_COUNTRY[doc_type],
+                "country": self.country[doc_type],
                 "side": "front" if digest[1] % 2 else "back",
                 "orientation": "upright",
                 "confidence": 0.2,
             }
 
         width, height, px = decoded
-        chroma = _accent(width, height, px)
-        if chroma is None:
+        measured = _hue_peaks(width, height, px)
+        if not measured:
             return {
                 "doc_type": "unknown",
                 "country": "unknown",
@@ -204,8 +289,7 @@ class OfflineClassifier:
                 "orientation": "upright" if width >= height else "rotated_90",
                 "confidence": 0.0,
             }
-        measured = _hue(chroma)
-        ranked = sorted((_hue_gap(measured, ref), name) for name, ref in HUES.items())
+        ranked = sorted((_distance(measured, self.hues[name], self.hues2[name]), name) for name in self.types)
         best, runner_up = ranked[0], ranked[1]
         doc_type = best[1]
         # Confidence = how much better the winner is than the next candidate.
@@ -215,7 +299,7 @@ class OfflineClassifier:
         side = "front" if doc_type == "passport" or _high_frequency(width, height, px) < SIDE_FREQ_MIN else "back"
         return {
             "doc_type": doc_type,
-            "country": DOC_COUNTRY[doc_type],
+            "country": self.country[doc_type],
             "side": side,
             # ponytail: aspect ratio only — enough for "is this sideways", and
             # the journey already re-prompts on a bad capture. Upside-down
@@ -250,6 +334,17 @@ def _hue_gap(a: float, b: float) -> float:
 
 
 HUES = {doc_id: _hue(_chroma(accent)) for doc_id, accent in ACCENTS.items()}
+HUES2 = {
+    doc_id: (_hue(_chroma(tuple(a2))) if (a2 := registry.get(doc_id)["classify_hints"].get("accent2")) else None)
+    for doc_id in DOC_TYPES
+}
+
+
+def declared_distance(a: str, b: str) -> float:
+    """How far apart two registry entries sit in the classifier's feature
+    space — the number the spacing tripwire in test_registry_coverage guards."""
+    measured = [HUES[a]] + ([HUES2[a]] if HUES2[a] is not None else [])
+    return _distance(measured, HUES[b], HUES2[b])
 
 
 # --- production path ---------------------------------------------------------

@@ -39,3 +39,5 @@ e2e/playwright-report/
 e2e/.schemathesis/
 # Generated selfie bursts (e2e/fixtures/make-selfie-frames.py) — regenerate, do not commit.
 e2e/fixtures/selfies/
+# G11.6 twin images are generated (e2e/fixtures/generate_docs.py --wave2); the registry entries and manifest are tracked
+e2e/fixtures/docs-wave2/*/
