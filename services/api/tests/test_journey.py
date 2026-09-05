@@ -215,6 +215,30 @@ def test_live_flow_requires_and_verifies_turn_challenge(key):
     assert second["status"] == "approved"
 
 
+def test_bootstrap_describes_the_level_documents_from_the_registry(key):
+    """G11.5: the picker renders what the bootstrap says, so a level offering
+    a wave-1 document must arrive with its registry name, class and sides —
+    not an id the client has to know. `documents` stays the id list the SDK
+    contract reads; `document_options` is additive."""
+    from app import registry
+
+    store().put("levels", "lv_docs", {
+        "id": "lv_docs", "customer_id": "cus_test",
+        "documents": ["ph_philid", "id_ktp", "passport"], "steps": ["document", "face"],
+        "thresholds": {}, "auto_approve": True,
+    })
+    r = client.post("/v1/sessions", json={"level": "lv_docs", "reference": "docs-1"}, headers=auth(key))
+    token = r.json()["url"].rsplit("/s/", 1)[1]
+    boot = client.get(f"/j/session?token={token}").json()
+    assert boot["documents"] == ["ph_philid", "id_ktp", "passport"]
+    assert [o["id"] for o in boot["document_options"]] == boot["documents"]
+    philid = boot["document_options"][0]
+    assert philid == {"id": "ph_philid", "name": registry.get("ph_philid")["name"], "country": "PH",
+                      "class": "national_id", "sides": ["front", "back"]}
+    assert boot["document_options"][2]["sides"] == ["front"]  # a passport is the photo page only
+    assert set(philid) == {"id", "name", "country", "class", "sides"}  # hints never reach the browser
+
+
 def test_bootstrap_quality_policy_comes_from_level(key):
     """The native SDKs' capture gate (G8.2) reads its thresholds here — level
     config, not a constant baked into an app build."""

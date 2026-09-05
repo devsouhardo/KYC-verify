@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { walkToCapture } from "../lib/flow";
-import { API, GCS, journeyURL, logPageErrors, newSession, objectSize, result } from "../lib/session";
+import { API, GCS, journeyURL, logPageErrors, newLevel, newSession, objectSize, result } from "../lib/session";
 
 /**
  * The applicant's real path, in a real browser, with a real camera.
@@ -61,6 +61,48 @@ test.describe("journey capture", () => {
     expect((await result(request, session.id)).status).toBe("doc_captured");
   });
 
+});
+
+test("the document picker offers what the level allows, named by the registry", async ({ page, request }) => {
+  logPageErrors(page);
+  // Three wave-1 documents, none of them the Bangladeshi default. tz_nid is
+  // one nobody hand-labelled anywhere in the frontend: if it renders by its
+  // registry name, nothing is hardcoded.
+  const documents = ["ph_philid", "tz_nid", "passport"];
+  const level = await newLevel(request, `e2e-picker-${Date.now()}`, documents);
+  const session = await newSession(request, `e2e-picker-${Date.now()}`, { level });
+  const boot = await (await request.get(`${API}/j/session?token=${session.token}`)).json();
+  expect(boot.document_options.map((o: { id: string }) => o.id)).toEqual(documents);
+
+  await page.goto(journeyURL(session.token));
+  await page.getByRole("button", { name: /^start$/i }).click();
+  await page.getByRole("checkbox").first().check();
+  await page.getByRole("button", { name: /agree.*continue/i }).click();
+  const allow = page.getByRole("button", { name: /turn on|allow|continue/i }).first();
+  if (await allow.isVisible().catch(() => false)) await allow.click();
+
+  // Exactly the level's documents, labelled by the name the server described
+  // — the spec reads the label off the bootstrap, so it cannot pass on a
+  // client-side table that happens to agree today.
+  const radios = page.getByRole("radio");
+  await expect(radios).toHaveCount(documents.length);
+  for (const option of boot.document_options as { name: string }[]) {
+    await expect(page.getByText(option.name, { exact: true })).toBeVisible();
+  }
+  // Internal vocabulary never reaches the applicant: no slug, no humanised slug.
+  await expect(page.getByText(/ph_philid|Ph Philid|tz_nid|Tz Nid|Bd Nid|National ID \(smart card\)/)).toHaveCount(0);
+  // A passport is one photo; the note says so. Two-sided cards say the other.
+  await expect(page.getByText("Just the photo page.")).toHaveCount(1);
+  await expect(page.getByText("We'll need the front and back.")).toHaveCount(2);
+  await page.screenshot({ path: "artifacts/g11-5-document-picker.png", fullPage: true, animations: "disabled" });
+
+  // Choosing the passport lands on a capture screen that asks for one side
+  // only. The radio input is visually hidden; the card is what a person taps.
+  await page.getByText(boot.document_options[2].name, { exact: true }).click();
+  await expect(radios.nth(2)).toBeChecked();
+  await page.getByRole("button", { name: /^continue$/i }).click();
+  await expect(page.getByText(/1 of 1|photo page|front/i).first()).toBeVisible();
+  await expect(page.getByText(/1 of 2/)).toHaveCount(0);
 });
 
 test("the API the browser talks to is the one under test", async ({ request }) => {

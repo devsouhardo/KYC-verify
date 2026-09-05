@@ -63,7 +63,7 @@ forks per platform. No SDK ever holds an API key.
 
 | Call | Endpoint | Notes |
 |---|---|---|
-| Bootstrap | `GET /j/session?token=` | `{ status, locale, documents, steps, redirect_url, quality }` — drives which native screens to show, and the capture gate below |
+| Bootstrap | `GET /j/session?token=` | `{ status, locale, documents, steps, redirect_url, quality }` — drives which native screens to show, and the capture gate below. Also carries `document_options` (`{id, name, class, sides}` per id in `documents`, from the registry) for a picker that wants labels; additive, native clients may ignore it |
 | Consent | `POST /j/consent { token }` | Required before capture; fires `verification.started` webhook |
 | Warm the face service | `POST /j/warmup { token }` | Fire from the capture screen so `/j/face` hits a warm instance |
 | Request an upload slot | `POST /j/upload-url { token, kind, frame, doc_type?, corners? }` | `kind` is `doc-front` \| `doc-back` \| `selfie`; returns `{ url, path, headers? }` |

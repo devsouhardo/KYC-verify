@@ -24,7 +24,9 @@ import {
   type AnalyticsLatencyPoint,
   type AnalyticsRiskPoint,
   type AnalyticsSummaryPoint,
+  type DocumentOption,
 } from "../../lib/api";
+import { documentLabel } from "../../lib/documents";
 import { formatPercent } from "../../lib/format";
 import s from "./Analytics.module.css";
 
@@ -34,13 +36,6 @@ const RANGES = [
   { value: 90, label: "90 days" },
 ];
 
-const DOC_LABELS: Record<string, string> = {
-  bd_nid_smart: "Smart NID",
-  bd_nid_old: "Laminated NID",
-  passport: "Passport",
-  bd_dl: "Driving licence",
-  unknown: "Unknown",
-};
 
 /** Ordinal, not nominal — swapping this order would change its meaning, so
     (dataviz skill) it's the one place a 5-step severity ramp is legal. Reuses
@@ -57,10 +52,6 @@ function riskBucketColor(bucket: string): string {
 function mean(values: Array<number | null | undefined>): number | null {
   const nums = values.filter((v): v is number => v != null);
   return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
-}
-
-function humanize(key: string): string {
-  return key.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 }
 
 /** Sums a per-day-per-category series into one period total per category,
@@ -87,7 +78,12 @@ export function Analytics() {
   const [docMix, setDocMix] = useState<AnalyticsDocMixPoint[] | null>(null);
   const [decisionMix, setDecisionMix] = useState<AnalyticsDecisionMixPoint[] | null>(null);
   const [risk, setRisk] = useState<AnalyticsRiskPoint[] | null>(null);
+  // Registry names for the document mix; a failed load humanises the ids.
+  const [catalogue, setCatalogue] = useState<DocumentOption[]>([]);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.documentCatalogue().then(setCatalogue, () => setCatalogue([]));
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -138,8 +134,8 @@ export function Analytics() {
     const total = [...totals.values()].reduce((a, b) => a + b, 0) || 1;
     return [...totals.entries()]
       .sort((a, b) => b[1] - a[1])
-      .map(([key, count]) => ({ key, label: DOC_LABELS[key] ?? humanize(key), count, share: count / total }));
-  }, [docMix]);
+      .map(([key, count]) => ({ key, label: documentLabel(catalogue, key), count, share: count / total }));
+  }, [docMix, catalogue]);
 
   const riskItems: BreakItem[] = useMemo(() => {
     const totals = totalsByCategory(risk ?? [], "bucket");
