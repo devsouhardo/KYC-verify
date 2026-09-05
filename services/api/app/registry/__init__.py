@@ -59,16 +59,23 @@ def _validate(path: Path, entry: dict) -> None:
         bad = [c for c in countries if not isinstance(c, str) or len(c) != 2 or not c.isupper()]
         if bad:
             raise RegistryError(f"{path.name}: 'countries' must be ISO-3166 alpha-2 upper-case codes, got {bad}")
-    accent = (entry.get("classify_hints") or {}).get("accent")
-    if accent is not None:
+    hints = entry.get("classify_hints") or {}
+    # `accent` is the hue the offline classifier keys on; `accent2` (G11.6) is
+    # an optional second ink colour that lets two documents share a primary.
+    for key in ("accent", "accent2"):
+        accent = hints.get(key)
+        if accent is None:
+            continue
         if (not isinstance(accent, list) or len(accent) != 3
                 or any(not isinstance(c, int) or not 0 <= c <= 255 for c in accent)):
-            raise RegistryError(f"{path.name}: 'classify_hints.accent' must be three ints 0-255, got {accent!r}")
+            raise RegistryError(f"{path.name}: 'classify_hints.{key}' must be three ints 0-255, got {accent!r}")
         if max(accent) - min(accent) < 25:
             raise RegistryError(
-                f"{path.name}: 'classify_hints.accent' {accent!r} is too grey to identify a document "
+                f"{path.name}: 'classify_hints.{key}' {accent!r} is too grey to identify a document "
                 "— the classifier keys on its hue"
             )
+    if hints.get("accent2") is not None and hints.get("accent") is None:
+        raise RegistryError(f"{path.name}: 'classify_hints.accent2' needs an 'accent' to be second to")
     mrz_format = entry.get("mrz_format")
     if mrz_format is not None and mrz_format not in _VALID_MRZ_FORMATS:
         raise RegistryError(
