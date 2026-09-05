@@ -1,0 +1,86 @@
+# G12.1, the slow half: a ZAP baseline scan against a booted quick-mode API and
+# a container scan of the face image (insightface build + baked models — too
+# slow for every PR). Weekly, or on demand. High-risk ZAP alerts fail the run
+# and are filed as one `security` issue that later runs update, so a finding
+# is a ticket with the report attached, not a red badge nobody reads.
+name: Security weekly
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  zap-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/api/requirements.txt
+      - run: pip install -q -r services/api/requirements.txt
+      - name: Start the API (quick mode, seeded)
+        # Same hermetic boot the browser job uses for the dashboard specs: no
+        # cloud creds, in-memory store, the local test key seeded. 0.0.0.0 so
+        # the ZAP container reaches it over the host network.
+        run: |
+          cd services/api
+          VERITAS_LOCAL=1 VERITAS_SEED=1 nohup python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 >/tmp/api.log 2>&1 &
+          for _ in $(seq 1 40); do curl -sf http://127.0.0.1:8000/health >/dev/null && exit 0; sleep 1; done
+          echo "API never came up"; tail -30 /tmp/api.log; exit 1
+      - name: ZAP baseline
+        # -I: warnings do not fail the scan; only the High-risk gate below does.
+        # Pinned image tag for the same reason trivy is pinned.
+        run: |
+          mkdir -p zap && chmod 777 zap
+          cp security/zap-rules.tsv zap/rules.tsv
+          docker run --rm --network host -v "$PWD/zap:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:2.16.1 \
+            zap-baseline.py -t http://127.0.0.1:8000 -c rules.tsv -I -r zap-report.html -J zap-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-baseline-report
+          path: zap/zap-report.*
+      - name: High-risk alerts → issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY' > /tmp/summary.md
+          import json, os
+          alerts = [a for s in json.load(open("zap/zap-report.json"))["site"] for a in s["alerts"]]
+          high = [a for a in alerts if a["riskcode"] == "3"]
+          medium = [a for a in alerts if a["riskcode"] == "2"]
+          print(f"ZAP baseline on {os.environ['RUN_URL']}: {len(high)} high, {len(medium)} medium, {len(alerts)} alerts total.\n")
+          for a in high + medium:
+              print(f"- **{a['name']}** ({'High' if a['riskcode']=='3' else 'Medium'}, {a['count']} instances) — {a['solution'][:300].strip()}")
+          print("\nFull report: the `zap-baseline-report` artifact on the run. Triage per security/README.md.")
+          open("/tmp/high", "w").write(str(len(high)))
+          PY
+          cat /tmp/summary.md
+          existing=$(gh issue list --label security --state open --search "ZAP baseline" --json number -q '.[0].number')
+          if [ "$(cat /tmp/high)" != "0" ]; then
+            if [ -n "$existing" ]; then gh issue comment "$existing" --body-file /tmp/summary.md
+            else gh issue create --title "ZAP baseline: high-risk alerts against the API" --label security --body-file /tmp/summary.md; fi
+            echo "::error::$(cat /tmp/high) high-risk ZAP alert(s)"; exit 1
+          elif [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file /tmp/summary.md
+          fi
+
+  face-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: v0.74.0
+      - name: Build and scan the face image
+        run: |
+          docker build -q -t veritas-face:scan services/face
+          trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 veritas-face:scan

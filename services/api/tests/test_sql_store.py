@@ -85,6 +85,25 @@ def test_get_put_simple_collections(sql_store):
     assert s.get("outbox", "ev_o")["signature"] == "t=1,v1=a"
 
 
+def test_every_customer_field_the_app_writes_survives_the_row_mapping(sql_store):
+    """G10.3's theme was written onto the customer doc by PATCH /d/settings but
+    had no column, so SQLStore dropped it on every write and the next read had
+    no colours (#223). Round-trip a doc carrying every field the app writes on
+    a customer, through a fresh store so nothing is served from memory: the next
+    field added without a column fails here instead of vanishing in prod."""
+    from app.db import SQLStore
+
+    doc = {
+        "name": "T", "redirect_domains": ["kyc.t.example"], "retentionDays": 30, "monthly_cap": 5,
+        "metadata": {"team": {"u1": {"email": "a@t.example", "role": "admin"}}},
+        "compliance_jurisdictions": ["bd"], "plan": "growth", "stripe_customer_id": "cus_stripe_t",
+        "custom_domain": "verify.t.example",
+        "theme": {"primary_color": "#112233", "accent_color": "#445566", "logo_ext": "png"},
+    }
+    sql_store.put("customers", "cus_t", doc)
+    assert SQLStore(DSN).get("customers", "cus_t") == doc
+
+
 def test_session_roundtrip_with_extraction(sql_store):
     s = sql_store
     doc = _session("vs_1")

@@ -60,16 +60,17 @@ export function journeyURL(token: string) {
 }
 
 /** The app's entry point, carrying the API location and (optionally) the dev
-    customer. `cust` puts X-Dev-Customer on every call the client makes, which
-    `_dashboard_auth` trusts only when VERITAS_LOCAL=1.
+    customer and role. `cust` puts X-Dev-Customer on every call the client
+    makes, which `_dashboard_auth` trusts only when VERITAS_LOCAL=1.
 
     Deep links are deliberately not used anywhere: the router is
     createBrowserRouter and the GUI is served by a plain static server, so
     /dashboard is a 404 on a fresh load. Every spec enters at index.html and
     navigates in-app, exactly as a person does. */
-export function entryURL(opts: { customer?: string } = {}) {
+export function entryURL(opts: { customer?: string; role?: "admin" | "reviewer" | "viewer" } = {}) {
   const cust = opts.customer === undefined ? DEV_CUSTOMER : opts.customer;
-  return `/index.html?api=${encodeURIComponent(API)}${cust ? `&cust=${cust}` : ""}`;
+  // `role` puts X-Dev-Role beside it; the server defaults to admin without it.
+  return `/index.html?api=${encodeURIComponent(API)}${cust ? `&cust=${cust}` : ""}${opts.role ? `&role=${opts.role}` : ""}`;
 }
 
 /** Surface browser errors in the test log — a blank screen with a console

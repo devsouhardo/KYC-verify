@@ -317,6 +317,8 @@ def _customer_row(doc_id: str, doc: dict) -> dict:
         "plan": doc.get("plan") or DEFAULT_PLAN,
         "stripe_customer_id": doc.get("stripe_customer_id"),
         "custom_domain": doc.get("custom_domain"),
+        # G10.3 white-label theme; a JSONB blob like metadata (migration 0019).
+        "theme": doc.get("theme", {}),
     }
 
 
@@ -333,6 +335,8 @@ def _customer_doc(r: dict) -> dict:
         doc["stripe_customer_id"] = r["stripe_customer_id"]
     if r["custom_domain"]:
         doc["custom_domain"] = r["custom_domain"]
+    if r["theme"]:
+        doc["theme"] = dict(r["theme"])
     return doc
 
 
