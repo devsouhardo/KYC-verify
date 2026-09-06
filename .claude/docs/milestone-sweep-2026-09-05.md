@@ -79,7 +79,7 @@ the faces bundled with the app.
    #259's credentials are the owner's.
 4. **#231 paste-detection recall** — research; the `SPLICE_DETECTED` asymmetry
    is the lead.
-5. **#87** stays blocked on wave-2 fixtures. (#90 landed as #283, #229 as #282,
+5. **#87** — landed 2026-09-06 as #291–#295 (the fixtures were the generator, extended; the `blocked` label was stale). (#90 landed as #283, #229 as #282,
    #254's workflow as #281 — all after this doc was first written.)
 
 ## Two things worth not re-learning
