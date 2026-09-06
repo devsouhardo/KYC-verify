@@ -147,8 +147,14 @@ def test_score_tamper_returns_all_registered_signals_in_range():
 # Real manifest fixtures the paste detector localizes at IoU >= 0.3. The
 # other tampered fixtures in these classes are documented misses (see the
 # module docstring above) — extending this list is progress, shrinking it
-# is a regression, except for the recall traded away by the false-positive
-# fix (see tamper.py's module comment).
+# is a regression. History: G2.3's false-positive fix took it from 19 to 9;
+# G2.7's run-level seam gate took it to 15, trading two of the nine
+# (clone_stamp_01 and photo_splice_04 fragment under the run test) for
+# eight others, five of them the clean-tier splices that had never
+# localized at all. clone_stamp_05 also clears IoU 0.3 now, but only because
+# its paste happens to sit under the template's header block, which the
+# detector reports on every fixture from that source — a hit for the wrong
+# reason, so it is deliberately not listed.
 CLONE_DETECTED = (
     "clone_stamp/tampered_clone_stamp_03.jpg",
     "clone_stamp/tampered_clone_stamp_06.jpg",
@@ -157,17 +163,25 @@ CLONE_DETECTED = (
 # subset whose surviving source region template-matches back — these must
 # also carry the copy_move kind and clear the scalar flag threshold
 CLONE_COPY_MOVE_KIND = (
+    "clone_stamp/tampered_clone_stamp_03.jpg",
     "clone_stamp/tampered_clone_stamp_06.jpg",
 )
-SPLICE_DETECTED = ()
+SPLICE_DETECTED = (
+    "splice/tampered_splice_00.jpg",
+    "splice/tampered_splice_01.jpg",
+    "splice/tampered_splice_02.jpg",
+    "splice/tampered_splice_03.jpg",
+    "splice/tampered_splice_07.jpg",
+)
 # photographed tier (capture-simulated, paste applied to the "photo"):
 PHOTO_CLONE_DETECTED = (
-    "photo_clone_stamp/tampered_photo_clone_stamp_01.jpg",
+    "photo_clone_stamp/tampered_photo_clone_stamp_04.jpg",
     "photo_clone_stamp/tampered_photo_clone_stamp_05.jpg",
     "photo_clone_stamp/tampered_photo_clone_stamp_06.jpg",
+    "photo_clone_stamp/tampered_photo_clone_stamp_08.jpg",
 )
 PHOTO_SPLICE_DETECTED = (
-    "photo_splice/tampered_photo_splice_04.jpg",
+    "photo_splice/tampered_photo_splice_05.jpg",
     "photo_splice/tampered_photo_splice_08.jpg",
     "photo_splice/tampered_photo_splice_09.jpg",
 )
