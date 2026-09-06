@@ -1,0 +1,53 @@
+{
+  "id": "za_smart_id",
+  "name": "South Africa Smart ID card",
+  "country": "ZA",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    }
+  ],
+  "extraction_hints": {
+    "markers": [
+      "republic of south africa",
+      "identity card",
+      "department of home affairs"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      130,
+      107,
+      63
+    ],
+    "accent2": [
+      61,
+      113,
+      125
+    ]
+  }
+}

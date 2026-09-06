@@ -1,0 +1,53 @@
+{
+  "id": "rw_nid",
+  "name": "Rwanda National Identity Card (Indangamuntu)",
+  "country": "RW",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    }
+  ],
+  "extraction_hints": {
+    "markers": [
+      "republic of rwanda",
+      "indangamuntu",
+      "national identity"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      114,
+      61,
+      125
+    ],
+    "accent2": [
+      106,
+      130,
+      63
+    ]
+  }
+}
