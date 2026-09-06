@@ -1,0 +1,53 @@
+{
+  "id": "mm_nrc",
+  "name": "Myanmar National Registration Card",
+  "country": "MM",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    }
+  ],
+  "extraction_hints": {
+    "markers": [
+      "national registration card",
+      "myanmar",
+      "နိုင်ငံသား"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      104,
+      132,
+      64
+    ],
+    "accent2": [
+      77,
+      84,
+      139
+    ]
+  }
+}
