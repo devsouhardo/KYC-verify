@@ -1,0 +1,58 @@
+{
+  "id": "ec_cedula",
+  "name": "Ecuador Cédula de Identidad",
+  "country": "EC",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    }
+  ],
+  "extraction_hints": {
+    "markers": [
+      "república del ecuador",
+      "cédula de identidad",
+      "registro civil"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      131,
+      64,
+      105
+    ],
+    "accent2": [
+      85,
+      139,
+      76
+    ]
+  }
+}

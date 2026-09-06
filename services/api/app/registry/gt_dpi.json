@@ -1,0 +1,60 @@
+{
+  "id": "gt_dpi",
+  "name": "Guatemala Documento Personal de Identificación",
+  "country": "GT",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    }
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": [
+      "república de guatemala",
+      "documento personal de identificación",
+      "renap"
+    ],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [
+      136,
+      69,
+      95
+    ],
+    "accent2": [
+      76,
+      139,
+      85
+    ]
+  }
+}

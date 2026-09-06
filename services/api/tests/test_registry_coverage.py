@@ -34,7 +34,8 @@ WAVE_2_NON_GOVERNMENT = ("utility_bill", "refugee_card", "tribal_certificate")
 WAVE_2_BATCH_1 = ("lk_nic", "np_nid", "mm_nrc", "kh_nid", "ug_nid")
 WAVE_2_BATCH_2 = ("rw_nid", "za_smart_id", "ma_cnie", "jo_nid", "iq_nid")
 WAVE_2_BATCH_3 = ("qa_qid", "kw_civil_id", "om_id", "ar_dni", "pe_dni")
-WAVE_2_NATIONAL_IDS = WAVE_2_BATCH_1 + WAVE_2_BATCH_2 + WAVE_2_BATCH_3
+WAVE_2_BATCH_4 = ("cl_cedula", "ec_cedula", "gt_dpi", "do_cedula", "uz_id")
+WAVE_2_NATIONAL_IDS = WAVE_2_BATCH_1 + WAVE_2_BATCH_2 + WAVE_2_BATCH_3 + WAVE_2_BATCH_4
 WAVE_2 = WAVE_2_NON_GOVERNMENT + WAVE_2_NATIONAL_IDS
 COVERED = WAVE_1 + WAVE_2
 
@@ -132,11 +133,12 @@ def test_wave_one_covers_every_agreed_country():
     assert WAVE_1_COUNTRIES - covered == set()
 
 
-# The wave-2 list proposed on #87, batch by batch as the batches land.
-WAVE_2_COUNTRIES = {"LK", "NP", "MM", "KH", "UG", "RW", "ZA", "MA", "JO", "IQ", "QA", "KW", "OM", "AR", "PE"}
+# The wave-2 list proposed on #87, complete.
+WAVE_2_COUNTRIES = {"LK", "NP", "MM", "KH", "UG", "RW", "ZA", "MA", "JO", "IQ",
+                    "QA", "KW", "OM", "AR", "PE", "CL", "EC", "GT", "DO", "UZ"}
 
 
-def test_wave_two_covers_every_landed_country():
+def test_wave_two_covers_every_agreed_country():
     """Same rule as wave 1: a country is covered by its own national ID plus
     passports accepted from that issuer, and both have to be true."""
     for doc_id in WAVE_2_NATIONAL_IDS:
