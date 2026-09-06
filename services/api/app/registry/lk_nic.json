@@ -1,0 +1,53 @@
+{
+  "id": "lk_nic",
+  "name": "Sri Lanka National Identity Card",
+  "country": "LK",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    }
+  ],
+  "extraction_hints": {
+    "markers": [
+      "national identity card",
+      "department for registration of persons",
+      "sri lanka"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      93,
+      70,
+      137
+    ],
+    "accent2": [
+      125,
+      113,
+      61
+    ]
+  }
+}

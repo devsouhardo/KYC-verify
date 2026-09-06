@@ -4,7 +4,7 @@
   "country": "generic",
   "class": "passport",
   "enabled": true,
-  "countries": ["AE", "BD", "BR", "CO", "EG", "ET", "GH", "ID", "IN", "KE", "MX", "MY", "NG", "PH", "PK", "SA", "TH", "TR", "TZ", "VN"],
+  "countries": ["AE", "BD", "BR", "CO", "EG", "ET", "GH", "ID", "IN", "KE", "KH", "LK", "MM", "MX", "MY", "NG", "NP", "PH", "PK", "SA", "TH", "TR", "TZ", "UG", "VN"],
   "sides": ["front"],
   "fields": [
     {"name": "full_name", "type": "string", "validators": ["required"]},

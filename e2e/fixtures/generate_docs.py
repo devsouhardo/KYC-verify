@@ -139,6 +139,12 @@ STYLE.update({
     "utility_bill": {**_twin("bd_nid_smart"), "title": "ELECTRICITY UTILITY BILL ▪ ACCOUNT NUMBER", "tag": "BILL"},
     "refugee_card": {**_twin("bd_nid_old"), "title": "UNHCR REFUGEE REGISTRATION CARD", "tag": "UNHCR"},
     "tribal_certificate": {**_twin("bd_dl"), "title": "TRIBAL / INDIGENOUS COMMUNITY CERTIFICATE", "tag": "TRIBAL"},
+    # G11.3 wave 2, batch 1.
+    "lk_nic": {**_twin("passport"), "title": "SRI LANKA NATIONAL IDENTITY CARD", "tag": "NIC"},
+    "np_nid": {**_twin("ph_philid"), "title": "NEPAL NATIONAL IDENTITY CARD", "tag": "NIN"},
+    "mm_nrc": {**_twin("id_ktp"), "title": "MYANMAR NATIONAL REGISTRATION", "tag": "NRC"},
+    "kh_nid": {**_twin("vn_cccd"), "title": "KINGDOM OF CAMBODIA ▪ KHMER ID", "tag": "KID"},
+    "ug_nid": {**_twin("in_aadhaar"), "title": "REPUBLIC OF UGANDA ▪ NATIONAL ID", "tag": "NIRA"},
 })
 
 FONT_CANDIDATES = [
