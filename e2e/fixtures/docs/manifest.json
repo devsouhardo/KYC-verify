@@ -5182,5 +5182,725 @@
     "quality_tier": "crop",
     "notes": "synthetic, generated for eval harness — no real applicant data",
     "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_clean_00.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_clean_01.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_clean_02.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_clean_03.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_blur_00.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_blur_01.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_blur_02.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_blur_03.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_glare_00.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_glare_01.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_glare_02.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_glare_03.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_crop_00.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_front_crop_01.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_crop_02.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "qa_qid/qa_qid_back_crop_03.png",
+    "doc_type": "qa_qid",
+    "country": "QA",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_clean_00.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_clean_01.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_clean_02.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_clean_03.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_blur_00.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_blur_01.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_blur_02.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_blur_03.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_glare_00.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_glare_01.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_glare_02.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_glare_03.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_crop_00.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_front_crop_01.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_crop_02.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "kw_civil_id/kw_civil_id_back_crop_03.png",
+    "doc_type": "kw_civil_id",
+    "country": "KW",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_clean_00.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_clean_01.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_clean_02.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_clean_03.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_blur_00.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_blur_01.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_blur_02.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_blur_03.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_glare_00.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_glare_01.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_glare_02.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_glare_03.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_crop_00.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_front_crop_01.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_crop_02.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "om_id/om_id_back_crop_03.png",
+    "doc_type": "om_id",
+    "country": "OM",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_clean_00.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_clean_01.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_clean_02.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_clean_03.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_blur_00.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_blur_01.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_blur_02.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_blur_03.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_glare_00.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_glare_01.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_glare_02.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_glare_03.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_crop_00.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_front_crop_01.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_crop_02.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "ar_dni/ar_dni_back_crop_03.png",
+    "doc_type": "ar_dni",
+    "country": "AR",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_clean_00.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_clean_01.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_clean_02.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_clean_03.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_blur_00.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_blur_01.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_blur_02.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_blur_03.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_glare_00.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_glare_01.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_glare_02.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_glare_03.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_crop_00.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_front_crop_01.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_crop_02.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "pe_dni/pe_dni_back_crop_03.png",
+    "doc_type": "pe_dni",
+    "country": "PE",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
   }
 ]

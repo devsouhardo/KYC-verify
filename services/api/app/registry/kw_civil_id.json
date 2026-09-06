@@ -1,0 +1,65 @@
+{
+  "id": "kw_civil_id",
+  "name": "Kuwait Civil ID",
+  "country": "KW",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    },
+    {
+      "name": "nationality",
+      "type": "string",
+      "validators": []
+    }
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": [
+      "state of kuwait",
+      "civil id",
+      "دولة الكويت"
+    ],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [
+      61,
+      115,
+      124
+    ],
+    "accent2": [
+      136,
+      69,
+      95
+    ]
+  }
+}
