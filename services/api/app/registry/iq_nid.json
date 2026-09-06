@@ -1,0 +1,60 @@
+{
+  "id": "iq_nid",
+  "name": "Iraq Unified National Card",
+  "country": "IQ",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    }
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": [
+      "republic of iraq",
+      "national card",
+      "جمهورية العراق"
+    ],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [
+      75,
+      139,
+      86
+    ],
+    "accent2": [
+      106,
+      63,
+      130
+    ]
+  }
+}

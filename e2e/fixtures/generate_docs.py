@@ -145,6 +145,12 @@ STYLE.update({
     "mm_nrc": {**_twin("id_ktp"), "title": "MYANMAR NATIONAL REGISTRATION", "tag": "NRC"},
     "kh_nid": {**_twin("vn_cccd"), "title": "KINGDOM OF CAMBODIA ▪ KHMER ID", "tag": "KID"},
     "ug_nid": {**_twin("in_aadhaar"), "title": "REPUBLIC OF UGANDA ▪ NATIONAL ID", "tag": "NIRA"},
+    # G11.3 wave 2, batch 2.
+    "rw_nid": {**_twin("pk_cnic"), "title": "REPUBLIC OF RWANDA ▪ INDANGAMUNTU", "tag": "NIDA"},
+    "za_smart_id": {**_twin("ng_nin"), "title": "REPUBLIC OF SOUTH AFRICA ▪ ID", "tag": "RSA"},
+    "ma_cnie": {**_twin("ke_nid"), "title": "ROYAUME DU MAROC ▪ CNIE", "tag": "CNIE"},
+    "jo_nid": {**_twin("eg_nid"), "title": "HASHEMITE KINGDOM OF JORDAN ▪ ID", "tag": "JO"},
+    "iq_nid": {**_twin("mx_ine"), "title": "REPUBLIC OF IRAQ ▪ NATIONAL CARD", "tag": "IQ"},
 })
 
 FONT_CANDIDATES = [
