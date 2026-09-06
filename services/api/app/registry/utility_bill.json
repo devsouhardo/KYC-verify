@@ -1,0 +1,145 @@
+{
+  "id": "utility_bill",
+  "name": "Utility bill (electricity, water, gas)",
+  "country": "generic",
+  "class": "utility_bill",
+  "enabled": true,
+  "countries": [
+    "AE",
+    "AR",
+    "BD",
+    "BR",
+    "CL",
+    "CO",
+    "DO",
+    "EC",
+    "EG",
+    "ET",
+    "GH",
+    "GT",
+    "ID",
+    "IN",
+    "IQ",
+    "JO",
+    "KE",
+    "KH",
+    "KW",
+    "LK",
+    "MA",
+    "MM",
+    "MX",
+    "MY",
+    "NG",
+    "NP",
+    "OM",
+    "PE",
+    "PH",
+    "PK",
+    "QA",
+    "RW",
+    "SA",
+    "TH",
+    "TR",
+    "TZ",
+    "UG",
+    "UZ",
+    "VN",
+    "ZA"
+  ],
+  "sides": [
+    "front"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "address",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "issuer",
+      "type": "string",
+      "validators": [
+        "required",
+        "issuer"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "bill_date",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    }
+  ],
+  "issuers": [
+    "DESCO",
+    "DPDC",
+    "Dhaka WASA",
+    "Titas Gas",
+    "Meralco",
+    "Maynilad",
+    "PLN",
+    "EVN",
+    "Tata Power",
+    "BSES",
+    "K-Electric",
+    "LESCO",
+    "Ikeja Electric",
+    "Kenya Power",
+    "Egyptian Electricity",
+    "CFE",
+    "Enel",
+    "Codensa",
+    "Saudi Electricity Company",
+    "DEWA",
+    "Tenaga Nasional",
+    "MEA",
+    "ECG",
+    "TANESCO",
+    "Ethiopian Electric Utility",
+    "Ceylon Electricity Board",
+    "Nepal Electricity Authority",
+    "Eskom",
+    "Edenor",
+    "Luz del Sur",
+    "Chilectra",
+    "CNEL",
+    "EEGSA",
+    "Edesur"
+  ],
+  "extraction_hints": {
+    "markers": [
+      "utility bill",
+      "account number",
+      "amount due"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      61,
+      123,
+      116
+    ],
+    "accent2": [
+      131,
+      64,
+      104
+    ]
+  }
+}

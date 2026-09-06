@@ -100,6 +100,7 @@ REVIEWS = (
     ("cross_zone_mismatch", lambda v: v["checks"].get("cross_zone") == "fail"),
     ("doc_portrait_mismatch", lambda v: v["checks"].get("ghost_portrait") == "fail"),
     ("classification_low_confidence", lambda v: v["checks"].get("classification") == "fail"),
+    ("issuer_unrecognised", lambda v: v["checks"].get("issuer") == "fail"),
     ("fields_edited", lambda v: v["edited"] > 0),
     ("extraction_low_confidence", lambda v: v["ocr_conf"] is not None and v["ocr_conf"] < v["t"]["ocr_conf_min"]),
     ("elevated_risk", lambda v: v["risk_score"] >= v["t"]["risk_review"]),

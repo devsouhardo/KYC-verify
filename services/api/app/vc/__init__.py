@@ -44,8 +44,13 @@ def trust_level(session: dict) -> int:
     a later match possible at all, so it — not the liveness score — is what
     separates 3 from 2.
     """
+    from app import registry
+
     face = session.get("face") or {}
-    if not face.get("liveness"):
+    # A non-government document (a bill, a refugee or tribal certificate —
+    # G11.3) proves an address or a status, not an identity a face can be
+    # bound to, so it caps at doc-only however the face step went.
+    if not face.get("liveness") or not registry.is_government(session.get("doc_type")):
         return DOC_ONLY
     return BIOMETRIC_BOUND if session.get("face_embed") else DOC_LIVENESS
 

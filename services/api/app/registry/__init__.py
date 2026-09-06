@@ -23,7 +23,11 @@ from pathlib import Path
 
 _DIR = Path(__file__).parent
 _VALID_TYPES = {"string", "date"}
-_VALID_CLASSES = {"national_id", "passport", "drivers_license"}
+_VALID_CLASSES = {"national_id", "passport", "drivers_license", "utility_bill", "refugee_card", "tribal_certificate"}
+# Classes that are not a government identity document (G11.3). They prove an
+# address or a status, not an identity a face can be bound to, so a session
+# verified on one earns a doc-only credential at most (app.vc.trust_level).
+NON_GOVERNMENT_CLASSES = frozenset({"utility_bill", "refugee_card", "tribal_certificate"})
 _VALID_SIDES = {"front", "back"}
 _VALID_MRZ_FORMATS = {"td1", "td3"}
 _REQUIRED_KEYS = ("id", "name", "country", "class", "sides", "fields")
@@ -76,6 +80,10 @@ def _validate(path: Path, entry: dict) -> None:
             )
     if hints.get("accent2") is not None and hints.get("accent") is None:
         raise RegistryError(f"{path.name}: 'classify_hints.accent2' needs an 'accent' to be second to")
+    issuers = entry.get("issuers")
+    if issuers is not None and (not isinstance(issuers, list) or not issuers
+                                or any(not isinstance(i, str) or not i.strip() for i in issuers)):
+        raise RegistryError(f"{path.name}: 'issuers' must be a non-empty list of names when present")
     mrz_format = entry.get("mrz_format")
     if mrz_format is not None and mrz_format not in _VALID_MRZ_FORMATS:
         raise RegistryError(
@@ -148,6 +156,30 @@ def countries(doc_id: str) -> list[str]:
         return []
     listed = entry.get("countries")
     return sorted(listed) if listed else [entry["country"]]
+
+
+def required_fields(doc_id: str) -> list[str]:
+    """The fields an extraction must carry to clear the ladder's gate: those the
+    entry marks `required`. A utility bill has no date of birth, so the gate
+    cannot be one list for every document (G11.3)."""
+    entry = REGISTRY.get(doc_id)
+    if entry is None:
+        return ["full_name", "date_of_birth", "id_number"]
+    return [f["name"] for f in entry["fields"] if "required" in f.get("validators", [])]
+
+
+def issuers(doc_id: str) -> list[str]:
+    """The fuzzy allowlist of issuing bodies for a document that has one (a
+    bill's utilities, a tribal certificate's authorities); empty otherwise."""
+    entry = REGISTRY.get(doc_id)
+    return list(entry.get("issuers") or []) if entry else []
+
+
+def is_government(doc_id: str | None) -> bool:
+    """False only for a known entry in a non-government class. An unknown or
+    unset document keeps the pre-wave-2 behaviour, which is no cap."""
+    entry = REGISTRY.get(doc_id or "")
+    return entry is None or entry["class"] not in NON_GOVERNMENT_CLASSES
 
 
 def unknown_ids(doc_ids: list[str]) -> list[str]:

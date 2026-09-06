@@ -3310,5 +3310,437 @@
     "quality_tier": "crop",
     "notes": "synthetic, generated for eval harness — no real applicant data",
     "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_clean_00.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_clean_01.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_clean_02.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_clean_03.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_blur_00.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_blur_01.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_blur_02.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_blur_03.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_glare_00.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_glare_01.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_glare_02.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_glare_03.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_crop_00.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_crop_01.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_crop_02.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "utility_bill/utility_bill_front_crop_03.png",
+    "doc_type": "utility_bill",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_clean_00.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_clean_01.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_clean_02.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_clean_03.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_blur_00.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_blur_01.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_blur_02.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_blur_03.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_glare_00.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_glare_01.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_glare_02.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_glare_03.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_crop_00.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_front_crop_01.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_crop_02.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "refugee_card/refugee_card_back_crop_03.png",
+    "doc_type": "refugee_card",
+    "country": "generic",
+    "side": "back",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_clean_00.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_clean_01.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_clean_02.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_clean_03.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "clean",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_blur_00.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_blur_01.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_blur_02.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_blur_03.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "blur",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_glare_00.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_glare_01.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_glare_02.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_glare_03.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "glare",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_crop_00.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_crop_01.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_crop_02.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
+  },
+  {
+    "file": "tribal_certificate/tribal_certificate_front_crop_03.png",
+    "doc_type": "tribal_certificate",
+    "country": "generic",
+    "side": "front",
+    "quality_tier": "crop",
+    "notes": "synthetic, generated for eval harness — no real applicant data",
+    "provenance": "synthetic"
   }
 ]

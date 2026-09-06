@@ -35,7 +35,7 @@ export function isTerminal(status: SessionStatus): status is TerminalStatus {
 /** Document IDs are registry-owned strings, not a closed client-side list. */
 export type DocumentType = string;
 
-export type DocumentClass = "national_id" | "passport" | "drivers_license";
+export type DocumentClass = "national_id" | "passport" | "drivers_license" | "utility_bill" | "refugee_card" | "tribal_certificate";
 
 /** A registry entry as the API describes it (GET /j/session
     `document_options`, GET /d/documents): everything a client needs to present

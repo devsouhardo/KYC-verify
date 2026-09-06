@@ -83,6 +83,7 @@ REVIEW_CASES = [
     ("cross-zone mismatch", {"checks": {"cross_zone": "fail"}}, ["cross_zone_mismatch"]),
     ("ghost portrait mismatch", {"checks": {"ghost_portrait": "fail"}}, ["doc_portrait_mismatch"]),
     ("low-confidence doc type", {"checks": {"classification": "fail"}}, ["classification_low_confidence"]),
+    ("issuer nobody listed", {"checks": {"issuer": "fail"}}, ["issuer_unrecognised"]),
     ("applicant edited fields", {"edited": 1}, ["fields_edited"]),
     ("low OCR confidence",
      {"fields": {"full_name": {"value": "X", "confidence": 0.4, "edited": False}}},
