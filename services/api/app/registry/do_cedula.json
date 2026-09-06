@@ -1,0 +1,58 @@
+{
+  "id": "do_cedula",
+  "name": "Dominican Republic Cédula de Identidad y Electoral",
+  "country": "DO",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    }
+  ],
+  "extraction_hints": {
+    "markers": [
+      "república dominicana",
+      "cédula de identidad",
+      "junta central electoral"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      139,
+      76,
+      85
+    ],
+    "accent2": [
+      69,
+      136,
+      95
+    ]
+  }
+}

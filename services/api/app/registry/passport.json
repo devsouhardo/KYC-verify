@@ -4,7 +4,7 @@
   "country": "generic",
   "class": "passport",
   "enabled": true,
-  "countries": ["AE", "AR", "BD", "BR", "CO", "EG", "ET", "GH", "ID", "IN", "IQ", "JO", "KE", "KH", "KW", "LK", "MA", "MM", "MX", "MY", "NG", "NP", "OM", "PE", "PH", "PK", "QA", "RW", "SA", "TH", "TR", "TZ", "UG", "VN", "ZA"],
+  "countries": ["AE", "AR", "BD", "BR", "CL", "CO", "DO", "EC", "EG", "ET", "GH", "GT", "ID", "IN", "IQ", "JO", "KE", "KH", "KW", "LK", "MA", "MM", "MX", "MY", "NG", "NP", "OM", "PE", "PH", "PK", "QA", "RW", "SA", "TH", "TR", "TZ", "UG", "UZ", "VN", "ZA"],
   "sides": ["front"],
   "fields": [
     {"name": "full_name", "type": "string", "validators": ["required"]},

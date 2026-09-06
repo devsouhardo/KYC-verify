@@ -1,0 +1,60 @@
+{
+  "id": "uz_id",
+  "name": "Uzbekistan ID card",
+  "country": "UZ",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    }
+  ],
+  "mrz_format": "td1",
+  "extraction_hints": {
+    "markers": [
+      "republic of uzbekistan",
+      "identity card",
+      "o'zbekiston respublikasi"
+    ],
+    "mrz_side": "back"
+  },
+  "classify_hints": {
+    "accent": [
+      139,
+      85,
+      76
+    ],
+    "accent2": [
+      64,
+      131,
+      105
+    ]
+  }
+}

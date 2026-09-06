@@ -157,6 +157,12 @@ STYLE.update({
     "om_id": {**_twin("tr_kimlik"), "title": "SULTANATE OF OMAN ▪ IDENTITY CARD", "tag": "ROP"},
     "ar_dni": {**_twin("sa_nid"), "title": "REPUBLICA ARGENTINA ▪ DNI", "tag": "DNI"},
     "pe_dni": {**_twin("ae_eid"), "title": "REPUBLICA DEL PERU ▪ DNI", "tag": "RENIEC"},
+    # G11.3 wave 2, batch 4.
+    "cl_cedula": {**_twin("my_mykad"), "title": "REPUBLICA DE CHILE ▪ CEDULA", "tag": "RUN"},
+    "ec_cedula": {**_twin("th_nid"), "title": "REPUBLICA DEL ECUADOR ▪ CEDULA", "tag": "CI"},
+    "gt_dpi": {**_twin("gh_card"), "title": "REPUBLICA DE GUATEMALA ▪ DPI", "tag": "RENAP"},
+    "do_cedula": {**_twin("tz_nid"), "title": "REPUBLICA DOMINICANA ▪ CEDULA", "tag": "JCE"},
+    "uz_id": {**_twin("et_fayda"), "title": "REPUBLIC OF UZBEKISTAN ▪ ID CARD", "tag": "UZ"},
 })
 
 FONT_CANDIDATES = [
