@@ -1,0 +1,63 @@
+{
+  "id": "qa_qid",
+  "name": "Qatar ID card (QID)",
+  "country": "QA",
+  "class": "national_id",
+  "enabled": true,
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    },
+    {
+      "name": "nationality",
+      "type": "string",
+      "validators": []
+    }
+  ],
+  "extraction_hints": {
+    "markers": [
+      "state of qatar",
+      "residency permit",
+      "دولة قطر"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      64,
+      131,
+      105
+    ],
+    "accent2": [
+      124,
+      61,
+      115
+    ]
+  }
+}

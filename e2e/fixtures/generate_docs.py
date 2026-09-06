@@ -151,6 +151,12 @@ STYLE.update({
     "ma_cnie": {**_twin("ke_nid"), "title": "ROYAUME DU MAROC ▪ CNIE", "tag": "CNIE"},
     "jo_nid": {**_twin("eg_nid"), "title": "HASHEMITE KINGDOM OF JORDAN ▪ ID", "tag": "JO"},
     "iq_nid": {**_twin("mx_ine"), "title": "REPUBLIC OF IRAQ ▪ NATIONAL CARD", "tag": "IQ"},
+    # G11.3 wave 2, batch 3.
+    "qa_qid": {**_twin("br_rg"), "title": "STATE OF QATAR ▪ ID CARD", "tag": "QID"},
+    "kw_civil_id": {**_twin("co_cedula"), "title": "STATE OF KUWAIT ▪ CIVIL ID", "tag": "PACI"},
+    "om_id": {**_twin("tr_kimlik"), "title": "SULTANATE OF OMAN ▪ IDENTITY CARD", "tag": "ROP"},
+    "ar_dni": {**_twin("sa_nid"), "title": "REPUBLICA ARGENTINA ▪ DNI", "tag": "DNI"},
+    "pe_dni": {**_twin("ae_eid"), "title": "REPUBLICA DEL PERU ▪ DNI", "tag": "RENIEC"},
 })
 
 FONT_CANDIDATES = [
