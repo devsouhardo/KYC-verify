@@ -1,0 +1,90 @@
+{
+  "id": "refugee_card",
+  "name": "Refugee registration card (UNHCR / host government)",
+  "country": "generic",
+  "class": "refugee_card",
+  "enabled": true,
+  "countries": [
+    "BD",
+    "EG",
+    "ET",
+    "ID",
+    "IQ",
+    "JO",
+    "KE",
+    "MY",
+    "PK",
+    "RW",
+    "TH",
+    "TZ",
+    "UG"
+  ],
+  "sides": [
+    "front",
+    "back"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "issuer",
+      "type": "string",
+      "validators": [
+        "required",
+        "issuer"
+      ]
+    },
+    {
+      "name": "expires",
+      "type": "date",
+      "validators": []
+    }
+  ],
+  "issuers": [
+    "UNHCR",
+    "United Nations High Commissioner for Refugees",
+    "Refugee Relief and Repatriation Commissioner",
+    "Department of Refugee Services",
+    "Refugee Affairs Secretariat",
+    "Office of the Prime Minister Department of Refugees",
+    "Ministry of Emergency Management and Refugees",
+    "Ministry of Interior"
+  ],
+  "extraction_hints": {
+    "markers": [
+      "unhcr",
+      "refugee"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      136,
+      96,
+      68
+    ],
+    "accent2": [
+      61,
+      123,
+      116
+    ]
+  }
+}

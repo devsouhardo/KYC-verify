@@ -119,6 +119,28 @@ STYLE = {
     "et_fayda": {**colours(37), "title": "FEDERAL DEMOCRATIC REP. ETHIOPIA", "tag": "FAYDA"},
 }
 
+
+def _twin(base: str, offset: float = 150.0) -> dict:
+    """G11.3 wave 2: the circle is full at wave 1's single-accent spacing, so
+    every wave-2 document is a two-accent card sharing a wave-1 primary hue
+    exactly, with its second ink `offset` degrees round. Not 120° or 240°:
+    the classifier matches a pair order-free, so {h, h+240} is the same pair
+    as {h+240, h+360} — a collision with the G11.6 twin experiment's +120°
+    (`--wave2`) — and 180° makes any two bases 180° apart collide with each
+    other. 150° keeps every wave-2 pair ≥ 30° from every twin and ≥ 60° from
+    every other wave-2 pair. Derived, not hand-picked, for the same reason
+    `colours` is: a drift here shows up only as an eval regression."""
+    hue = _hue_of(tuple(STYLE[base]["band"]))
+    return colours(hue, (hue + offset) % 360)
+
+
+# G11.3 wave 2: non-government classes (address or status, not identity).
+STYLE.update({
+    "utility_bill": {**_twin("bd_nid_smart"), "title": "ELECTRICITY UTILITY BILL ▪ ACCOUNT NUMBER", "tag": "BILL"},
+    "refugee_card": {**_twin("bd_nid_old"), "title": "UNHCR REFUGEE REGISTRATION CARD", "tag": "UNHCR"},
+    "tribal_certificate": {**_twin("bd_dl"), "title": "TRIBAL / INDIGENOUS COMMUNITY CERTIFICATE", "tag": "TRIBAL"},
+})
+
 FONT_CANDIDATES = [
     "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
     "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
@@ -282,8 +304,41 @@ def _render(manifest: list, root: Path) -> None:
         img.save(out)
 
 
+def manifest_entries(doc_id: str, country: str, sides: list[str]) -> list[dict]:
+    """Sixteen specimens per document, the wave-1 shape: four tiers, split
+    across the sides the registry lists (two per side and tier, or four for a
+    single-sided document like a passport or a bill)."""
+    per_tier = 4 // len(sides)
+    # The index runs on across the sides within a tier (front 00 01, back 02
+    # 03), as wave 1's did: it also picks the glare position, and a back whose
+    # hot spot lands on the QR block reads as a front.
+    return [
+        {
+            "file": f"{doc_id}/{doc_id}_{side}_{tier}_{i * per_tier + index:02d}.png", "doc_type": doc_id,
+            "country": country, "side": side, "quality_tier": tier,
+            "notes": "synthetic, generated for eval harness — no real applicant data",
+            "provenance": "synthetic",
+        }
+        for tier in TIERS for i, side in enumerate(sides) for index in range(per_tier)
+    ]
+
+
 def main() -> int:
     import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "--add":
+        # A new registry entry's fixtures: append its sixteen manifest rows
+        # (skipping any it already has) and re-render everything.
+        registry_dir = ROOT.parents[2] / "services" / "api" / "app" / "registry"
+        manifest = json.loads((ROOT / "manifest.json").read_text())
+        have = {m["doc_type"] for m in manifest}
+        for doc_id in sys.argv[2:]:
+            if doc_id in have:
+                continue
+            entry = json.loads((registry_dir / f"{doc_id}.json").read_text())
+            manifest += manifest_entries(doc_id, entry["country"], entry["sides"])
+        (ROOT / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+        sys.argv = sys.argv[:1]
+        return main()
     if len(sys.argv) > 2 and sys.argv[1] == "--wave2":
         out = Path(sys.argv[2])
         registry_dir = ROOT.parents[2] / "services" / "api" / "app" / "registry"

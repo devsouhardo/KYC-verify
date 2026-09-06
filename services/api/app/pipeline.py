@@ -16,7 +16,8 @@ from app import state
 from app.config import settings
 from app.db import store
 from app.decisions import DEFAULT_THRESHOLDS, decide
-from app.extraction import ExtractionFailed, WrongDocument, extractor, gate
+from app import registry
+from app.extraction import ExtractionFailed, WrongDocument, extractor, gate, issuer_check
 from app.face import face_client
 from app.ids import new_id
 from app.risk.aggregate import FACE_EVIDENCE_FLAGS, aggregate, score_excluding, vector as risk_vector
@@ -205,9 +206,11 @@ def run_extraction(doc: dict) -> dict:
             _pp = ThreadPoolExecutor(max_workers=1)
             portrait_future = _pp.submit(_portrait_fetch, doc["id"])
             _pp.shutdown(wait=False)
-        result = chosen.extract(doc.get("doc_type", "bd_nid_smart"), images)
-        if not gate(result, thresholds.get("ocr_conf_min", 0.85)):
+        doc_type = doc.get("doc_type", "bd_nid_smart")
+        result = chosen.extract(doc_type, images)
+        if not gate(result, thresholds.get("ocr_conf_min", 0.85), registry.required_fields(doc_type)):
             raise ExtractionFailed("all tiers below gate")
+        issuer_check(doc_type, result)
         # Low-confidence doc-type classification isn't grounds for a retake
         # (extraction already succeeded) — it routes to manual review instead.
         if classification and classification["confidence"] < conf_min:

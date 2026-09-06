@@ -1,0 +1,84 @@
+{
+  "id": "tribal_certificate",
+  "name": "Tribal / indigenous community certificate",
+  "country": "generic",
+  "class": "tribal_certificate",
+  "enabled": true,
+  "countries": [
+    "BD",
+    "IN",
+    "MM",
+    "NP",
+    "PH"
+  ],
+  "sides": [
+    "front"
+  ],
+  "fields": [
+    {
+      "name": "full_name",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "date_of_birth",
+      "type": "date",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "id_number",
+      "type": "string",
+      "validators": [
+        "required"
+      ]
+    },
+    {
+      "name": "issuer",
+      "type": "string",
+      "validators": [
+        "required",
+        "issuer"
+      ]
+    },
+    {
+      "name": "issued",
+      "type": "date",
+      "validators": []
+    }
+  ],
+  "issuers": [
+    "Circle Chief",
+    "Headman",
+    "Deputy Commissioner",
+    "Upazila Nirbahi Officer",
+    "Tehsildar",
+    "Sub-Divisional Officer",
+    "District Magistrate",
+    "National Commission on Indigenous Peoples",
+    "Chief District Officer",
+    "Township Administrator"
+  ],
+  "extraction_hints": {
+    "markers": [
+      "tribal",
+      "indigenous",
+      "certificate"
+    ]
+  },
+  "classify_hints": {
+    "accent": [
+      64,
+      105,
+      131
+    ],
+    "accent2": [
+      139,
+      76,
+      85
+    ]
+  }
+}

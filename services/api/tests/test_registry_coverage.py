@@ -29,12 +29,16 @@ WAVE_1_BATCH_2 = ("ng_nin", "ke_nid", "eg_nid", "mx_ine", "br_rg")
 WAVE_1_BATCH_3 = ("co_cedula", "tr_kimlik", "sa_nid", "ae_eid", "my_mykad")
 WAVE_1_BATCH_4 = ("th_nid", "gh_card", "tz_nid", "et_fayda")
 WAVE_1 = WAVE_1_BATCH_1 + WAVE_1_BATCH_2 + WAVE_1_BATCH_3 + WAVE_1_BATCH_4
+# G11.3 wave 2: the non-government classes first, then the country batches.
+WAVE_2_NON_GOVERNMENT = ("utility_bill", "refugee_card", "tribal_certificate")
+WAVE_2 = WAVE_2_NON_GOVERNMENT
+COVERED = WAVE_1 + WAVE_2
 
 
 # ---------- the flag ----------
 
-def test_wave_one_documents_are_in_the_catalogue_and_enabled():
-    for doc_id in WAVE_1:
+def test_covered_documents_are_in_the_catalogue_and_enabled():
+    for doc_id in COVERED:
         assert doc_id in registry.enabled_ids(), f"{doc_id} shipped disabled"
 
 
@@ -235,6 +239,21 @@ def test_a_second_accent_separates_a_twin_from_its_wave_one_document(tmp_path):
     assert "x2_ph_philid" not in registry.REGISTRY
 
 
+@pytest.mark.parametrize("doc_id", WAVE_2)
+def test_wave_two_fixture_carries_both_declared_accents(doc_id):
+    """Wave 2 is two-accent throughout (the circle was full at wave 1's
+    spacing): the generator's twin pairing and the registry's `accent` +
+    `accent2` are the two copies of the pair, and both peaks have to measure
+    back from the clean fixture within the same 2° the single accents get."""
+    name = next(p.name for p in sorted((FIXTURES / doc_id).iterdir()) if "_front_clean_" in p.name)
+    width, height, px = _png_rgb(_fixture(name))
+    peaks = _hue_peaks(width, height, px)
+    assert len(peaks) == 2, (doc_id, peaks)
+    assert HUES2[doc_id] is not None
+    assert min(_hue_gap(peaks[0], HUES[doc_id]) + _hue_gap(peaks[1], HUES2[doc_id]),
+               _hue_gap(peaks[1], HUES[doc_id]) + _hue_gap(peaks[0], HUES2[doc_id])) < 4.0
+
+
 @pytest.mark.parametrize("doc_id", WAVE_1)
 def test_fixture_accent_matches_the_registry_reference(doc_id):
     """The fixture generator's band colour and the registry's reference accent
@@ -247,9 +266,9 @@ def test_fixture_accent_matches_the_registry_reference(doc_id):
     assert _hue_gap(_hue(_accent(width, height, px)), measured) < 2.0  # one accent: the peak is the mean
 
 
-@pytest.mark.parametrize("doc_id", WAVE_1)
+@pytest.mark.parametrize("doc_id", COVERED)
 @pytest.mark.parametrize("tier", ("clean", "blur", "glare", "crop"))
-def test_wave_one_documents_classify_across_every_quality_tier(doc_id, tier):
+def test_covered_documents_classify_across_every_quality_tier(doc_id, tier):
     from app import classify as classify_mod
 
     for path in sorted((FIXTURES / doc_id).iterdir()):
@@ -271,7 +290,7 @@ def test_declared_accents_are_not_a_stale_copy_of_the_hue_table():
 
 # ---------- sandbox ----------
 
-@pytest.mark.parametrize("doc_id", WAVE_1)
+@pytest.mark.parametrize("doc_id", COVERED)
 def test_sandbox_runs_a_session_end_to_end_on_each_new_document(doc_id):
     """The sandbox fixture for a newly covered country: a test key, a level
     naming only that document, and the API-only upload door reaching a decision.
@@ -296,3 +315,85 @@ def test_sandbox_runs_a_session_end_to_end_on_each_new_document(doc_id):
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "face_pending"
     assert r.json()["document"]["fields"]["id_number"]["value"]
+
+
+# ---------- G11.3: non-government classes ----------
+
+def test_non_government_documents_are_a_registry_class_not_a_code_path():
+    for doc_id in WAVE_2_NON_GOVERNMENT:
+        assert registry.get(doc_id)["class"] in registry.NON_GOVERNMENT_CLASSES
+        assert not registry.is_government(doc_id)
+    assert registry.is_government("ph_philid")
+    assert registry.is_government(None), "an unset doc_type keeps the pre-wave-2 behaviour"
+
+
+def test_a_non_government_document_caps_the_credential_at_doc_only():
+    """The issue's one hard rule: a bill or a status certificate can earn a
+    doc-only credential and nothing above it, however the face step went —
+    the document is not an identity a face can be bound to. Same session
+    evidence, two documents, two trust levels, on the real issuance path."""
+    from app.vc import issue
+    from tests.test_vc_issuance import _level, _session
+
+    level = _level("lv_wave2_bill", documents=["utility_bill"], issue_credential=True)
+    capped = issue.on_approved(_session("vs_wave2_bill", level, doc_type="utility_bill", face_embed=[0.1, 0.2]))
+    assert store().get("credentials", capped["vc_id"])["trust_level"] == 1
+
+    level = _level("lv_wave2_nid", documents=["ph_philid"], issue_credential=True)
+    full = issue.on_approved(_session("vs_wave2_nid", level, doc_type="ph_philid", face_embed=[0.1, 0.2]))
+    assert store().get("credentials", full["vc_id"])["trust_level"] == 3
+
+
+def test_a_bill_clears_the_gate_without_a_birth_date():
+    """Validators are registry data: the ladder's required set is the entry's,
+    not one list for every document."""
+    from app.extraction import REQUIRED_FIELDS, gate
+
+    bill = {"fields": {
+        "full_name": {"value": "A. Person", "confidence": 0.95},
+        "address": {"value": "12 Example Road", "confidence": 0.95},
+        "issuer": {"value": "DESCO", "confidence": 0.95},
+        "id_number": {"value": "ACC-0001", "confidence": 0.95},
+        "bill_date": {"value": "2026-08-01", "confidence": 0.95},
+    }, "checks": {}}
+    assert registry.required_fields("utility_bill") == ["full_name", "address", "issuer", "id_number", "bill_date"]
+    assert gate(bill, 0.85, registry.required_fields("utility_bill"))
+    assert not gate(bill, 0.85, REQUIRED_FIELDS), "the identity-document default still wants a birth date"
+    assert registry.required_fields("ph_philid") == REQUIRED_FIELDS
+
+
+def test_issuer_check_is_fuzzy_and_a_stranger_routes_to_review():
+    from app.extraction import issuer_check
+    from tests.test_decision_matrix import call as decide
+
+    def result(issuer: str) -> dict:
+        r = {"fields": {"issuer": {"value": issuer, "confidence": 0.9}}, "checks": {}}
+        issuer_check("utility_bill", r)
+        return r
+
+    assert result("DESC0 Ltd")["checks"]["issuer"] == "pass"  # OCR's zero for an O
+    assert result("kenya power & lighting")["checks"]["issuer"] == "pass"
+    assert result("Acme Totally Real Utility")["checks"]["issuer"] == "fail"
+    assert result("")["checks"]["issuer"] == "fail"
+    assert decide(checks={"issuer": "fail"}) == ("review", ["issuer_unrecognised"])
+    nid = {"fields": {"issuer": {"value": "anything", "confidence": 0.9}}, "checks": {}}
+    issuer_check("ph_philid", nid)
+    assert "issuer" not in nid["checks"], "no issuers list, no verdict"
+
+
+def test_the_sandbox_stub_fills_a_documents_own_fields():
+    """A bill's issuer and address exist in sandbox, so its required set clears
+    the gate and the sandbox end-to-end test above can walk it."""
+    from app.extraction import StubExtractor
+
+    fields = StubExtractor().extract("utility_bill", [b""])["fields"]
+    assert fields["issuer"]["value"] in registry.issuers("utility_bill")
+    assert fields["address"]["value"] and fields["bill_date"]["value"]
+    assert StubExtractor().extract("ph_philid", [b""])["fields"].keys() == {"full_name", "date_of_birth", "id_number", "expires"}
+
+
+def test_loader_rejects_an_empty_issuers_list(tmp_path):
+    entry = {**registry.get("utility_bill"), "id": "bad_bill", "issuers": []}
+    (tmp_path / "bad_bill.json").write_text(json.dumps(entry))
+    with pytest.raises(registry.RegistryError, match="issuers"):
+        registry.load(tmp_path)

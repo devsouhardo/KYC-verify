@@ -109,7 +109,7 @@ def test_loader_rejects_unknown_class(scratch_dir):
             "id": "badclass",
             "name": "x",
             "country": "BD",
-            "class": "utility_bill",
+            "class": "library_card",
             "sides": ["front"],
             "fields": [{"name": "full_name", "type": "string"}],
         },
